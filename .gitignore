@@ -1,0 +1,13 @@
+/target
+/dist
+**/*.rs.bk
+Cargo.lock
+*.exe
+*.zip
+*.mcpb
+*.pdb
+*.bak
+*.bak.*
+.env
+.DS_Store
+Thumbs.db
