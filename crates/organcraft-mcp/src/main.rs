@@ -2,6 +2,13 @@
 //! `organcraft_core::bus`. Output is JSON on stdout; errors are JSON on stderr with a
 //! non-zero exit code (2 for not_implemented, 1 for everything else).
 #![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented
+)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod server;
@@ -79,13 +86,58 @@ enum Verb {
         /// Keep the session (and the sound) alive this long after the last command.
         #[arg(long, default_value_t = 0)]
         hold_seconds: u64,
+        /// Run the commands in the open app window (started with organcraft --control PORT)
+        /// instead of a private engine.
+        #[arg(long, value_name = "PORT")]
+        connect: Option<u16>,
     },
-    /// Run as an MCP stdio server with an in-process engine (one tool per command).
-    Mcp,
+    /// Run as an MCP stdio server, one tool per command. Without --connect it plays through
+    /// its own engine; with --connect PORT it drives the open app window.
+    Mcp {
+        #[arg(long, value_name = "PORT")]
+        connect: Option<u16>,
+    },
 }
 
-fn run_script(cmds: &[String], hold_seconds: u64) -> Result<serde_json::Value, CoreError> {
-    let mut session = Session::new();
+/// Where commands run: a private in-process session, or the open app window.
+enum Plane {
+    Headless(Box<Session>),
+    Live(organcraft_core::control::ControlClient),
+}
+
+impl Plane {
+    fn open(connect: Option<u16>) -> Result<Self, CoreError> {
+        match connect {
+            None => Ok(Self::Headless(Box::new(Session::new()))),
+            Some(port) => organcraft_core::control::ControlClient::connect(port).map(Self::Live),
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Self::Headless(_) => "headless, own engine".to_string(),
+            Self::Live(c) => format!("live, app on port {}", c.port()),
+        }
+    }
+
+    fn execute(
+        &mut self,
+        id: &str,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, CoreError> {
+        match self {
+            Self::Headless(s) => s.execute(id, params),
+            Self::Live(c) => c.execute(id, params).map_err(CoreError::Control),
+        }
+    }
+}
+
+fn run_script(
+    cmds: &[String],
+    hold_seconds: u64,
+    connect: Option<u16>,
+) -> Result<serde_json::Value, CoreError> {
+    let mut session = Plane::open(connect)?;
     let mut results = Vec::new();
     for entry in cmds {
         let (id, params) = match entry.split_once('=') {
@@ -103,8 +155,12 @@ fn run_script(cmds: &[String], hold_seconds: u64) -> Result<serde_json::Value, C
             "result": session.execute("craft.status", &serde_json::json!({}))?,
         }));
     }
-    session.execute("engine.panic", &serde_json::json!({}))?;
-    Ok(serde_json::json!({ "success": true, "results": results }))
+    // A private engine ends with the process, so release its keys. The app window keeps
+    // whatever state the script left; that is the point of driving it.
+    if connect.is_none() {
+        session.execute("engine.panic", &serde_json::json!({}))?;
+    }
+    Ok(serde_json::json!({ "success": true, "plane": session.name(), "results": results }))
 }
 
 fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
@@ -123,9 +179,20 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Describe { id } => bus::find(&id)
             .map(bus::CommandSpec::to_json)
             .ok_or(CoreError::UnknownCommand(id)),
-        Verb::Run { cmd, hold_seconds } => run_script(&cmd, hold_seconds),
-        Verb::Mcp => {
-            let answered = server::serve(std::io::stdin().lock(), std::io::stdout().lock())?;
+        Verb::Run {
+            cmd,
+            hold_seconds,
+            connect,
+        } => run_script(&cmd, hold_seconds, connect),
+        Verb::Mcp { connect } => {
+            let mut plane = Plane::open(connect)?;
+            let name = plane.name();
+            let answered = server::serve(
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+                &mut |id, p| plane.execute(id, p).map_err(|e| e.to_string()),
+                &name,
+            )?;
             eprintln!("organcraft-mcp: stdin closed after {answered} replies");
             Ok(serde_json::Value::Null)
         }

@@ -1,11 +1,36 @@
 //! OrganCraft L3: the console window. Drawknobs, keyboards and pedalboard are drawn from the
 //! loaded organ; every lit key, level and MIDI count is read back from the engine.
+//!
+//! Every change (stops, couplers, keys, loading) goes through `Session::execute`, the same
+//! command catalog the CLI and the MCP server use. With `--control PORT` the window also runs
+//! commands that arrive on that port, so an agent's actions show on the console.
 #![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented
+)]
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use organcraft_core::bus::Session;
+use organcraft_core::control::{self, ControlRequest};
 use organcraft_core::engine::{Engine, EngineStatus, LoadReport};
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+/// A `key.play` from the control port: the key is down now and comes up at `release_at`, so
+/// the window keeps drawing (and shows the lit key) while the note sounds.
+struct HeldNote {
+    release_at: Instant,
+    manual: usize,
+    note: u8,
+    held_ms: u64,
+    request: ControlRequest,
+}
 
 #[derive(Clone, Copy)]
 struct Skin {
@@ -178,7 +203,10 @@ fn settings_path() -> Option<PathBuf> {
 }
 
 struct OrganCraftApp {
-    engine: Option<Engine>,
+    session: Session,
+    control: Option<(u16, Receiver<ControlRequest>)>,
+    control_error: Option<String>,
+    held: Vec<HeldNote>,
     engine_error: Option<String>,
     report: Option<LoadReport>,
     loaded_path: Option<PathBuf>,
@@ -214,7 +242,10 @@ impl OrganCraftApp {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         let mut app = Self {
-            engine,
+            session: engine.map_or_else(Session::new, Session::with_engine),
+            control: None,
+            control_error: None,
+            held: Vec::new(),
             engine_error,
             report: None,
             loaded_path: None,
@@ -234,7 +265,7 @@ impl OrganCraftApp {
             midi_seen: Vec::new(),
             midi_flash: Vec::new(),
         };
-        if let Some(e) = &app.engine {
+        if let Some(e) = app.session.engine() {
             e.set_master_gain(app.master);
         }
         if let Some(last) = saved["last_organ"]
@@ -256,25 +287,118 @@ impl OrganCraftApp {
         let _ = std::fs::write(p, serde_json::to_string_pretty(&v).unwrap_or_default());
     }
 
+    /// Run one catalog command for the person at the window. Failures go to the error line.
+    fn exec(&mut self, id: &str, params: &Value) -> bool {
+        match self.session.execute(id, params) {
+            Ok(_) => true,
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    /// Take over what the session knows after an organ was loaded, by the person or an agent.
+    fn adopt_loaded_organ(&mut self) {
+        if let Some((path, report)) = self.session.last_load() {
+            self.report = Some(report.clone());
+            self.loaded_path = Some(path.clone());
+            self.error = None;
+            // A freshly loaded organ starts at the engine's gain; keep the window's setting.
+            if let Some(e) = self.session.engine() {
+                e.set_master_gain(self.master);
+            }
+            self.save_settings();
+        }
+    }
+
     fn load(&mut self, path: &Path) {
-        let Some(engine) = self.engine.as_mut() else {
+        if self.engine_error.is_some() && self.session.engine().is_none() {
             self.error = Some("No audio engine, so nothing can be loaded.".to_owned());
             return;
-        };
-        match engine.load(path) {
-            Ok(r) => {
-                self.report = Some(r);
-                self.loaded_path = Some(path.to_owned());
-                self.error = None;
-                self.save_settings();
-            }
+        }
+        match self.session.execute("organ.load", &json!({ "path": path })) {
+            Ok(_) => self.adopt_loaded_organ(),
             Err(e) => self.error = Some(format!("{}: {e}", path.display())),
         }
     }
 
-    fn snapshot(&self) -> Snapshot {
-        self.engine
+    fn start_control(&mut self, port: u16, ctx: egui::Context) {
+        match control::listen(port, move || ctx.request_repaint()) {
+            Ok((bound, queue)) => self.control = Some((bound, queue)),
+            Err(e) => self.control_error = Some(format!("Control port {port} not opened: {e}")),
+        }
+    }
+
+    /// Run the commands waiting on the control port, and release notes whose time is up.
+    fn serve_control(&mut self, ctx: &egui::Context) {
+        let waiting: Vec<ControlRequest> = self
+            .control
             .as_ref()
+            .map_or_else(Vec::new, |(_, queue)| queue.try_iter().collect());
+        for request in waiting {
+            if request.command == "key.play" {
+                // Press now, answer when the note is released, without stalling the window.
+                match self.session.execute("key.press", &request.params) {
+                    Ok(pressed) => {
+                        let held_ms = request.params["ms"]
+                            .as_u64()
+                            .unwrap_or(1_000)
+                            .clamp(200, 10_000);
+                        self.held.push(HeldNote {
+                            release_at: Instant::now() + Duration::from_millis(held_ms),
+                            manual: pressed["manual"].as_u64().unwrap_or(0) as usize,
+                            note: pressed["note"].as_u64().unwrap_or(0) as u8,
+                            held_ms,
+                            request,
+                        });
+                    }
+                    Err(e) => request.answer(Err(e.to_string())),
+                }
+                continue;
+            }
+            let result = self.session.execute(&request.command, &request.params);
+            if result.is_ok() {
+                match request.command.as_str() {
+                    "organ.load" => self.adopt_loaded_organ(),
+                    "engine.gain" => {
+                        if let Some(g) = request.params["gain"].as_f64() {
+                            self.master = g as f32;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            request.answer(result.map_err(|e| e.to_string()));
+        }
+        let now = Instant::now();
+        let (due, still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|h| h.release_at <= now);
+        self.held = still;
+        for h in due {
+            let answer = match self.session.engine() {
+                Some(e) => {
+                    let st = e.status();
+                    e.key(h.manual, h.note, false);
+                    Ok(json!({
+                        "manual": h.manual, "note": h.note, "held_ms": h.held_ms,
+                        "voices_while_held": st.voices, "peak_while_held": st.peak,
+                        "silent": st.voices == 0,
+                    }))
+                }
+                None => Err("the audio engine went away while the note was held".to_string()),
+            };
+            h.request.answer(answer);
+        }
+        if !self.held.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(20));
+        }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        self.session
+            .engine()
             .map_or_else(Snapshot::default, |e| Snapshot {
                 stops: e.stops(),
                 manuals: e.manuals(),
@@ -584,8 +708,9 @@ impl eframe::App for OrganCraftApp {
             ctx.set_zoom_factor((ctx.zoom_factor() * zoom).clamp(0.5, 3.0));
         }
         self.apply_skin(&ctx);
+        self.serve_control(&ctx);
         let skin = SKINS[self.skin];
-        if let Some(e) = &self.engine {
+        if let Some(e) = self.session.engine() {
             let st = e.status();
             self.peak_hold = (self.peak_hold * 0.9).max(st.peak);
             self.midi_seen.resize(st.midi_ports.len(), 0);
@@ -631,7 +756,7 @@ impl eframe::App for OrganCraftApp {
                     .changed()
                 {
                     self.master = m;
-                    if let Some(e) = &self.engine {
+                    if let Some(e) = self.session.engine() {
                         e.set_master_gain(m);
                     }
                 }
@@ -643,6 +768,14 @@ impl eframe::App for OrganCraftApp {
         });
 
         egui::Panel::bottom("status").show(ui, |ui| {
+            if let Some((port, _)) = &self.control {
+                ui.label(format!(
+                    "Control port {port} is open: agents on this computer can play this console."
+                ));
+            }
+            if let Some(err) = &self.control_error {
+                ui.colored_label(rgb(230, 70, 70), err);
+            }
             if let Some(err) = &self.engine_error {
                 ui.colored_label(
                     rgb(230, 70, 70),
@@ -833,45 +966,105 @@ impl eframe::App for OrganCraftApp {
         });
 
         if pressed != self.mouse_key {
-            if let Some(e) = &self.engine {
-                if let Some((m, n)) = self.mouse_key {
-                    e.key(m, n, false);
-                }
-                if let Some((m, n)) = pressed {
-                    e.key(m, n, true);
-                }
+            if let Some((m, n)) = self.mouse_key {
+                self.exec("key.release", &json!({ "manual": m, "note": n }));
+            }
+            if let Some((m, n)) = pressed {
+                self.exec("key.press", &json!({ "manual": m, "note": n }));
             }
             self.mouse_key = pressed;
         }
         for act in acts {
-            if let Act::Load(path) = &act {
-                self.load(path);
-                continue;
-            }
-            let Some(e) = &self.engine else { continue };
             match act {
-                Act::Stop(i, on) => e.set_stop(i, on),
-                Act::Coupler(i, on) => e.set_coupler(i, on),
-                Act::Tremulant(i, on) => e.set_tremulant(i, on),
-                Act::Enclosure(i, v) => e.set_enclosure(i, v),
-                Act::AllStops(on) => e.set_all_stops(on),
-                Act::Panic => e.panic(),
-                Act::Load(_) => {}
+                Act::Load(path) => self.load(&path),
+                Act::Stop(i, on) => {
+                    self.exec("stop.set", &json!({ "index": i, "on": on }));
+                }
+                Act::Coupler(i, on) => {
+                    self.exec("coupler.set", &json!({ "index": i, "on": on }));
+                }
+                Act::Tremulant(i, on) => {
+                    self.exec("tremulant.set", &json!({ "index": i, "on": on }));
+                }
+                Act::Enclosure(i, v) => {
+                    self.exec(
+                        "enclosure.set",
+                        &json!({ "index": i, "position": f64::from(v).clamp(0.0, 1.0) }),
+                    );
+                }
+                Act::AllStops(on) => {
+                    self.exec("stop.set_all", &json!({ "on": on }));
+                }
+                Act::Panic => {
+                    self.exec("engine.panic", &json!({}));
+                }
             }
         }
     }
 }
 
+/// `--smoke`: prove the binary starts and its parts are wired, without a window or an audio
+/// device. Prints one JSON line; exit code 1 when a check fails.
+fn smoke() -> bool {
+    let health = Session::new().execute("craft.health", &json!({}));
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon.png"));
+    let commands = organcraft_core::bus::catalog().len();
+    let ok = health.is_ok() && icon.is_ok() && commands > 0;
+    println!(
+        "{}",
+        json!({
+            "smoke": ok,
+            "health": health.map_err(|e| e.to_string()).ok(),
+            "icon_decodes": icon.is_ok(),
+            "commands": commands,
+            "skins": SKINS.len(),
+            "window_opened": false,
+        })
+    );
+    ok
+}
+
 fn main() -> eframe::Result<()> {
+    // Arguments: [organ file] [--all-stops] [--control PORT] [--smoke]
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (mut organ, mut all_stops, mut control_port, mut i) = (None, false, None, 0);
+    while i < args.len() {
+        match args[i].as_str() {
+            "--smoke" => std::process::exit(i32::from(!smoke())),
+            "--all-stops" => all_stops = true,
+            "--control" => {
+                i += 1;
+                match args.get(i).and_then(|p| p.parse::<u16>().ok()) {
+                    Some(p) => control_port = Some(p),
+                    None => {
+                        eprintln!(
+                            "--control needs a port number, for example --control {}",
+                            control::DEFAULT_PORT
+                        );
+                        std::process::exit(2);
+                    }
+                }
+            }
+            other if other.starts_with("--") => {
+                eprintln!("unknown option {other}");
+                std::process::exit(2);
+            }
+            path => organ = Some(path.trim_matches('"').to_owned()),
+        }
+        i += 1;
+    }
     let mut app = OrganCraftApp::new();
-    if let Some(arg) = std::env::args().skip(1).find(|a| !a.starts_with("--")) {
-        app.load(Path::new(arg.trim_matches('"')));
+    if let Some(path) = organ {
+        app.load(Path::new(&path));
     }
     // `--all-stops` starts with every stop drawn.
-    if std::env::args().any(|a| a == "--all-stops") {
-        if let Some(e) = &app.engine {
-            e.set_all_stops(true);
-        }
+    if all_stops
+        && app
+            .session
+            .engine()
+            .is_some_and(|e| e.status().organ.is_some())
+    {
+        app.exec("stop.set_all", &json!({ "on": true }));
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -898,6 +1091,10 @@ fn main() -> eframe::Result<()> {
                     family.insert(0, "georgia".to_owned());
                 }
                 cc.egui_ctx.set_fonts(fonts);
+            }
+            let mut app = app;
+            if let Some(port) = control_port {
+                app.start_control(port, cc.egui_ctx.clone());
             }
             Ok(Box::new(app))
         }),

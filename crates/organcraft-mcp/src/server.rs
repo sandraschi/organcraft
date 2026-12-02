@@ -1,13 +1,17 @@
 //! MCP stdio server: newline-delimited JSON-RPC 2.0 on stdin and stdout, logs on stderr only.
 //! The tool list is the command catalog, one tool per command: `stop.set` is the tool
-//! `stop_set`. Nothing here knows about organs; it only carries calls to the session.
+//! `stop_set`. Nothing here knows about organs; it only carries calls to an executor, which is
+//! either an in-process session (headless) or a running app's control port (live).
 
-use organcraft_core::bus::{catalog, Session};
+use organcraft_core::bus::catalog;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
 /// Protocol revision answered when the client does not name one.
 const DEFAULT_PROTOCOL: &str = "2024-11-05";
+
+/// Runs one catalog command and returns its result or an error message.
+pub type Exec<'a> = dyn FnMut(&str, &Value) -> Result<Value, String> + 'a;
 
 pub fn tool_name(id: &str) -> String {
     id.replace('.', "_")
@@ -28,12 +32,12 @@ fn tools() -> Value {
     )
 }
 
-fn call(session: &mut Session, params: &Value) -> Value {
+fn call(exec: &mut Exec, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let empty = json!({});
     let args = params.get("arguments").unwrap_or(&empty);
     let outcome = match catalog().iter().find(|c| tool_name(c.id) == name) {
-        Some(spec) => session.execute(spec.id, args).map_err(|e| e.to_string()),
+        Some(spec) => exec(spec.id, args),
         None => Err(format!("unknown tool '{name}'")),
     };
     match outcome {
@@ -50,7 +54,7 @@ fn call(session: &mut Session, params: &Value) -> Value {
 }
 
 /// Answer one message. Notifications (no id) get no answer.
-pub fn handle(session: &mut Session, msg: &Value) -> Option<Value> {
+pub fn handle(exec: &mut Exec, msg: &Value) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let empty = json!({});
@@ -63,7 +67,7 @@ pub fn handle(session: &mut Session, msg: &Value) -> Option<Value> {
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
-        "tools/call" => call(session, params),
+        "tools/call" => call(exec, params),
         other => {
             return Some(json!({
                 "jsonrpc": "2.0",
@@ -76,11 +80,15 @@ pub fn handle(session: &mut Session, msg: &Value) -> Option<Value> {
 }
 
 /// Serve until stdin closes. Returns the number of messages answered.
-pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<u64> {
-    let mut session = Session::new();
+pub fn serve(
+    input: impl BufRead,
+    mut output: impl Write,
+    exec: &mut Exec,
+    plane: &str,
+) -> std::io::Result<u64> {
     let mut answered = 0u64;
     eprintln!(
-        "organcraft-mcp: MCP stdio server ready ({} tools)",
+        "organcraft-mcp: MCP stdio server ready ({} tools, {plane})",
         catalog().len()
     );
     for line in input.lines() {
@@ -89,7 +97,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<u64
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => handle(&mut session, &msg),
+            Ok(msg) => handle(exec, &msg),
             Err(e) => Some(json!({
                 "jsonrpc": "2.0",
                 "id": Value::Null,
@@ -108,10 +116,11 @@ pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<u64
 #[cfg(test)]
 mod tests {
     use super::*;
+    use organcraft_core::bus::Session;
 
     fn rpc(session: &mut Session, method: &str, params: Value) -> Value {
         handle(
-            session,
+            &mut |id, p| session.execute(id, p).map_err(|e| e.to_string()),
             &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }),
         )
         .unwrap()
@@ -138,7 +147,7 @@ mod tests {
             .iter()
             .all(|t| !t["name"].as_str().unwrap().contains('.')));
         assert!(handle(
-            &mut s,
+            &mut |_, _| Ok(Value::Null),
             &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
         )
         .is_none());
@@ -173,7 +182,10 @@ mod tests {
     fn serve_speaks_one_json_line_per_request() {
         let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\nnot json\n\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
         let mut out = Vec::new();
-        assert_eq!(serve(&input[..], &mut out).unwrap(), 2);
+        assert_eq!(
+            serve(&input[..], &mut out, &mut |_, _| Ok(Value::Null), "test").unwrap(),
+            2
+        );
         let lines: Vec<Value> = String::from_utf8(out)
             .unwrap()
             .lines()
