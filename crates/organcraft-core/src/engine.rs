@@ -581,6 +581,12 @@ impl Engine {
         })
     }
 
+    /// Notes currently sounding on each manual: played directly, by MIDI or through a coupler.
+    pub fn keys_down(&self) -> Vec<Vec<u8>> {
+        let c = lock(&self.control);
+        c.sounding.iter().map(|m| (0..128u8).filter(|n| m[usize::from(*n)] > 0).collect()).collect()
+    }
+
     pub fn set_stop(&self, index: usize, on: bool) {
         lock(&self.control).stop(index, on);
     }

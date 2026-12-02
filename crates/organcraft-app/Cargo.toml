@@ -15,5 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 organcraft-core = { path = "../organcraft-core" }
+organcraft-odf = { path = "../organcraft-odf" }
+serde_json.workspace = true
 eframe.workspace = true
 egui.workspace = true

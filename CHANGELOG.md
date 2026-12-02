@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-02 Console window redesign: drawknobs, real keyboards and pedalboard with lit keys, organ library panel, three skins (Baroque Console default), settings remembered.
+
 - 2026-12-02 Swell enclosure per windchest (slider, MIDI controller 11 or 7), couplers, synthesised tremulant. 37 tests.
 
 - 2026-12-02 It plays: pipe reader (divided stops, REF borrowing), sampled voice engine with recorded releases, audio output, all MIDI inputs with a zero-config channel plan, CLI load and play, app with stops, keys and meters. 35 tests. Enclosures, tremulants and couplers are not applied yet.

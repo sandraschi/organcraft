@@ -51,7 +51,10 @@ and the Windows audio meter for the process shows the same level the engine repo
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
 | MCP stdio server | organcraft-mcp | Planned (exit code 2, `not_implemented`) |
-| egui window: load an organ, real stops, on-screen keys, level and voice meters, MIDI input list, Ctrl+wheel zoom | organcraft-app | Implemented |
+| Console window: ivory drawknobs per division, keyboards and pedalboard whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
+| Organ library panel (scans the GrandOrgue and OrganCraft organ folders), last organ reopened at start | organcraft-app | Implemented |
+| Skins: Baroque Console (default), Dark, Light; serif face; choice, volume and last organ saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
+| Photographic console from a sample set's own images | organcraft-app | Planned |
 | Craft shell (skins, menu bar, Help Center, chat dock, Settings) | organcraft-app | Planned |
 | Tablet/web panel | - | Planned |
 
