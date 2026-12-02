@@ -34,3 +34,7 @@ run-cli *ARGS:
 
 build-release:
     $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo build --release --workspace
+
+# Regenerate docs/THIRD_PARTY.md (shown under Help > Licenses & Notices) after a dependency change.
+notices:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\notices.ps1

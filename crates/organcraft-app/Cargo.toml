@@ -6,6 +6,8 @@ license.workspace = true
 authors.workspace = true
 description = "OrganCraft L3: egui desktop console"
 
+build = "build.rs"
+
 [lints]
 workspace = true
 
@@ -16,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 organcraft-core = { path = "../organcraft-core" }
 organcraft-odf = { path = "../organcraft-odf" }
+serde.workspace = true
 serde_json.workspace = true
 eframe.workspace = true
 egui.workspace = true

@@ -2749,6 +2749,7 @@ dependencies = [
  "egui_kittest",
  "organcraft-core",
  "organcraft-odf",
+ "serde",
  "serde_json",
 ]
 
