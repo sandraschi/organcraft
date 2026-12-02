@@ -35,8 +35,60 @@ pub(crate) fn sections(md: &str) -> Vec<(&str, &str)> {
     out
 }
 
+/// The tab after the HELP.md sections: the skills bundled for assistants.
+pub(crate) const SKILLS_TAB: &str = "Bundled Skills";
+
 pub(crate) fn tab_index(title: &str) -> usize {
+    if title == SKILLS_TAB {
+        return REQUIRED_TABS.len();
+    }
     REQUIRED_TABS.iter().position(|t| *t == title).unwrap_or(0)
+}
+
+/// Every bundled skill: name, description, size, the text, and a Copy button.
+fn bundled_skills(ui: &mut egui::Ui, skin: &Skin) {
+    ui.label(RichText::new(SKILLS_TAB).color(skin.text).size(26.0));
+    paragraph(
+        ui,
+        "What the chat assistant and outside agents know about OrganCraft and about organs. Agents read them as MCP resources (`skill://<name>/SKILL.md`) or with the `organcraft_skill_read` tool; the CLI has `organcraft-mcp skills list | show | export`.",
+        skin,
+        0.0,
+        None,
+    );
+    ui.add_space(8.0);
+    for s in organcraft_core::skills::all() {
+        egui::CollapsingHeader::new(
+            RichText::new(format!("{}  ({:.1} KB)", s.name, s.bytes as f32 / 1024.0))
+                .color(skin.accent)
+                .size(16.0),
+        )
+        .id_salt(s.name)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(s.text.to_owned());
+                }
+                ui.label(
+                    RichText::new(&s.uri)
+                        .monospace()
+                        .size(12.0)
+                        .color(skin.muted),
+                );
+            });
+            let body = s
+                .text
+                .strip_prefix("---\n")
+                .and_then(|r| r.split_once("\n---\n"))
+                .map_or(s.text, |(_, b)| b);
+            render_markdown(
+                ui,
+                &body.replace("\n# ", "\n### ").replace("\n## ", "\n### "),
+                skin,
+            );
+        });
+        paragraph(ui, &s.description, skin, 8.0, None);
+        ui.add_space(4.0);
+    }
 }
 
 /// One line of inline markdown (`**bold**`, `` `code` ``) as a wrapping layout job.
@@ -172,8 +224,20 @@ pub(crate) fn help_center(ui: &mut egui::Ui, skin: &Skin, tab: &mut usize) {
                 *tab = i;
             }
         }
+        if ui.selectable_label(*tab == all.len(), SKILLS_TAB).clicked() {
+            *tab = all.len();
+        }
     });
     ui.separator();
+    if *tab == all.len() {
+        egui::ScrollArea::vertical()
+            .id_salt("help-skills")
+            .show(ui, |ui| {
+                ui.set_max_width(900.0);
+                bundled_skills(ui, skin);
+            });
+        return;
+    }
     let Some((title, body)) = all.get(*tab).or(all.first()) else {
         ui.label("HELP.md has no sections.");
         return;

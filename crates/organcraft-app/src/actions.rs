@@ -29,6 +29,14 @@ pub(crate) enum Action {
     ShowConsole,
     ShowLibrary,
     ShowMidi,
+    ShowMusic,
+    ShowDemo,
+    ShowOrgans,
+    ShowLlm,
+    ToggleChat,
+    PlayPause,
+    StopPlayback,
+    BundledSkills,
     ShowHelpCenter,
     CommandPalette,
     KeyboardShortcuts,
@@ -203,6 +211,21 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     .cmd("key.press")
     .organ(),
     a(
+        Action::PlayPause,
+        "Play",
+        "Pause / Resume Playback",
+        sc(CTRL, Key::P),
+    )
+    .cmd("player.pause")
+    .sep(),
+    a(
+        Action::StopPlayback,
+        "Play",
+        "Stop Playback",
+        sc(CTRL, Key::Period),
+    )
+    .cmd("player.stop"),
+    a(
         Action::VolumeUp,
         "Play",
         "Volume Up",
@@ -225,6 +248,22 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     a(Action::ShowConsole, "Window", "Console", sc(NONE, Key::F2)),
     a(Action::ShowLibrary, "Window", "Library", sc(NONE, Key::F3)),
     a(Action::ShowMidi, "Window", "MIDI", sc(NONE, Key::F4)),
+    a(Action::ShowMusic, "Window", "Music", sc(NONE, Key::F5)),
+    a(Action::ShowDemo, "Window", "Demo", sc(NONE, Key::F6)),
+    a(
+        Action::ShowOrgans,
+        "Window",
+        "Find Organs",
+        sc(NONE, Key::F7),
+    ),
+    a(Action::ShowLlm, "Window", "LLM & AI", sc(NONE, Key::F8)),
+    a(
+        Action::ToggleChat,
+        "Window",
+        "Chat Sidebar",
+        sc(CTRL, Key::J),
+    )
+    .sep(),
     a(
         Action::ShowHelpCenter,
         "Window",
@@ -253,6 +292,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         None,
     ),
     a(Action::Planned, "Help", "Planned Extensions...", None),
+    a(Action::BundledSkills, "Help", "Bundled Skills...", None),
     a(Action::OtherCrafts, "Help", "Other Crafts...", None),
     a(Action::Licenses, "Help", "Licenses & Notices...", None).sep(),
     a(Action::About, "Help", "About OrganCraft", None),

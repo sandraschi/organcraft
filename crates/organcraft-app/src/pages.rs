@@ -280,7 +280,7 @@ pub(crate) fn settings(
                     }
                     3 => folders(ui, app, skin),
                     4 => agents(ui, app, skin),
-                    5 => ai(ui, skin),
+                    5 => crate::llm_page::llm_settings(ui, app, skin),
                     _ => reset(ui, app, skin),
                 }
             });
@@ -495,7 +495,7 @@ fn copy_row(ui: &mut egui::Ui, skin: &Skin, label: &str, text: &str) {
     });
 }
 
-fn agents(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
+pub(crate) fn agents(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     ui.label(RichText::new("Agents and MCP").color(skin.text).size(18.0));
     note(
         ui,
@@ -540,25 +540,6 @@ fn agents(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             }
         }
     }
-}
-
-fn ai(ui: &mut egui::Ui, skin: &Skin) {
-    ui.label(RichText::new("AI and Chat").color(skin.text).size(18.0));
-    note(
-        ui,
-        skin,
-        "Not built. Nothing in OrganCraft talks to a language model yet, so there is nothing to configure here.",
-    );
-    note(
-        ui,
-        skin,
-        "Planned together with the registration assistant: provider choice (Ollama, LM Studio, OpenAI-compatible, Anthropic, Gemini), the live model list, a connection test, and keys kept in Windows Credential Manager.",
-    );
-    note(
-        ui,
-        skin,
-        "Agents can already drive OrganCraft from outside: see Agents and MCP.",
-    );
 }
 
 fn reset(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {

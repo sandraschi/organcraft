@@ -17,12 +17,16 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod actions;
+mod chat_dock;
 mod console;
 mod help;
 mod library;
+mod llm_page;
+mod music;
 mod pages;
 mod shell;
 mod skins;
+mod tasks;
 
 use actions::Action;
 use console::{Act, Snapshot};
@@ -45,15 +49,23 @@ pub(crate) enum Page {
     Console,
     Library,
     Midi,
+    Music,
+    Demo,
+    Organs,
+    Llm,
     Settings,
     Help,
 }
 
 impl Page {
-    pub(crate) const ALL: [(Page, &'static str, &'static str); 5] = [
+    pub(crate) const ALL: [(Page, &'static str, &'static str); 9] = [
         (Page::Console, "Console", "F2"),
         (Page::Library, "Library", "F3"),
         (Page::Midi, "MIDI", "F4"),
+        (Page::Music, "Music", "F5"),
+        (Page::Demo, "Demo", "F6"),
+        (Page::Organs, "Find Organs", "F7"),
+        (Page::Llm, "LLM & AI", "F8"),
         (Page::Settings, "Settings", "Ctrl+,"),
         (Page::Help, "Help Center", "Shift+F1"),
     ];
@@ -179,13 +191,20 @@ pub(crate) struct OrganCraftApp {
     all_stops_after_load: bool,
     /// Path whose load should not be saved as "last organ" (tests, smoke).
     persist: bool,
+    pub music: music::MusicState,
+    pub llm: llm_page::LlmState,
+    pub chat: chat_dock::ChatDock,
 }
 
 impl OrganCraftApp {
     /// A window with no engine, no library scan and default settings: for tests and `--smoke`.
     fn headless(settings: Settings) -> Self {
         Self {
-            session: Session::new(),
+            // Tests and --smoke never touch the real MIDI library.
+            session: Session::new().with_library_dir(
+                std::env::temp_dir()
+                    .join(format!("organcraft-headless-midi-{}", std::process::id())),
+            ),
             control: None,
             control_error: None,
             held: Vec::new(),
@@ -217,6 +236,9 @@ impl OrganCraftApp {
             inputs: None,
             all_stops_after_load: false,
             persist: false,
+            music: music::MusicState::default(),
+            llm: llm_page::LlmState::default(),
+            chat: chat_dock::ChatDock::default(),
         }
     }
 
@@ -224,6 +246,9 @@ impl OrganCraftApp {
         let settings = read_settings();
         let mut app = Self::headless(settings);
         app.persist = true;
+        app.session = Session::new();
+        app.llm = llm_page::LlmState::load();
+        app.chat.open = true;
         match Engine::start() {
             Ok(mut e) => {
                 e.open_midi();
@@ -562,8 +587,27 @@ impl OrganCraftApp {
             }
             Action::Panic => {
                 self.timed.clear();
+                // The player would press the next keys right away; stop it first.
+                self.exec("player.stop", &json!({}));
                 self.exec("engine.panic", &json!({}));
             }
+            Action::PlayPause => {
+                let st = self.session.player().status();
+                if st.playing {
+                    self.exec("player.pause", &json!({ "paused": !st.paused }));
+                } else {
+                    self.page = Page::Music;
+                }
+            }
+            Action::StopPlayback => {
+                self.exec("player.stop", &json!({}));
+            }
+            Action::ShowMusic => self.page = Page::Music,
+            Action::ShowDemo => self.page = Page::Demo,
+            Action::ShowOrgans => self.page = Page::Organs,
+            Action::ShowLlm => self.page = Page::Llm,
+            Action::ToggleChat => self.chat.open = !self.chat.open,
+            Action::BundledSkills => self.show_help("Bundled Skills"),
             Action::TestNote => {
                 let snap = self.snapshot();
                 let manual = snap.manuals.iter().position(|m| !m.1).unwrap_or(0);
@@ -618,6 +662,150 @@ impl OrganCraftApp {
         self.help_tab = help::tab_index(tab);
     }
 
+    /// A command asked for by the assistant. Loading an organ goes to the worker thread so the
+    /// window keeps drawing; everything else runs like a click.
+    fn chat_exec(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        if id == "organ.load" {
+            let path = params["path"]
+                .as_str()
+                .map(PathBuf::from)
+                .ok_or("'path' (string) is required")?;
+            self.begin_load(&path);
+            return match self.error.take() {
+                Some(e) => Err(e),
+                None => Ok(
+                    json!({ "loading": path, "note": "loads in the background; craft.status shows when it is ready" }),
+                ),
+            };
+        }
+        let result = self.session.execute(id, params).map_err(|e| e.to_string());
+        if result.is_ok() && id == "engine.gain" {
+            if let Some(g) = params["gain"].as_f64() {
+                self.settings.master = g as f32;
+            }
+        }
+        result
+    }
+
+    /// What the assistant should know about the window right now, kept short.
+    fn chat_state(&self) -> String {
+        let mut out = Vec::new();
+        match &self.report {
+            Some(r) => {
+                let snap = self.snapshot();
+                let drawn: Vec<&str> = snap.stops.iter().filter(|s| s.2).map(|s| s.0.as_str()).take(40).collect();
+                out.push(format!("Organ loaded: {} ({} stops, {} manuals).", r.church_name, r.stops, snap.manuals.len()));
+                out.push(if drawn.is_empty() { "No stop is drawn.".to_owned() } else { format!("Drawn stops: {}.", drawn.join(", ")) });
+            }
+            None => out.push("No organ is loaded; organs.catalogue lists sets to download, the Library page loads one.".to_owned()),
+        }
+        if let Some(l) = &self.loading {
+            out.push(format!("Loading now: {}", l.path.display()));
+        }
+        let p = self.session.player().status();
+        if p.playing {
+            out.push(format!(
+                "Playing: {} at {:.0} of {:.0} s{}.",
+                p.title,
+                p.position_s,
+                p.duration_s,
+                if p.paused { " (paused)" } else { "" }
+            ));
+        }
+        out.push(format!("Window page: {:?}.", self.page));
+        out.join("\n")
+    }
+
+    fn chat_start_turn(&mut self, ctx: &egui::Context) {
+        let settings = self.llm.settings.clone();
+        let system = organcraft_core::chat::system_prompt(&self.chat_state());
+        self.chat.last_prompt.clone_from(&system);
+        let msgs = self.chat.msgs.clone();
+        let mut seq = self.chat.seq;
+        self.chat.error = None;
+        self.chat.task = Some(tasks::Task::spawn(ctx, move || {
+            let tools = organcraft_core::chat::tool_defs();
+            organcraft_core::llm::send(&settings, &system, &msgs, &tools, &mut seq)
+                .map(|t| (t, seq))
+                .map_err(|e| e.to_string())
+        }));
+    }
+
+    fn chat_push(&mut self, m: organcraft_core::llm::Msg) {
+        let _ = organcraft_core::chat::append_transcript(
+            &self.llm.settings.provider,
+            &self.llm.settings.model,
+            &m,
+        );
+        self.chat.msgs.push(m);
+    }
+
+    /// One frame of the conversation: send, receive, run tools, ask, continue.
+    fn chat_step(&mut self, ctx: &egui::Context) {
+        use organcraft_core::chat::{spec_for_tool, CallOutcome, MAX_TOOL_ROUNDS};
+        use organcraft_core::llm::Msg;
+        if std::mem::take(&mut self.chat.send_requested) && !self.chat.busy() {
+            let text = std::mem::take(&mut self.chat.input).trim().to_owned();
+            if !text.is_empty() {
+                self.chat.rounds = 0;
+                self.chat.halted = false;
+                self.chat_push(Msg::User { text });
+                self.chat_start_turn(ctx);
+            }
+        }
+        if let Some(r) = self.chat.task.as_ref().and_then(tasks::Task::poll) {
+            self.chat.task = None;
+            match r {
+                Ok((turn, seq)) => {
+                    self.chat.seq = seq;
+                    self.chat.input_tokens = turn.input_tokens.or(self.chat.input_tokens);
+                    self.chat.queue.clone_from(&turn.tool_calls);
+                    self.chat_push(Msg::Assistant {
+                        text: turn.text,
+                        tool_calls: turn.tool_calls,
+                    });
+                }
+                Err(e) => self.chat.error = Some(e),
+            }
+        }
+        let mut ran_any = false;
+        while let Some(call) = self.chat.queue.first().cloned() {
+            let outcome = match spec_for_tool(&call.name) {
+                None => CallOutcome::Unknown,
+                Some(spec) if spec.read_only() => match self.chat_exec(spec.id, &call.args) {
+                    Ok(v) => CallOutcome::Ran(v),
+                    Err(e) => CallOutcome::Failed(e),
+                },
+                Some(spec) => match self.chat.decision.take() {
+                    None => break,
+                    Some(false) => CallOutcome::Denied,
+                    Some(true) => match self.chat_exec(spec.id, &call.args) {
+                        Ok(v) => CallOutcome::Ran(v),
+                        Err(e) => CallOutcome::Failed(e),
+                    },
+                },
+            };
+            self.chat.queue.remove(0);
+            self.chat_push(Msg::Tool {
+                call_id: call.id,
+                name: call.name,
+                content: outcome.content(),
+            });
+            ran_any = true;
+        }
+        if ran_any && self.chat.queue.is_empty() && self.chat.task.is_none() && !self.chat.halted {
+            self.chat.rounds += 1;
+            if self.chat.rounds >= MAX_TOOL_ROUNDS {
+                self.chat.halted = true;
+            } else {
+                self.chat_start_turn(ctx);
+            }
+        }
+        if self.chat.task.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     /// Shortcuts pressed this frame, in table order. Escape closes an open dialog first.
     fn shortcuts(&mut self, ctx: &egui::Context) -> Vec<Action> {
         let mut out = Vec::new();
@@ -651,6 +839,15 @@ impl OrganCraftApp {
         self.serve_control(&ctx);
         self.poll_load(&ctx);
         self.refresh_status();
+        music::poll(self);
+        self.llm.poll();
+        self.chat_step(&ctx);
+        if self.music.download.is_some()
+            || self.llm.models_task.is_some()
+            || self.llm.test_task.is_some()
+        {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
         if self.session.engine().is_some() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
@@ -668,8 +865,12 @@ impl OrganCraftApp {
             }
             StatusBar::Off => {}
         }
+        music::player_bar(ui, self, &skin);
         if self.settings.tab_bar {
             shell::tab_bar(ui, self);
+        }
+        if self.chat.open {
+            chat_dock::panel(ui, self, &skin);
         }
 
         let snap = self.snapshot();
@@ -679,6 +880,10 @@ impl OrganCraftApp {
             Page::Console => pressed = self.console_page(ui, &skin, &snap, &mut acts),
             Page::Library => pages::library(ui, self, &skin, &mut acts),
             Page::Midi => pages::midi(ui, self, &skin),
+            Page::Music => music::music_page(ui, self, &skin),
+            Page::Demo => music::demo_page(ui, self, &skin),
+            Page::Organs => music::organs_page(ui, self, &skin),
+            Page::Llm => llm_page::llm_page(ui, self, &skin),
             Page::Settings => pages::settings(ui, self, &skin, &mut pending),
             Page::Help => help::help_center(ui, &skin, &mut self.help_tab),
         });
@@ -882,7 +1087,7 @@ fn main() -> eframe::Result<()> {
                     })
                     .map(|p| p.0);
                 if page.is_none() {
-                    eprintln!("--page needs one of: console, library, midi, settings, help");
+                    eprintln!("--page needs one of: console, library, midi, music, demo, find, llm, settings, help");
                     std::process::exit(2);
                 }
             }
