@@ -247,10 +247,11 @@ const CATALOG: &[CommandSpec] = &[
         ("base_url", "string", false, "Different server address; empty for the provider's own."),
     ] },
     CommandSpec { id: "llm.test", label: "Send one short message to the chosen model and report the reply and the time it took.", needs_organ: false, params: &[] },
-    CommandSpec { id: "speech.status", label: "Is speech-mcp (the fleet voice layer, Gemini 3.8 Flash TTS) reachable, and which provider and voice are set.", needs_organ: false, params: &[] },
-    CommandSpec { id: "speech.say", label: "Say a text aloud through speech-mcp on this computer's speakers. Returns when it has been spoken.", needs_organ: false, params: &[
+    CommandSpec { id: "speech.status", label: "Which voice service answers (SpeechCraft first, speech-mcp as fallback; both Gemini 3.8 Flash TTS) and the persona's voice and delivery style.", needs_organ: false, params: &[] },
+    CommandSpec { id: "speech.say", label: "Say a text aloud on this computer's speakers, in a persona's voice and delivery style (SpeechCraft) or voice only (speech-mcp). Returns when it has been spoken.", needs_organ: false, params: &[
         ("text", "string", true, "What to say. Markdown and code are left out."),
-        ("voice", "string", false, "Gemini voice name (Kore, Gacrux, Charon, Puck...). Default: the chat persona's voice."),
+        ("persona", "string", false, "assistant, bach, widor, kantor, builder or theatre. Default: the chat persona. Johann Sebastian speaks with a deep male voice."),
+        ("voice", "string", false, "Gemini voice name (Algenib, Charon, Kore, Puck...) overriding the persona's voice; then no delivery style is sent."),
     ] },
     CommandSpec { id: "speech.stop", label: "Stop speaking.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
@@ -898,7 +899,11 @@ impl Session {
             "speech.say" => {
                 let text = p_str(p, "text")?;
                 let voice = p.get("voice").and_then(Value::as_str);
-                crate::speech::say(&crate::llm::LlmSettings::load(), text, voice)
+                let mut settings = crate::llm::LlmSettings::load();
+                if let Some(persona) = p.get("persona").and_then(Value::as_str) {
+                    settings.persona = persona.to_owned();
+                }
+                crate::speech::say(&settings, text, voice)
             }
             "speech.stop" => crate::speech::stop(&crate::llm::LlmSettings::load()),
             "llm.models" => {

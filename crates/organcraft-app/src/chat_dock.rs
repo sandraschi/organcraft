@@ -33,7 +33,7 @@ pub(crate) struct ChatDock {
     pub decision: Option<bool>,
     /// Text of the reply being streamed right now.
     pub partial: Arc<Mutex<String>>,
-    /// A reply being read aloud by speech-mcp.
+    /// A reply being read aloud (SpeechCraft, or speech-mcp as fallback).
     pub speaking: Option<Task<serde_json::Value>>,
     pub speech_error: Option<String>,
 }
@@ -164,7 +164,7 @@ fn header(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         .on_hover_text("Context used by the last request (tokens).");
         if ui
             .toggle_value(&mut app.llm.settings.speak_replies, "Read aloud")
-            .on_hover_text("Speak replies through speech-mcp (Gemini 3.8 Flash TTS), in the voice's own speaker.")
+            .on_hover_text("Speak replies in the persona's own voice (Gemini 3.8 Flash TTS) through SpeechCraft, or speech-mcp if SpeechCraft is not running. Johann Sebastian speaks deep and slow.")
             .changed()
         {
             let _ = app.llm.settings.save();

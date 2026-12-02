@@ -121,6 +121,9 @@ pub struct LlmSettings {
     /// speech-mcp address; empty for http://127.0.0.1:10909.
     #[serde(default)]
     pub speech_server: String,
+    /// SpeechCraft address (tried first); empty for http://127.0.0.1:14132.
+    #[serde(default)]
+    pub speechcraft_server: String,
     /// speech-mcp provider: gemini (Gemini 3.8 Flash TTS), kokoro, windows...
     #[serde(default = "default_speech_provider")]
     pub speech_provider: String,
@@ -149,6 +152,7 @@ impl Default for LlmSettings {
             persona: default_persona(),
             speak_replies: false,
             speech_server: String::new(),
+            speechcraft_server: String::new(),
             speech_provider: default_speech_provider(),
         }
     }

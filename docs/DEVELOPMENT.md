@@ -107,7 +107,10 @@ minutes and prompts a person.
 - `chat` turns the catalog into tools, builds the system prompt (workflow skill, persona voice,
   current state) and holds the consent rule; the app runs its steps across frames, the CLI
   `ask` in one go.
-- `speech` calls speech-mcp (`/api/v1/tts`, `/api/v1/stop`, `/api/v1/health`); it never holds a
+- `speech` calls SpeechCraft first (`speechcraft-mcp --serve`, 127.0.0.1:14132,
+  `POST /api/v1/speak` with `{text, voice, style}`), then speech-mcp (`/api/v1/tts`, voice only);
+  `stop` asks both. `voice_for(persona)` gives a Gemini voice and a delivery style; Johann
+  Sebastian is Algenib with a deep bass style (median pitch measured at 96 Hz). It never holds a
   Google key. The bus test skips `llm.*` and `speech.*` because they reach local servers.
 - `skills` embeds `skills/*/SKILL.md`; a test enforces the fleet limits (12 KB each, 40 KB in
   all, description at most 200 characters, LF, no em dash).

@@ -61,8 +61,10 @@ Settings > Library.
   Replies stream in as they are written. It looks things up on its own; anything that changes
   the organ waits for your Allow once. Voices: plain organ assistant, Johann Sebastian (Baroque
   German), a Saint-Sulpice maître, a strict teacher, an organ builder, a 1920s theatre organist.
-  The Prompts menu has ready questions. Read aloud speaks replies through speech-mcp with
-  Google's Gemini voices.
+  The Prompts menu has ready questions. Read aloud speaks replies with Google's Gemini voices,
+  each persona in its own voice and manner: Johann Sebastian deep, slow and dignified. Start
+  SpeechCraft (`speechcraft-mcp --serve`) for the full voice; speech-mcp works too, without the
+  manner.
 - **LLM & AI (F8).** Choose the model: Ollama or LM Studio on this computer, or OpenAI,
   DeepSeek, OpenRouter, Anthropic, Gemini. Keys go to Windows Credential Manager.
 - **Skills.** Nine bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
@@ -198,7 +200,7 @@ GrandOrgue project wiki (github.com/GrandOrgue/grandorgue/wiki/Sample-Sets). Rea
 | SynthCraft, DJCraft | Sibling audio crafts. No exchange with OrganCraft yet. |
 | norirobotics-mcp, saschirob | Robot arms planned as key pressers for recording. Not connected yet. |
 | MakerCraft | Fabrication bench (CNC, 3D printer, Bus Pirate) for building pedalboards, swell shoes and the plunger hat; see the organcraft-diy-building skill. |
-| speech-mcp, SpeechCraft | The fleet voice layer. Read aloud in the chat speaks through speech-mcp (Gemini 3.8 Flash TTS). |
+| SpeechCraft, speech-mcp | The fleet voice layer (Gemini 3.8 Flash TTS). Read aloud uses SpeechCraft for voice and delivery style, speech-mcp as fallback. |
 
 OrganCraft never changes the Storytold craft apps it learns from; it only follows their
 conventions (command bus, CLI, MCP, menu bar).

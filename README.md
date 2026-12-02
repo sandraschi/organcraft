@@ -87,7 +87,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Chat sidebar (Ctrl+J): streaming, tools from the catalog, read-only tools run, others need Allow once, 6 rounds, transcripts | organcraft-core, -app | Implemented (tried with Ollama gemma4:12b) |
 | LLM providers: Ollama, LM Studio, OpenAI, DeepSeek, OpenRouter, Anthropic, Gemini; tool calling and streaming in each family's format; keys in Windows Credential Manager | organcraft-core | Implemented (only Ollama tried live; the others are tested against recorded JSON) |
 | Chat voices: assistant, Johann Sebastian (Baroque German), Saint-Sulpice maître, teacher, organ builder, theatre organist; prompts menu | organcraft-core, -app | Implemented |
-| Read aloud through speech-mcp (Gemini 3.8 Flash TTS), one voice per persona | organcraft-core, -app | Implemented (needs speech-mcp running) |
+| Read aloud (Gemini 3.8 Flash TTS) with a voice and delivery style per persona; Johann Sebastian in a deep male voice; through SpeechCraft, speech-mcp as fallback (voice only) | organcraft-core, -app | Implemented, heard live (needs SpeechCraft or speech-mcp running with a Google key) |
 | Bundled skills (9) as MCP resources, `organcraft_skill_read`, CLI `skills`, Help > Bundled Skills | organcraft-core, -mcp, -app | Implemented |
 | CLI `ask` (streams, asks before changing tools, `--persona`) | organcraft-mcp | Implemented |
 | Sheet music with a moving cursor | - | Planned (own egui staff widget) |
