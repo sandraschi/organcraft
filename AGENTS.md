@@ -10,6 +10,11 @@ Fleet rules apply first: `mcp-central-docs/standards/CRAFT_FLEET_RULES.md`. Spec
 3. Honesty: a path that is not built returns `not_implemented`; the README feature matrix is
    updated in the same commit as the code. Report test counts as measured.
 4. Read the newest `HANDOVER_*.md` before starting; write a new one when you stop.
+5. The release number is owned by `[workspace.package] version` in the root `Cargo.toml` and
+   nowhere else. Gates: `just ci`. See `docs/DEVELOPMENT.md`.
+6. Every user-visible action is a command in `organcraft-core/src/bus.rs`. The app, the CLI and
+   the MCP server call `Session::execute`. One known exception: the app's volume slider sets
+   the master gain on the engine directly, because `engine.gain` needs a loaded organ.
 
 ## Domain rules (from the planning doc)
 

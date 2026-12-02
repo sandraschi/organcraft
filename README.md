@@ -13,7 +13,7 @@ the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-02: `cargo test --workspace` = 37 tests, all passing. Played end to end on
+Measured on 2026-12-02: `cargo test --workspace` = 48 tests, all passing; `just ci` green. Played end to end on
 Goliath with the Burea Gravkapell set (295 pipes, 160 MB, loads in about 3.5 s in a debug build):
 MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
 and the Windows audio meter for the process shows the same level the engine reports.
@@ -49,14 +49,17 @@ and the Windows audio meter for the process shows the same level the engine repo
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
 | Loop point search, release marking | organcraft-ai | Planned |
-| Command bus (`dispatch`) | organcraft-core | Partial (inspect, odf, load report, temperament, presets) |
+| Stateless verbs (`dispatch`: inspect, odf, load report, temperament, presets) | organcraft-core | Implemented (the session catalog below is the full bus) |
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
 | Command catalog: 21 dotted commands with JSON parameters, one session | organcraft-core | Implemented |
 | CLI: `commands [--json]`, `describe <id>`, `run --cmd id={json}` | organcraft-mcp | Implemented |
 | MCP stdio server (`mcp`): one tool per command, in-process engine | organcraft-mcp | Implemented (headless plane) |
-| Live plane: app `--control PORT`, `mcp --connect PORT` | organcraft-app, organcraft-mcp | Planned |
+| Live plane: app `--control PORT`; `mcp --connect PORT` and `run --connect PORT` drive the open window | organcraft-core, -app, -mcp | Implemented (127.0.0.1 only, off unless asked for; port 14134 registered) |
+| App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
+| App `--smoke` (no window, no audio) | organcraft-app | Implemented (checks wiring only, draws nothing) |
+| Parity goldens (`egui_kittest`), installer, start scripts, shared craft shell | - | Planned |
 | Console window: ivory drawknobs per division, keyboards and pedalboard whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
 | Organ library panel (scans the GrandOrgue and OrganCraft organ folders), last organ reopened at start | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light; serif face; choice, volume and last organ saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
@@ -74,10 +77,24 @@ cargo run -p organcraft-mcp -- play "C:\path\to\organ.organ"
 cargo run -p organcraft-mcp -- commands
 cargo run -p organcraft-mcp -- describe key.play
 cargo run -p organcraft-mcp -- mcp
+cargo run -p organcraft-app -- --control 14134
+cargo run -p organcraft-mcp -- mcp --connect 14134
 cargo run -p organcraft-app -- "C:\path\to\organ.organ" --all-stops
 ```
 
 Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virtual MIDI ports.
+
+## Measured
+
+Goliath (Windows 11), release build, 2026-12-02. One machine, a handful of runs, not a benchmark.
+
+| What | Value |
+|---|---|
+| `organcraft-mcp.exe` (CLI and MCP server) | 1.48 MB |
+| `organcraft.exe` (window) | 14.86 MB |
+| `organcraft-mcp --version`, 7 runs | 14 to 36 ms, median 16 ms |
+| `organcraft --smoke`, 5 runs | 81 to 107 ms |
+| Burea Gravkapell, 295 pipes, 160 MB, files already in the OS cache | 0.25 s (about 3.5 s in a debug build) |
 
 ## Licence
 

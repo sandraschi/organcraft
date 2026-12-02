@@ -20,8 +20,11 @@ Everything OrganCraft can do is a command with a dotted id and JSON parameters.
   Commands run in order in one session and stop at the first failure.
 - MCP: add `organcraft-mcp.exe` with the argument `mcp` to your client. Each command is a tool,
   with the dot written as an underscore (`stop.set` is `stop_set`). The server plays through
-  the default audio device itself; the app window does not need to be open, and does not show
-  what the server does. Attaching to the open window is not built yet.
+  the default audio device itself; the app window does not need to be open.
+- Watch it happen: start the window with `organcraft --control 14134`, and give the MCP client
+  the arguments `mcp --connect 14134` instead. Stops move and keys light up on the console as
+  the agent plays. The port only listens on this computer and only when you ask for it. If the
+  window is not open, the server exits with a message saying so.
 
 ## Sampling a real organ
 
