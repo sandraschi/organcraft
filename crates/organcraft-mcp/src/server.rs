@@ -26,6 +26,11 @@ fn tools() -> Value {
                     "name": tool_name(c.id),
                     "description": c.label,
                     "inputSchema": c.input_schema(),
+                    "annotations": {
+                        "readOnlyHint": c.read_only(),
+                        "destructiveHint": c.id == "midi.delete",
+                        "openWorldHint": matches!(c.id, "music.refresh" | "music.download" | "demo.play"),
+                    },
                 })
             })
             .collect(),

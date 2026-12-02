@@ -12,9 +12,15 @@
 )]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod arrange;
 pub mod bus;
+pub mod catalogue;
 pub mod control;
 pub mod engine;
+pub mod midifile;
+pub mod midilib;
+pub mod net;
+pub mod player;
 pub mod presets;
 pub mod recorder;
 pub mod source;

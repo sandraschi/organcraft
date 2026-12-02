@@ -7,9 +7,13 @@
 //! and every MIDI input when the first organ is loaded. Live plane: the app window owns the
 //! session and runs commands that arrive on its control port (see `control`).
 
+use crate::arrange::{self, Preset};
+use crate::catalogue::{self, MutopiaPiece};
 use crate::engine::{Engine, LoadReport};
+use crate::midilib::{EntryUpdate, Library, UNKNOWN_LICENCE};
+use crate::player::Player;
 use crate::recorder::{self, Recorder};
-use crate::{dispatch, Command, CoreError};
+use crate::{dispatch, midifile, Command, CoreError};
 use organcraft_capture::CapturePlan;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -44,15 +48,66 @@ impl CommandSpec {
         json!({ "type": "object", "properties": props, "required": required })
     }
 
+    /// True when the command only reads: an assistant may run it without asking.
+    pub fn read_only(&self) -> bool {
+        READ_ONLY.contains(&self.id)
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
             "label": self.label,
             "needs_organ": self.needs_organ,
+            "read_only": self.read_only(),
             "params": self.input_schema(),
         })
     }
 }
+
+/// Commands that change nothing: no sound, no files, no settings, no network writes.
+const READ_ONLY: &[&str] = &[
+    "craft.health",
+    "craft.status",
+    "sample.inspect",
+    "odf.summary",
+    "temperament.table",
+    "preset.list",
+    "organ.check",
+    "package.organs",
+    "organ.console",
+    "capture.tiers",
+    "capture.plan",
+    "capture.inputs",
+    "capture.record_status",
+    "midi.list",
+    "midi.info",
+    "player.status",
+    "music.catalogue",
+    "organs.catalogue",
+    "registration.presets",
+    "registration.preview",
+    "demo.list",
+];
+
+const ID: Param = ("id", "integer", true, "Entry id from midi.list.");
+const QUERY: Param = (
+    "query",
+    "string",
+    false,
+    "Words that must all appear (any order, any case). Empty lists everything.",
+);
+const PRESET: Param = (
+    "preset",
+    "string",
+    false,
+    "Registration: plenum, grand_choeur, festive, foundations, soft, solo_reed, or keep (leave the stops as they are). Default: keep, or plenum when no stop is drawn.",
+);
+const TEMPO: Param = (
+    "tempo",
+    "number",
+    false,
+    "Speed factor, 0.25 to 3.0, default 1.0.",
+);
 
 const PATH: Param = (
     "path",
@@ -128,6 +183,56 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "capture.record_status", label: "Length, peak level and dropped samples of the take being recorded.", needs_organ: false, params: &[] },
     CommandSpec { id: "capture.record_stop", label: "Stop the take, finish the file and report what was recorded.", needs_organ: false, params: &[] },
+    CommandSpec { id: "midi.list", label: "MIDI files in the library, with title, composer, source and licence.", needs_organ: false, params: &[QUERY] },
+    CommandSpec { id: "midi.info", label: "Voices, ranges and length of one MIDI file, and which manual each voice goes to on the loaded organ.", needs_organ: false, params: &[ID, PRESET] },
+    CommandSpec { id: "midi.import", label: "Add a .mid file, or every .mid in a folder, to the library. Files that do not parse are skipped and listed.", needs_organ: false, params: &[
+        ("path", "string", true, "Absolute path of a .mid file or a folder."),
+        ("composer", "string", false, "Composer to record for every file."),
+        ("licence", "string", false, "Licence to record. Default: unknown (personal use only)."),
+    ] },
+    CommandSpec { id: "midi.update", label: "Change the title, composer, licence or notes of a library entry.", needs_organ: false, params: &[
+        ID,
+        ("title", "string", false, "New title."),
+        ("composer", "string", false, "New composer."),
+        ("licence", "string", false, "New licence."),
+        ("notes", "string", false, "New notes."),
+    ] },
+    CommandSpec { id: "midi.delete", label: "Remove an entry and its file from the library.", needs_organ: false, params: &[ID] },
+    CommandSpec { id: "midi.play", label: "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal.", needs_organ: true, params: &[ID, PRESET, TEMPO] },
+    CommandSpec { id: "player.stop", label: "Stop playback and release the keys the player holds.", needs_organ: false, params: &[] },
+    CommandSpec { id: "player.pause", label: "Pause or resume playback.", needs_organ: false, params: &[
+        ("paused", "boolean", true, "true to pause, false to resume."),
+    ] },
+    CommandSpec { id: "player.tempo", label: "Change the playback speed while playing.", needs_organ: false, params: &[
+        ("tempo", "number", true, "Speed factor, 0.25 to 3.0."),
+    ] },
+    CommandSpec { id: "player.status", label: "What is playing, position, length, tempo and keys held.", needs_organ: false, params: &[] },
+    CommandSpec { id: "music.catalogue", label: "Free organ music from the Mutopia Project (Public Domain or Creative Commons), searchable.", needs_organ: false, params: &[
+        QUERY,
+        ("limit", "integer", false, "Most results to return, default 50."),
+    ] },
+    CommandSpec { id: "music.refresh", label: "Fetch the current organ catalogue from mutopiaproject.org (about 19 pages).", needs_organ: false, params: &[
+        ("max_pages", "integer", true, "Most listing pages to fetch, 1 to 40."),
+    ] },
+    CommandSpec { id: "music.download", label: "Download a Mutopia piece into the MIDI library (a zipped set becomes one entry per movement).", needs_organ: false, params: &[
+        ("mutopia_id", "integer", true, "Piece id from music.catalogue."),
+    ] },
+    CommandSpec { id: "organs.catalogue", label: "Sample sets and where their makers offer them: free, demo, or commercial ODFs. Opens nothing, downloads nothing.", needs_organ: false, params: &[
+        QUERY,
+        ("kind", "string", false, "free, demo or commercial_odf."),
+    ] },
+    CommandSpec { id: "registration.presets", label: "Registration presets and what each draws.", needs_organ: false, params: &[] },
+    CommandSpec { id: "registration.preview", label: "The stops and couplers a preset would draw on the loaded organ, without drawing them.", needs_organ: true, params: &[
+        ("preset", "string", true, "Preset id from registration.presets."),
+    ] },
+    CommandSpec { id: "registration.apply", label: "Set the loaded organ to a preset: retire all, then draw the preset's stops and couplers.", needs_organ: true, params: &[
+        ("preset", "string", true, "Preset id from registration.presets."),
+    ] },
+    CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
+    CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
+        ("id", "string", true, "Demo id from demo.list."),
+        TEMPO,
+    ] },
 ];
 
 pub fn catalog() -> &'static [CommandSpec] {
@@ -239,12 +344,60 @@ fn capture_tiers() -> Value {
     ])
 }
 
+fn preset_param(p: &Value) -> Result<Option<Preset>, CoreError> {
+    match p.get("preset").and_then(Value::as_str) {
+        None | Some("keep") | Some("") => Ok(None),
+        Some(id) => Preset::from_id(id)
+            .map(Some)
+            .ok_or_else(|| bad(format!("unknown preset '{id}'; see registration.presets"))),
+    }
+}
+
+fn tempo_param(p: &Value) -> Result<f32, CoreError> {
+    match p.get("tempo") {
+        None | Some(Value::Null) => Ok(1.0),
+        Some(_) => {
+            let t = p_f64(p, "tempo")?;
+            if !(0.25..=3.0).contains(&t) {
+                return Err(bad("'tempo' must be between 0.25 and 3.0"));
+            }
+            Ok(t as f32)
+        }
+    }
+}
+
+fn registration_json(view: &arrange::OrganView, reg: &arrange::Registration) -> Value {
+    json!({
+        "stops": reg.stops.iter().map(|i| json!({
+            "index": i,
+            "label": view.stops.get(*i).map(|s| s.0.clone()),
+            "manual": view.stops.get(*i).and_then(|s| view.manuals.get(s.1)).map(|m| m.0.clone()),
+        })).collect::<Vec<_>>(),
+        "couplers": reg.couplers,
+        "enclosure": reg.enclosure,
+    })
+}
+
+fn presets_json() -> Value {
+    Value::Array(
+        Preset::ALL
+            .iter()
+            .map(|p| json!({ "id": p.id(), "label": p.label() }))
+            .collect(),
+    )
+}
+
 /// One headless session: at most one engine, created when the first organ is loaded.
 #[derive(Default)]
 pub struct Session {
     engine: Option<Engine>,
     last_load: Option<(PathBuf, LoadReport)>,
     recorder: Option<Recorder>,
+    /// None: the default folder under %LOCALAPPDATA%.
+    library_dir: Option<PathBuf>,
+    library: Option<Library>,
+    player: Player,
+    mutopia: Option<Vec<MutopiaPiece>>,
 }
 
 impl Session {
@@ -257,9 +410,81 @@ impl Session {
     pub fn with_engine(engine: Engine) -> Self {
         Self {
             engine: Some(engine),
-            last_load: None,
-            recorder: None,
+            ..Self::default()
         }
+    }
+
+    /// Keep the MIDI library in `dir` instead of the default folder (tests, portable installs).
+    pub fn with_library_dir(mut self, dir: PathBuf) -> Self {
+        self.library_dir = Some(dir);
+        self.library = None;
+        self
+    }
+
+    /// The MIDI library, opened on first use.
+    pub fn library(&mut self) -> Result<&mut Library, CoreError> {
+        let lib = match self.library.take() {
+            Some(l) => l,
+            None => Library::open(
+                &self
+                    .library_dir
+                    .clone()
+                    .unwrap_or_else(Library::default_dir),
+            )?,
+        };
+        Ok(self.library.insert(lib))
+    }
+
+    /// The Mutopia organ catalogue: the bundled snapshot until music.refresh replaces it.
+    pub fn mutopia(&mut self) -> Result<&[MutopiaPiece], CoreError> {
+        if self.mutopia.is_none() {
+            self.mutopia = Some(catalogue::mutopia_snapshot()?);
+        }
+        Ok(self.mutopia.as_deref().unwrap_or(&[]))
+    }
+
+    pub fn player(&self) -> &Player {
+        &self.player
+    }
+
+    /// Arrange a MIDI file for the loaded organ, set the registration and start playing.
+    fn play_bytes(
+        &mut self,
+        bytes: &[u8],
+        title: &str,
+        preset: Option<Preset>,
+        tempo: f32,
+    ) -> Result<Value, CoreError> {
+        let piece = midifile::parse(bytes)?;
+        let (keys, events, summary) = {
+            let e = self.organ()?;
+            let view = arrange::view(e);
+            let nothing_drawn = view.stops.iter().all(|s| !s.2);
+            let chosen = preset.or(nothing_drawn.then_some(Preset::Plenum));
+            let registration = chosen.map(|pr| {
+                let reg = arrange::registration(&view, pr);
+                arrange::apply(e, &reg);
+                registration_json(&view, &reg)
+            });
+            let assignment =
+                arrange::assign_voices(&piece, &view, chosen.unwrap_or(Preset::Plenum));
+            let events = arrange::schedule(&piece, &view, &assignment);
+            let summary = json!({
+                "title": title,
+                "seconds": piece.seconds(),
+                "tempo": tempo,
+                "preset": chosen.map(Preset::id).unwrap_or("keep"),
+                "registration": registration,
+                "voices": piece.voices.iter().zip(&assignment).filter(|(v, _)| v.notes > 0).map(|(v, m)| json!({
+                    "name": v.name, "notes": v.notes, "lowest": v.lowest, "highest": v.highest,
+                    "manual": view.manuals.get(*m).map(|x| x.0.clone()),
+                })).collect::<Vec<_>>(),
+            });
+            (e.keys(), events, summary)
+        };
+        self.player.set_tempo(tempo);
+        self.player.play(keys, title, events, piece.duration_us);
+        Ok(summary)
     }
 
     /// Read access for drawing. Changes go through [`Session::execute`].
@@ -492,6 +717,227 @@ impl Session {
                     "recording": "this is the key schedule only; organcraft-mcp capture runs it against a recording",
                 }))
             }
+            "midi.list" => {
+                let q = p
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let lib = self.library()?;
+                let found = lib.search(&q);
+                Ok(json!({ "folder": lib.dir(), "count": found.len(), "entries": found }))
+            }
+            "midi.info" => {
+                let id = p_u64(p, "id")?;
+                let preset = preset_param(p)?.unwrap_or(Preset::Plenum);
+                let bytes = self.library()?.read(id)?;
+                let entry = self.library()?.get(id).cloned();
+                let piece = midifile::parse(&bytes)?;
+                let on_organ = self.organ().ok().map(|e| {
+                    let view = arrange::view(e);
+                    let a = arrange::assign_voices(&piece, &view, preset);
+                    a.iter()
+                        .map(|m| view.manuals.get(*m).map(|x| x.0.clone()))
+                        .collect::<Vec<_>>()
+                });
+                Ok(json!({
+                    "entry": entry,
+                    "seconds": piece.seconds(),
+                    "voices": piece.voices,
+                    "manual_per_voice": on_organ,
+                }))
+            }
+            "midi.import" => {
+                let path = p_path(p)?;
+                if !path.exists() {
+                    return Err(bad(format!("no such file or folder: {}", path.display())));
+                }
+                let composer = p
+                    .get("composer")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let licence = p
+                    .get("licence")
+                    .and_then(Value::as_str)
+                    .unwrap_or(UNKNOWN_LICENCE)
+                    .to_owned();
+                let report = self.library()?.import_path(&path, &composer, &licence)?;
+                Ok(
+                    json!({ "added": report.added.len(), "skipped": report.skipped, "entries": report.added }),
+                )
+            }
+            "midi.update" => {
+                let id = p_u64(p, "id")?;
+                let s = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_owned);
+                let u = EntryUpdate {
+                    title: s("title"),
+                    composer: s("composer"),
+                    licence: s("licence"),
+                    notes: s("notes"),
+                };
+                Ok(serde_json::to_value(self.library()?.update(id, &u)?)?)
+            }
+            "midi.delete" => {
+                let id = p_u64(p, "id")?;
+                Ok(json!({ "deleted": self.library()?.delete(id)? }))
+            }
+            "midi.play" => {
+                let id = p_u64(p, "id")?;
+                let preset = preset_param(p)?;
+                let tempo = tempo_param(p)?;
+                self.organ()?;
+                let bytes = self.library()?.read(id)?;
+                let title = self
+                    .library()?
+                    .get(id)
+                    .map(|e| e.title.clone())
+                    .unwrap_or_default();
+                self.play_bytes(&bytes, &title, preset, tempo)
+            }
+            "player.stop" => {
+                self.player.stop();
+                Ok(serde_json::to_value(self.player.status())?)
+            }
+            "player.pause" => {
+                let paused = p_bool(p, "paused")?;
+                self.player.set_paused(paused);
+                Ok(serde_json::to_value(self.player.status())?)
+            }
+            "player.tempo" => {
+                let t = p_f64(p, "tempo")?;
+                if !(0.25..=3.0).contains(&t) {
+                    return Err(bad("'tempo' must be between 0.25 and 3.0"));
+                }
+                self.player.set_tempo(t as f32);
+                Ok(serde_json::to_value(self.player.status())?)
+            }
+            "player.status" => Ok(serde_json::to_value(self.player.status())?),
+            "music.catalogue" => {
+                let q = p
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let limit = usize::try_from(p_u64_or(p, "limit", 50)?).unwrap_or(50);
+                let all = self.mutopia()?;
+                let found = catalogue::search(all, &q);
+                Ok(json!({
+                    "source": "The Mutopia Project (mutopiaproject.org): free sheet music, Public Domain or Creative Commons",
+                    "total": all.len(),
+                    "matches": found.len(),
+                    "pieces": found.into_iter().take(limit).map(|x| {
+                        let mut v = json!(x);
+                        v["info_url"] = json!(x.info_url());
+                        v
+                    }).collect::<Vec<_>>(),
+                }))
+            }
+            "music.refresh" => {
+                let pages = usize::try_from(p_u64(p, "max_pages")?).unwrap_or(0);
+                if !(1..=40).contains(&pages) {
+                    return Err(bad("'max_pages' must be 1 to 40"));
+                }
+                let fresh = catalogue::refresh_mutopia(pages)?;
+                let n = fresh.len();
+                self.mutopia = Some(fresh);
+                Ok(json!({ "pieces": n }))
+            }
+            "music.download" => {
+                let mid = u32::try_from(p_u64(p, "mutopia_id")?)
+                    .map_err(|_| bad("'mutopia_id' is too large"))?;
+                let piece = self
+                    .mutopia()?
+                    .iter()
+                    .find(|x| x.id == mid)
+                    .cloned()
+                    .ok_or_else(|| {
+                        bad(format!("Mutopia piece {mid} is not in the organ catalogue"))
+                    })?;
+                let added = self.library()?.add_mutopia(&piece)?;
+                Ok(json!({ "piece": piece, "entries": added }))
+            }
+            "organs.catalogue" => {
+                let q = p.get("query").and_then(Value::as_str).unwrap_or("");
+                let kind = p.get("kind").and_then(Value::as_str);
+                let cat = catalogue::organ_catalogue()?;
+                let found = catalogue::search_organs(&cat, q, kind);
+                Ok(
+                    json!({ "source": cat.source, "policy": cat.policy, "matches": found.len(), "sets": found }),
+                )
+            }
+            "registration.presets" => Ok(presets_json()),
+            "registration.preview" | "registration.apply" => {
+                let id_s = p_str(p, "preset")?;
+                let preset = Preset::from_id(id_s).ok_or_else(|| {
+                    bad(format!("unknown preset '{id_s}'; see registration.presets"))
+                })?;
+                let e = self.organ()?;
+                let view = arrange::view(e);
+                let reg = arrange::registration(&view, preset);
+                if id == "registration.apply" {
+                    arrange::apply(e, &reg);
+                }
+                Ok(
+                    json!({ "preset": preset.id(), "applied": id == "registration.apply", "registration": registration_json(&view, &reg) }),
+                )
+            }
+            "demo.list" => {
+                let demos = catalogue::demos()?;
+                let pieces = self.mutopia()?.to_vec();
+                Ok(Value::Array(
+                    demos
+                        .iter()
+                        .map(|d| {
+                            let m = pieces.iter().find(|x| x.id == d.mutopia_id);
+                            json!({
+                                "demo": d,
+                                "licence": m.map(|x| x.licence.clone()),
+                                "info_url": m.map(MutopiaPiece::info_url),
+                            })
+                        })
+                        .collect(),
+                ))
+            }
+            "demo.play" => {
+                let did = p_str(p, "id")?.to_owned();
+                let tempo_given = p.get("tempo").is_some_and(|v| !v.is_null());
+                let tempo = tempo_param(p)?;
+                let demo = catalogue::demos()?
+                    .into_iter()
+                    .find(|d| d.id == did)
+                    .ok_or_else(|| bad(format!("no demo '{did}'; see demo.list")))?;
+                self.organ()?;
+                let piece = self
+                    .mutopia()?
+                    .iter()
+                    .find(|x| x.id == demo.mutopia_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        bad(format!(
+                            "demo points at missing Mutopia piece {}",
+                            demo.mutopia_id
+                        ))
+                    })?;
+                let entries = self.library()?.add_mutopia(&piece)?;
+                let entry = entries
+                    .iter()
+                    .find(|e| demo.movement.is_empty() || e.title.contains(&demo.movement))
+                    .or_else(|| entries.first())
+                    .cloned()
+                    .ok_or_else(|| bad("the download held no playable file"))?;
+                let bytes = self.library()?.read(entry.id)?;
+                let preset = Preset::from_id(&demo.preset);
+                let mut v = self.play_bytes(
+                    &bytes,
+                    &format!("{}: {}", demo.composer, demo.title),
+                    preset,
+                    if tempo_given { tempo } else { demo.tempo },
+                )?;
+                v["demo"] = json!(demo);
+                v["licence"] = json!(piece.licence);
+                Ok(v)
+            }
             other => Err(CoreError::UnknownCommand(other.to_string())),
         }
     }
@@ -503,7 +949,8 @@ mod tests {
 
     #[test]
     fn every_catalog_command_is_handled_and_ids_are_unique() {
-        let mut s = Session::new();
+        let dir = std::env::temp_dir().join(format!("organcraft-bus-{}", std::process::id()));
+        let mut s = Session::new().with_library_dir(dir.clone());
         for (i, spec) in catalog().iter().enumerate() {
             assert!(
                 catalog().iter().skip(i + 1).all(|o| o.id != spec.id),
@@ -523,6 +970,7 @@ mod tests {
             s.execute("nope.nothing", &json!({})),
             Err(CoreError::UnknownCommand(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

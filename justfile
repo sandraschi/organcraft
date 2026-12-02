@@ -21,7 +21,7 @@ smoke:
 
 # Real stdio probe of the MCP server (needs mcp-central-docs next to this repo).
 probe:
-    $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo build -q -p organcraft-mcp; powershell -NoProfile -ExecutionPolicy Bypass -File ..\\mcp-central-docs\\scripts\\Test-RustMcpStdio.ps1 -Exe target\\debug\\organcraft-mcp.exe -McpArgs mcp -ProbeTool craft_health -MinTools 26; if ($LASTEXITCODE -ne 0) { exit 1 }
+    $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo build -q -p organcraft-mcp; powershell -NoProfile -ExecutionPolicy Bypass -File ..\\mcp-central-docs\\scripts\\Test-RustMcpStdio.ps1 -Exe target\\debug\\organcraft-mcp.exe -McpArgs mcp -ProbeTool craft_health -MinTools 45; if ($LASTEXITCODE -ne 0) { exit 1 }
 
 run-app:
     $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo run -p organcraft-app -- --control 14134
