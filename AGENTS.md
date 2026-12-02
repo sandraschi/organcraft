@@ -13,8 +13,15 @@ Fleet rules apply first: `mcp-central-docs/standards/CRAFT_FLEET_RULES.md`. Spec
 5. The release number is owned by `[workspace.package] version` in the root `Cargo.toml` and
    nowhere else. Gates: `just ci`. See `docs/DEVELOPMENT.md`.
 6. Every user-visible action is a command in `organcraft-core/src/bus.rs`. The app, the CLI and
-   the MCP server call `Session::execute`. One known exception: the app's volume slider sets
-   the master gain on the engine directly, because `engine.gain` needs a loaded organ.
+   the MCP server call `Session::execute`. Known exceptions: the app's volume slider sets the
+   master gain on the engine directly (`engine.gain` needs a loaded organ), and the app loads
+   organs on a worker thread with `load_organ_with_progress` and `Session::install_loaded`
+   (same end state as `organ.load`, but the window keeps drawing).
+7. Window actions live in one table, `crates/organcraft-app/src/actions.rs`; menus, palette and
+   shortcuts are generated from it. Help text lives only in `HELP.md`. No symbol glyphs in
+   source or help (tested): draw icons with the painter.
+8. Handovers carry frontmatter (created, agent, status, tags, pinned_head, pinned_dirty) per
+   `mcp-central-docs/standards/HANDOVER_STANDARD.md`.
 
 ## Domain rules (from the planning doc)
 

@@ -54,6 +54,29 @@ The control wire format is one JSON line per request, `{"command": "stop.set", "
 In the window, `key.play` from the control port is held by the frame loop instead of sleeping,
 so the console keeps drawing while the note sounds.
 
+## The window (organcraft-app)
+
+| File | What |
+|---|---|
+| `main.rs` | App state, saved settings (`ui.json`, every field defaulted so old files load), background loading, control port, the action runner, page layout, `--smoke`, start options |
+| `actions.rs` | One table of every action: menu, label, shortcut, the catalog command it runs through. Menus, palette, shortcut sheet and shortcut handling are all generated from it |
+| `shell.rs` | Menu bar (with `switch_on_hover`), top bar, tab bar, status bar, loading line, dialogs |
+| `pages.rs` | Library, MIDI and Settings pages |
+| `help.rs` | Help Center (renders `HELP.md`, one tab per `##` section), Licenses & Notices (renders `docs/THIRD_PARTY.md`), About |
+| `console.rs` | Drawknobs, aids, keyboards; divisions packed into rows by width |
+| `skins.rs` | Skin colours, egui visuals per skin, WCAG contrast check |
+| `library.rs` | Finding organs in folders and packages |
+| `build.rs` | Commit and build date for About |
+
+Start options: `organcraft [organ] [--all-stops] [--control PORT] [--page console|library|midi|settings|help] [--smoke]`.
+
+To add an action: add a row to `ACTIONS` (and, if it changes the organ, a catalog command in
+`organcraft-core/src/bus.rs`), then its arm in `OrganCraftApp::run`. Tests fail if an action
+names a command the catalog does not have, or if two actions share a shortcut.
+
+Help content lives only in `HELP.md`. Third-party notices are regenerated with `just notices`
+after a dependency change; the app embeds the file at build time.
+
 ## App tests
 
 `organcraft-app` tests draw the console headlessly with `egui_kittest` from a made-up snapshot,
