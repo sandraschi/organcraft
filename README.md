@@ -13,7 +13,7 @@ the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-02: `cargo test --workspace` = 72 tests, all passing; `just ci` green. Played end to end on
+Measured on 2026-12-02: `cargo test --workspace` = 100 tests, all passing; `just ci` green; MCP stdio probe sees 54 tools. Played end to end on
 Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops, 295 pipes) and Piteå School of
 Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB in memory, loads in 8.4 s):
 MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
@@ -59,7 +59,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
-| Command catalog: 26 dotted commands with JSON parameters, one session | organcraft-core | Implemented |
+| Command catalog: 54 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | CLI: `commands [--json]`, `describe <id>`, `run --cmd id={json}` | organcraft-mcp | Implemented |
 | MCP stdio server (`mcp`): one tool per command, in-process engine | organcraft-mcp | Implemented (headless plane) |
 | Live plane: app `--control PORT`; `mcp --connect PORT` and `run --connect PORT` drive the open window | organcraft-core, -app, -mcp | Implemented (127.0.0.1 only, off unless asked for; port 14134 registered) |
@@ -77,7 +77,22 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 500 crates), About | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | Edit > Undo and Redo of stop changes | organcraft-app | Planned (shown disabled) |
-| Chat dock and language model settings | organcraft-app | Planned (Settings says so; nothing uses a model yet) |
+| MIDI files: tempo map, voices, ranges (`midly`) | organcraft-core | Implemented |
+| Arranger: stop families from names (German, French, English, Dutch, Swedish, Italian), manual roles, 6 registration presets, voices to manuals and pedal, octave folding | organcraft-core | Implemented (reads names; odd names can fool it, `registration.preview` shows the result) |
+| MIDI player on its own thread: per-key counting, pause, live tempo, stop releases only its own keys | organcraft-core | Implemented (about 1 ms timing) |
+| MIDI library (`%LOCALAPPDATA%\organcraft\midi`): import, edit, delete, search; Mutopia downloads incl. zipped sets | organcraft-core, -app | Implemented (grandorgue-mcp Bach depot imported: 207 files) |
+| Mutopia organ catalogue: 185 pieces, all Public Domain or Creative Commons, bundled and refreshable | organcraft-core | Implemented |
+| Demo programme: 14 pieces from Bach to Gigout and Widor, each with a registration | organcraft-core, -app | Implemented (BWV 565 heard on Piteå Extended) |
+| Find Organs: 29 sample-set entries from the GrandOrgue wiki, free / demo / paid ODF, maker pages only | organcraft-core, -app | Implemented |
+| Chat sidebar (Ctrl+J): streaming, tools from the catalog, read-only tools run, others need Allow once, 6 rounds, transcripts | organcraft-core, -app | Implemented (tried with Ollama gemma4:12b) |
+| LLM providers: Ollama, LM Studio, OpenAI, DeepSeek, OpenRouter, Anthropic, Gemini; tool calling and streaming in each family's format; keys in Windows Credential Manager | organcraft-core | Implemented (only Ollama tried live; the others are tested against recorded JSON) |
+| Chat voices: assistant, Johann Sebastian (Baroque German), Saint-Sulpice maître, teacher, organ builder, theatre organist; prompts menu | organcraft-core, -app | Implemented |
+| Read aloud through speech-mcp (Gemini 3.8 Flash TTS), one voice per persona | organcraft-core, -app | Implemented (needs speech-mcp running) |
+| Bundled skills (9) as MCP resources, `organcraft_skill_read`, CLI `skills`, Help > Bundled Skills | organcraft-core, -mcp, -app | Implemented |
+| CLI `ask` (streams, asks before changing tools, `--persona`) | organcraft-mcp | Implemented |
+| Sheet music with a moving cursor | - | Planned (own egui staff widget) |
+| Organ page: photo, stop list, history | - | Planned |
+| Hammond tonewheel voice, theatre organ second touch and traps | - | Planned |
 | MIDI page: inputs with activity lights and the channel plan | organcraft-app | Implemented (monitor and MIDI learn planned) |
 | Tablet/web panel | - | Planned |
 
@@ -95,6 +110,10 @@ cargo run -p organcraft-app -- --control 14134
 cargo run -p organcraft-mcp -- mcp --connect 14134
 cargo run -p organcraft-app -- "C:\path\to\organ.organ" --all-stops
 cargo run -p organcraft-app -- --page library
+cargo run -p organcraft-app -- --page demo
+cargo run -p organcraft-mcp -- run --cmd "organ.load={\"path\":\"C:\\path\\Set.orgue::Organ.organ\"}" --cmd "demo.play={\"id\":\"bach-toccata-565\"}" --hold-seconds 600
+cargo run -p organcraft-mcp -- ask "Which Bach is in my library?" --persona bach
+cargo run -p organcraft-mcp -- skills list
 ```
 
 Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virtual MIDI ports.

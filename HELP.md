@@ -45,6 +45,29 @@ Settings > Library.
   and the MCP protocol (see Usage).
 - **Temperaments.** `organcraft-mcp temperament werckmeister` prints a temperament derived from
   its definition (equal, pythagorean, meantone, werckmeister, vallotti, just).
+- **Music (F5).** Your MIDI collection: search, play, edit title or licence, delete. Free
+  scores (Mutopia) lists the 185 organ pieces of the Mutopia Project (all Public Domain or
+  Creative Commons) to download, or download and play. Import adds files or whole folders.
+- **Playing MIDI on the organ.** OrganCraft finds the pedal line, puts the other voices on the
+  manuals, folds notes into each manual's range and, if you like, sets a registration first:
+  plenum, grand choeur, festive, foundations, soft, or chorale with solo reed. The player bar
+  at the bottom has pause, stop, position and a live tempo slider.
+- **Demo (F6).** Famous organ music with a registration chosen for each piece: Bach's Toccata
+  in D minor, Passacaglia, the G minor Fantasia, Wachet auf, Buxtehude, Grigny, Gigout's
+  Toccata, Widor, Franck, Mendelssohn, Handel, Bruckner.
+- **Find Organs (F7).** Where to get sample sets: free ones, demo versions and paid sets with
+  free GrandOrgue definitions, each with the maker's page. Nothing is downloaded for you.
+- **Assistant (Ctrl+J).** A chat on the right that knows organs and operates OrganCraft.
+  Replies stream in as they are written. It looks things up on its own; anything that changes
+  the organ waits for your Allow once. Voices: plain organ assistant, Johann Sebastian (Baroque
+  German), a Saint-Sulpice maître, a strict teacher, an organ builder, a 1920s theatre organist.
+  The Prompts menu has ready questions. Read aloud speaks replies through speech-mcp with
+  Google's Gemini voices.
+- **LLM & AI (F8).** Choose the model: Ollama or LM Studio on this computer, or OpenAI,
+  DeepSeek, OpenRouter, Anthropic, Gemini. Keys go to Windows Credential Manager.
+- **Skills.** Nine bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
+  organ building, building it yourself, recording, theatre organ and Hammond) feed the
+  assistant and any MCP client. Help Center > Bundled Skills shows them.
 
 ## Usage (GUI, CLI & MCP)
 
@@ -52,7 +75,9 @@ Settings > Library.
 
 - Menus: File, Edit, View, Registration, Play, Capture, Window, Help. Every menu item is also in
   the Command Palette (Ctrl+K): type a few letters, press Enter.
-- Pages: Console (F2), Library (F3), MIDI (F4), Settings (Ctrl+,), Help Center (Shift+F1).
+- Pages: Console (F2), Library (F3), MIDI (F4), Music (F5), Demo (F6), Find Organs (F7),
+  LLM & AI (F8), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides the chat.
+- Playback: Ctrl+P pauses or resumes, Ctrl+. stops, Escape stops and releases every key.
   The tab bar on the left can be hidden with Ctrl+B; the Window menu still reaches every page.
 - Zoom: Ctrl + mouse wheel, Ctrl + plus, Ctrl + minus, Ctrl+0 for 100%.
 
@@ -69,6 +94,11 @@ All output is JSON. Errors go to stderr with exit code 1 (2 for something not bu
   `run --cmd 'package.organs={"path":"C:\\...\\Set.orgue"}'` lists them.
 - `organcraft-mcp odf <file.organ>`, `inspect <file.wav>`, `temperament <name>`, `presets` print
   what is inside a definition, a sample, a temperament, the built-in instrument presets.
+- `run --cmd 'demo.play={"id":"bach-toccata-565"}' --hold-seconds 600` after an `organ.load`
+  plays a demo; `music.catalogue`, `music.download`, `midi.import`, `midi.play` work the same.
+- `organcraft-mcp ask "Plan a short recital" [--persona bach] [--yes]` asks the assistant;
+  the reply streams to the terminal and every changing tool asks first unless `--yes`.
+- `organcraft-mcp skills list`, `skills show organcraft-registration`, `skills export <dir>`.
 
 ### For AI agents (MCP)
 
@@ -80,6 +110,8 @@ All output is JSON. Errors go to stderr with exit code 1 (2 for something not bu
   Stops move and keys light up on the console as the agent plays. The port listens on this
   computer only, and only when you ask for it. If the window is not open, the server exits with
   a message saying so.
+- Every tool says whether it only reads (`readOnlyHint`). The skills are MCP resources
+  (`skill://organcraft-registration/SKILL.md`) and the `organcraft_skill_read` tool.
 
 ### Recording a real organ
 
@@ -101,6 +133,12 @@ pipes is not built yet. Details: `docs/CAPTURE.md`.
 - The status bar can move to the top or be hidden (View menu, or Settings > Appearance).
 - To script a registration, record it as a list of `stop.set` commands and replay it with
   `organcraft-mcp run`.
+- Before playing an unfamiliar organ, `registration.preview` (or ask the assistant) shows which
+  stops a preset would draw: presets read stop names, and odd names can fool them.
+- Imported files keep names like `fugue3`; give them real titles with Edit on the Music page.
+- Choose the Johann Sebastian voice and switch on Read aloud for a Thomaskantor who speaks.
+- Small local models (8 to 12 billion parameters) answer fast but sometimes miss items in a
+  long tool result; a larger model is more thorough.
 
 ## Pitfalls & Safety
 
@@ -119,6 +157,13 @@ pipes is not built yet. Details: `docs/CAPTURE.md`.
 - **Control port.** An open control port lets any program on this computer play and change
   the console. It is closed unless you open it.
 - **Ears.** Organs have huge dynamics and deep bass. Start quietly, especially on headphones.
+- **Cloud models** receive your messages, tool results and the organ's state. The chat refuses
+  to send to a cloud provider until you allow it once in LLM & AI.
+- **MIDI licences.** Mutopia files carry their licence. Files from elsewhere are recorded as
+  "unknown (personal use only)": many MIDI sequences are copyrighted even when the composer
+  died centuries ago.
+- **Personas are role-play.** Johann Sebastian and the others are voices; the facts and tool
+  results under them are the same as the plain assistant's.
 
 ## Planned Extensions
 
@@ -132,7 +177,11 @@ OrganCraft is an early alpha. Built and working is listed under Functions. Not b
 - Modelled instruments: tonewheel organ with rotary speaker, theatre organ, orchestrion.
 - Capture: cutting a take into pipes, loop and release marking, several microphones at once,
   the plunger hat and robot arm (Nori A3, saschirob) as key pressers, writing a new `.organ`.
-- Chat with a local or cloud language model (registration assistant).
+- Sheet music with a moving cursor while a piece plays (an own egui staff widget: nothing on
+  crates.io draws notation in egui).
+- An organ page per instrument: photo, full stop list, history.
+- A Hammond tonewheel voice (drawbars, percussion, vibrato, Leslie); there is no Hammond demo
+  until it exists. Theatre organ extras: second touch, traps, percussion.
 - Installer and a first release.
 
 Free sample sets to try, from their makers' own pages: Lars Palo (familjenpalo.se/vpo),
@@ -148,6 +197,8 @@ GrandOrgue project wiki (github.com/GrandOrgue/grandorgue/wiki/Sample-Sets). Rea
 | DemoCraft | Demo bench for craft apps; an OrganCraft demo is not written yet. |
 | SynthCraft, DJCraft | Sibling audio crafts. No exchange with OrganCraft yet. |
 | norirobotics-mcp, saschirob | Robot arms planned as key pressers for recording. Not connected yet. |
+| MakerCraft | Fabrication bench (CNC, 3D printer, Bus Pirate) for building pedalboards, swell shoes and the plunger hat; see the organcraft-diy-building skill. |
+| speech-mcp, SpeechCraft | The fleet voice layer. Read aloud in the chat speaks through speech-mcp (Gemini 3.8 Flash TTS). |
 
 OrganCraft never changes the Storytold craft apps it learns from; it only follows their
 conventions (command bus, CLI, MCP, menu bar).

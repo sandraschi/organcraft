@@ -88,7 +88,30 @@ The CLI verb `capture` is a script over catalog commands (`capture.plan`,
 `capture.record_start`, `capture.record_stop`), not a command of its own, because it runs for
 minutes and prompts a person.
 
+## Music, assistant and speech (organcraft-core)
+
+- `midifile` (midly) reads a file into voices and timed events; `arrange` classifies stops by
+  name, finds manual roles, builds the six registration presets and maps voices to manuals;
+  `player` plays a schedule on its own thread through a `KeySink` (the engine's `KeyHandle`).
+- `midilib` keeps the library under `%LOCALAPPDATA%\organcraft\midi` with `index.json`.
+  `Session::with_library_dir` points tests and `--smoke` at a temp folder; never let a test
+  touch the real library.
+- `catalogue` bundles `assets/mutopia_organ.json` (rebuilt with
+  `cargo run -p organcraft-core --example mutopia_snapshot -- <pages dir> <out.json>`),
+  `assets/organs.json` (from the GrandOrgue wiki) and `assets/demos.json`. A test checks that
+  every demo points at a real Mutopia id and a real preset.
+- `llm` holds providers, request building and response and stream parsing as pure functions,
+  tested against recorded JSON for every family; `send` and `send_stream` do the HTTP with
+  `ureq`. `ORGANCRAFT_LLM_DEBUG=1` echoes raw stream lines. Streaming departs from the fleet's
+  Ollama `stream:false` rule on purpose (Sandra asked for proper streaming, 2026-12-02).
+- `chat` turns the catalog into tools, builds the system prompt (workflow skill, persona voice,
+  current state) and holds the consent rule; the app runs its steps across frames, the CLI
+  `ask` in one go.
+- `speech` calls speech-mcp (`/api/v1/tts`, `/api/v1/stop`, `/api/v1/health`); it never holds a
+  Google key. The bus test skips `llm.*` and `speech.*` because they reach local servers.
+- `skills` embeds `skills/*/SKILL.md`; a test enforces the fleet limits (12 KB each, 40 KB in
+  all, description at most 200 characters, LF, no em dash).
+
 ## Not here yet
 
-PNG parity goldens, installer, start scripts, the shared craft shell (menus, help
-centre, chat), skills.
+PNG parity goldens, installer, start scripts, sheet music view, organ page, Hammond voice.
