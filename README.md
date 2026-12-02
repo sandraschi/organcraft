@@ -13,8 +13,9 @@ the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-02: `cargo test --workspace` = 53 tests, all passing; `just ci` green. Played end to end on
-Goliath with the Burea Gravkapell set (295 pipes, 160 MB, loads in about 3.5 s in a debug build):
+Measured on 2026-12-02: `cargo test --workspace` = 57 tests, all passing; `just ci` green. Played end to end on
+Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops, 295 pipes) and Piteå School of
+Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB in memory, loads in 8.4 s):
 MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
 and the Windows audio meter for the process shows the same level the engine reports.
 
@@ -26,9 +27,12 @@ and the Windows audio meter for the process shows the same level the engine repo
 | ODF reader: manuals, stops, tremulants, enclosures, pipe counts | organcraft-odf | Implemented |
 | ODF reader: pipes inside stops, divided stops, `REF` borrowing, per-pipe gain | organcraft-odf | Implemented |
 | ODF reader: windchest routing, enclosures, tremulant parameters, couplers | organcraft-odf | Implemented |
-| ODF reader: switches, `Rank` sections, combinations | organcraft-odf | Planned |
+| ODF reader, new style: stops that borrow pipes from `Rank` sections, gain in decibels, pitch tuning per rank and pipe, organ-wide level | organcraft-odf | Partial (only the first rank of a multi-rank stop sounds) |
+| Separate release sample files | organcraft-core | Partial (the long-press release is used for every note length) |
+| ODF reader: switch logic, combinations, alternative attacks | organcraft-odf | Planned (stops are drawn directly) |
 | ODF writer | organcraft-odf | Planned |
-| `.orgue` archive organs | organcraft-odf | Planned |
+| Organ packages (`.orgue`): several organs per package, `package.orgue::Organ.organ` | organcraft-core | Implemented |
+| WavPack-compressed samples (via the `wavicle` crate), decoded on all cores | organcraft-core | Implemented (mono and stereo, lossless) |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |
@@ -55,7 +59,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
-| Command catalog: 25 dotted commands with JSON parameters, one session | organcraft-core | Implemented |
+| Command catalog: 26 dotted commands with JSON parameters, one session | organcraft-core | Implemented |
 | CLI: `commands [--json]`, `describe <id>`, `run --cmd id={json}` | organcraft-mcp | Implemented |
 | MCP stdio server (`mcp`): one tool per command, in-process engine | organcraft-mcp | Implemented (headless plane) |
 | Live plane: app `--control PORT`; `mcp --connect PORT` and `run --connect PORT` drive the open window | organcraft-core, -app, -mcp | Implemented (127.0.0.1 only, off unless asked for; port 14134 registered) |
@@ -64,7 +68,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Console tests (`egui_kittest`, headless): every skin draws, knobs and buttons ask for the right action, every control has an accessible name | organcraft-app | Implemented |
 | PNG parity goldens, installer, start scripts, shared craft shell | - | Planned |
 | Console window: ivory drawknobs per division, keyboards and pedalboard whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
-| Organ library panel (scans the GrandOrgue and OrganCraft organ folders), last organ reopened at start | organcraft-app | Implemented |
+| Organ library panel (scans the GrandOrgue organ and package folders and the OrganCraft folder), last organ reopened at start | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light; serif face; choice, volume and last organ saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
 | Photographic console from a sample set's own images | organcraft-app | Planned |
 | Craft shell (skins, menu bar, Help Center, chat dock, Settings) | organcraft-app | Planned |
@@ -97,9 +101,17 @@ Goliath (Windows 11), release build, 2026-12-02. One machine, a handful of runs,
 | `organcraft.exe` (window) | 14.86 MB |
 | `organcraft-mcp --version`, 7 runs | 14 to 36 ms, median 16 ms |
 | `organcraft --smoke`, 5 runs | 81 to 107 ms |
-| Burea Gravkapell, 295 pipes, 160 MB, files already in the OS cache | 0.25 s (about 3.5 s in a debug build) |
+| Burea Gravkapell, 11 stops, 295 pipes, 320 MB in memory, plain WAV | 0.5 s |
+| Piteå School of Music, 35 stops, 1903 pipes, 2.5 GB in memory, WavPack in a package | 2.2 s |
+| Piteå Extended, 61 stops, 3254 pipes, 4.9 GB in memory, WavPack in a package | 8.4 s |
+
+Load times are with the files already in the OS cache, on 24 cores. Memory is the decoded
+samples (stereo 32-bit float); a set takes several times its size on disk.
 
 ## Licence
 
-MIT OR Apache-2.0. No GrandOrgue code is used (GrandOrgue is GPL-2.0-or-later); the ODF reader
+Sample sets are not part of OrganCraft and keep their own licences. The Burea and Piteå sets
+are by Lars Palo and collaborators, under Creative Commons Attribution-ShareAlike 2.5.
+
+MIT OR Apache-2.0. WavPack decoding uses the `wavicle` crate (MPL-2.0). No GrandOrgue code is used (GrandOrgue is GPL-2.0-or-later); the ODF reader
 is written against real sample sets and the published format description.

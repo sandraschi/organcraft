@@ -21,6 +21,21 @@ time. Nothing else may carry a version number. No release has been cut; there is
 - `organcraft-mcp`: CLI and MCP stdio server.
 - `organcraft-app`: the egui window.
 
+## Where organ files come from
+
+`organcraft-core/src/source.rs` opens a `.organ` file in a folder, or a `.orgue` package (a zip,
+read with the `zip` crate). An organ inside a package is written `package.orgue::Organ.organ`;
+a bare package path means the first organ in its `organindex.ini`. Samples that start with
+`wvpk` are WavPack: `wavicle` (pure Rust, MPL-2.0, no dependencies) decodes them, and the
+original WAV header and trailer stored in the stream are put back so loop and cue points
+survive. `load_organ` reads files one after another and decodes on all cores.
+
+New-style definitions: a stop with `NumberOfRanks` takes its pipes from `[RankNNN]`. Levels
+multiply down the chain (organ, stop or rank, pipe), `Gain` values are decibels, tunings are
+cents and add up. A pipe without a release marker in its own file gets its last
+`PipeNNNReleaseMMM` file appended as the release. Not done: further ranks of a stop, switches,
+picking a release by how long the key was held.
+
 ## One catalog, two planes
 
 Every action is a command in `bus::catalog()`. Adding a feature means adding a catalog entry and

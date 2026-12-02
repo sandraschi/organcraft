@@ -4,7 +4,13 @@ Skeleton (Tier 0). Full Help Center content is Planned.
 
 ## Get started
 
-- `organcraft <file.organ>` opens a GrandOrgue-format organ definition and shows its console. Nothing makes sound yet.
+- `organcraft` opens the console with the organ you used last. Pick another from the library
+  panel, or start with `organcraft <file.organ>`. Play with a MIDI keyboard or the mouse.
+- Organs: OrganCraft plays GrandOrgue-format sets. Put a folder set under
+  `GrandOrgue\organs` or a package (`.orgue`) under `GrandOrgue\packages` in your user folder
+  and it appears in the library. A package can hold several organs; each is listed.
+- A big organ needs memory: the 61-stop Piteå Extended takes about 5 GB and a few seconds to load.
+  The window appears only after the last organ has loaded.
 - `organcraft-mcp odf <file.organ>`, `inspect <file.wav>`, `temperament <name>`, `presets` print JSON.
 
 ## Pitfalls and safety

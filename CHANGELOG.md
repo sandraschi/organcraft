@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-02 Bigger organs. Organ packages (`.orgue`) with several organs each, `package.organs` command (catalog 26), packages in the app library. WavPack samples via `wavicle`. New-style definitions: rank-based stops, decibel gains, per-pipe tuning, organ-wide level, separate release files. Decoding on all cores (Piteå basic 25 s to 2.2 s). Piteå Extended plays: 61 stops, 3254 pipes. Changed: per-pipe `PitchTuning` and the organ's `AmplitudeLevel` are now applied to old-style sets too; the load report's megabytes now mean memory used, not file size. 57 tests.
+
 - 2026-12-02 Recorder (any audio input to 32-bit float WAV) with `capture.inputs`, `capture.record_start`, `capture.record_status`, `capture.record_stop`; catalog is now 25 commands. `organcraft-mcp capture`: the human tier of a capture session, prompting each key while recording and writing a timing file. First app tests (headless `egui_kittest`); drawknobs and both sliders now have accessible names. 53 tests.
 
 - 2026-12-02 Live plane: `organcraft --control PORT` opens a control port on 127.0.0.1; `organcraft-mcp mcp --connect PORT` and `run --connect PORT` drive the open window. The window's own buttons and keys now go through the same command catalog. App `--smoke`. `justfile` with `just ci`. Source-level clippy denies in every crate. Measured sizes and start times in the README. 48 tests. From the 2026-12-02 assessment, still open: parity goldens, installer.
