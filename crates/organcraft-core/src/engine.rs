@@ -748,6 +748,47 @@ fn lock(c: &Mutex<Control>) -> std::sync::MutexGuard<'_, Control> {
     c.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn panic_control(control: &Mutex<Control>) {
+    let mut c = lock(control);
+    c.held.fill([false; 128]);
+    c.sounding.fill([0; 128]);
+    c.push(Msg::AllOff);
+}
+
+/// See [`Engine::keys`].
+#[derive(Clone)]
+pub struct KeyHandle(Arc<Mutex<Control>>);
+
+impl KeyHandle {
+    pub fn key(&self, manual: usize, note: u8, down: bool) {
+        lock(&self.0).key(manual, note, down);
+    }
+
+    /// Release every key at once.
+    pub fn panic(&self) {
+        panic_control(&self.0);
+    }
+
+    /// (name, is_pedal, first MIDI note, key count) of every manual of the loaded organ.
+    pub fn manuals(&self) -> Vec<(String, bool, u8, u8)> {
+        let c = lock(&self.0);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def
+                .manuals
+                .iter()
+                .map(|m| {
+                    (
+                        m.name.clone(),
+                        m.is_pedal,
+                        m.first_midi_note.min(127) as u8,
+                        m.keys.min(127) as u8,
+                    )
+                })
+                .collect()
+        })
+    }
+}
+
 impl Engine {
     /// Open the default audio output. Fails with the system's own error text.
     pub fn start() -> Result<Self, CoreError> {
@@ -980,6 +1021,27 @@ impl Engine {
         })
     }
 
+    /// Where each coupler goes: (manual it is drawn on, manual it adds), both as indexes into
+    /// `manuals()`. `None` when the destination is not a manual of this organ.
+    pub fn coupler_routes(&self) -> Vec<(usize, Option<usize>)> {
+        let c = lock(&self.control);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def
+                .couplers
+                .iter()
+                .map(|k| {
+                    let dest = format!("Manual{:03}", k.destination_manual);
+                    let to = o
+                        .def
+                        .manuals
+                        .iter()
+                        .position(|m| m.group.eq_ignore_ascii_case(&dest));
+                    (k.source_manual, to)
+                })
+                .collect()
+        })
+    }
+
     /// (name, on) for every tremulant of the loaded organ.
     pub fn tremulants(&self) -> Vec<(String, bool)> {
         let c = lock(&self.control);
@@ -1033,10 +1095,13 @@ impl Engine {
     }
 
     pub fn panic(&self) {
-        let mut c = lock(&self.control);
-        c.held.fill([false; 128]);
-        c.sounding.fill([0; 128]);
-        c.push(Msg::AllOff);
+        panic_control(&self.control);
+    }
+
+    /// A cheap, sendable handle that can press and release keys from another thread (the MIDI
+    /// file player). It reaches the same control state as the window and MIDI input.
+    pub fn keys(&self) -> KeyHandle {
+        KeyHandle(Arc::clone(&self.control))
     }
 
     pub fn set_master_gain(&self, gain: f32) {
