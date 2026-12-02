@@ -117,13 +117,13 @@ fn header(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             app.page = crate::Page::Llm;
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let current = chat::persona(&app.llm.settings.persona);
         let caption = ui.label(RichText::new("Voice").color(skin.muted).size(12.5));
         let mut chosen = None;
         egui::ComboBox::from_id_salt("chat-persona")
             .selected_text(current.label)
-            .width(210.0)
+            .width((ui.available_width() - 70.0).clamp(120.0, 220.0))
             .show_ui(ui, |ui| {
                 for p in chat::PERSONAS {
                     if ui.selectable_label(p.id == current.id, p.label).clicked() {
@@ -138,7 +138,7 @@ fn header(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             let _ = app.llm.settings.save();
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let mut picked = None;
         ui.menu_button("Prompts", |ui| {
             for (label, text) in chat::PROMPTS {

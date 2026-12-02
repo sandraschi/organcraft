@@ -486,7 +486,7 @@ fn folders(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
 }
 
 fn copy_row(ui: &mut egui::Ui, skin: &Skin, label: &str, text: &str) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(label).color(skin.muted));
         ui.label(RichText::new(text).monospace());
         if ui.small_button("Copy").clicked() {

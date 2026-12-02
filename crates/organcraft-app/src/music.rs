@@ -395,29 +395,33 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                         });
                         return;
                     }
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&e.title).size(17.0).color(skin.text));
-                            note(
-                                ui,
-                                skin,
-                                &format!(
-                                    "{}  -  {}  -  {} voices  -  {}",
-                                    if e.composer.is_empty() {
-                                        "composer unknown"
-                                    } else {
-                                        &e.composer
-                                    },
-                                    minutes(e.seconds),
-                                    e.voices,
-                                    e.licence
-                                ),
-                            );
-                            if !e.notes.is_empty() {
-                                note(ui, skin, &e.notes);
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::Sides::new().shrink_left().wrap().show(
+                        ui,
+                        |ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&e.title).size(17.0).color(skin.text));
+                                note(
+                                    ui,
+                                    skin,
+                                    &format!(
+                                        "{}  -  {}  -  {} voice{}  -  {}",
+                                        if e.composer.is_empty() {
+                                            "composer unknown"
+                                        } else {
+                                            &e.composer
+                                        },
+                                        minutes(e.seconds),
+                                        e.voices,
+                                        if e.voices == 1 { "" } else { "s" },
+                                        e.licence
+                                    ),
+                                );
+                                if !e.notes.is_empty() {
+                                    note(ui, skin, &e.notes);
+                                }
+                            });
+                        },
+                        |ui| {
                             if app.music.confirm_delete == Some(e.id) {
                                 if ui
                                     .button(RichText::new("Yes, delete").color(ERROR))
@@ -454,8 +458,8 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                             {
                                 play = Some(e.id);
                             }
-                        });
-                    });
+                        },
+                    );
                 });
                 ui.add_space(3.0);
             }
@@ -523,7 +527,7 @@ fn mutopia_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     egui::ScrollArea::vertical().id_salt("mutopia").show(ui, |ui| {
         for p in &pieces {
             card(ui, skin, false, |ui| {
-                ui.horizontal(|ui| {
+                egui::Sides::new().shrink_left().wrap().show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&p.title).size(16.5).color(skin.text));
                         note(
@@ -539,7 +543,7 @@ fn mutopia_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                             ),
                         );
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                }, |ui| {
                         ui.hyperlink_to("Score and details", p.info_url());
                         if have.contains(&p.id) {
                             note(ui, skin, "in your library");
@@ -555,8 +559,8 @@ fn mutopia_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                                 wanted = Some((p.clone(), true));
                             }
                         }
-                    });
-                });
+                }
+                );
             });
             ui.add_space(3.0);
         }
@@ -673,7 +677,7 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
             for d in demos.iter().filter(|d| d.group == group) {
                 let now = playing_title.playing && playing_title.title.ends_with(&d.title);
                 card(ui, skin, now, |ui| {
-                    ui.horizontal(|ui| {
+                    egui::Sides::new().shrink_left().wrap().show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.label(RichText::new(format!("{}  -  {}", d.composer, d.title)).size(17.0).color(skin.text));
                             note(ui, skin, &d.blurb);
@@ -687,7 +691,7 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
                                 ),
                             );
                         });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    }, |ui| {
                             if ui
                                 .add_enabled(organ && !busy, egui::Button::new(RichText::new("Play").strong().size(16.0)))
                                 .on_disabled_hover_text("Load an organ first, and wait for a running download.")
@@ -695,8 +699,8 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
                             {
                                 chosen = Some(d.clone());
                             }
-                        });
-                    });
+                    }
+                    );
                 });
                 ui.add_space(3.0);
             }
@@ -728,7 +732,7 @@ pub(crate) fn organs_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Ski
         None => return,
     };
     note(ui, skin, &cat.policy);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let caption = ui.label(RichText::new("Search").color(skin.muted));
         ui.add(
             egui::TextEdit::singleline(&mut app.music.organs_query)
@@ -767,48 +771,51 @@ pub(crate) fn organs_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Ski
         .show(ui, |ui| {
             for s in found {
                 card(ui, skin, s.tested, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&s.name).size(17.0).color(skin.text));
-                            let size = match (s.manuals, s.stops) {
-                                (0, 0) => String::new(),
-                                (m, 0) => format!(
-                                    "  -  {m} manual(s){}",
-                                    if s.pedal { " and pedal" } else { "" }
-                                ),
-                                (m, st) => format!(
-                                    "  -  {m} manual(s){}, {st} stops",
-                                    if s.pedal { " and pedal" } else { "" }
-                                ),
-                            };
-                            let kind = match s.kind.as_str() {
-                                "free" => "free",
-                                "demo" => "free demo",
-                                _ => "paid samples, free ODF",
-                            };
-                            note(
-                                ui,
-                                skin,
-                                &format!(
-                                    "{}  -  {kind}  -  {}  -  {}{size}",
-                                    s.maker,
-                                    s.format.replace('_', " "),
-                                    s.kind_of_organ
-                                ),
-                            );
-                            note(ui, skin, &s.notes);
-                            if s.tested {
-                                ui.label(
-                                    RichText::new("Tested with OrganCraft").color(skin.accent),
+                    egui::Sides::new().shrink_left().wrap().show(
+                        ui,
+                        |ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&s.name).size(17.0).color(skin.text));
+                                let size = match (s.manuals, s.stops) {
+                                    (0, 0) => String::new(),
+                                    (m, 0) => format!(
+                                        "  -  {m} manual(s){}",
+                                        if s.pedal { " and pedal" } else { "" }
+                                    ),
+                                    (m, st) => format!(
+                                        "  -  {m} manual(s){}, {st} stops",
+                                        if s.pedal { " and pedal" } else { "" }
+                                    ),
+                                };
+                                let kind = match s.kind.as_str() {
+                                    "free" => "free",
+                                    "demo" => "free demo",
+                                    _ => "paid samples, free ODF",
+                                };
+                                note(
+                                    ui,
+                                    skin,
+                                    &format!(
+                                        "{}  -  {kind}  -  {}  -  {}{size}",
+                                        s.maker,
+                                        s.format.replace('_', " "),
+                                        s.kind_of_organ
+                                    ),
                                 );
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                note(ui, skin, &s.notes);
+                                if s.tested {
+                                    ui.label(
+                                        RichText::new("Tested with OrganCraft").color(skin.accent),
+                                    );
+                                }
+                            });
+                        },
+                        |ui| {
                             if ui.button("Open the maker's page").clicked() {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(&s.url));
                             }
-                        });
-                    });
+                        },
+                    );
                 });
                 ui.add_space(3.0);
             }
