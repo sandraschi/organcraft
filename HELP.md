@@ -10,3 +10,21 @@ Skeleton (Tier 0). Full Help Center content is Planned.
 ## Pitfalls and safety
 
 - Only use sample sets you have the right to use. Record a real organ only with its owner's written consent.
+
+## Driving OrganCraft from an agent or a script
+
+Everything OrganCraft can do is a command with a dotted id and JSON parameters.
+`organcraft-mcp commands` lists them, `organcraft-mcp describe <id>` shows one.
+
+- Script: `organcraft-mcp run --cmd 'organ.load={"path":"C:\\organs\\x.organ"}' --cmd 'stop.set_all={"on":true}' --cmd 'key.play={"manual":0,"note":60}'`.
+  Commands run in order in one session and stop at the first failure.
+- MCP: add `organcraft-mcp.exe` with the argument `mcp` to your client. Each command is a tool,
+  with the dot written as an underscore (`stop.set` is `stop_set`). The server plays through
+  the default audio device itself; the app window does not need to be open, and does not show
+  what the server does. Attaching to the open window is not built yet.
+
+## Sampling a real organ
+
+`capture.tiers` lists the three ways to press the keys: a person, a DIY plunger hat, or a robot
+arm. `capture.plan` gives the timed key schedule for one stop. Recording from microphones is
+not built yet, so today this plans a session; it does not run one. See `docs/CAPTURE.md`.

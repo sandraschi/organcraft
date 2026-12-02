@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-02 Command catalog per the craft command bus standard: 21 dotted commands with JSON parameters. CLI `commands`, `describe`, `run --cmd id={json}`; MCP stdio server with one tool per command and an in-process engine (passes the fleet stdio probe). Capture: actuator tiers (human, plunger hat, robot arm), capture plan, plunger hat line protocol. `Cargo.lock` is now committed. 45 tests. Not built: live attach to the app window, microphone recording, hat firmware, robot transport.
+
 - 2026-12-02 App icon (`assets/icon.svg`, rendered to `assets/icon.png`, used as the window icon). Workspace is rustfmt and clippy clean. 37 tests.
 
 - 2026-12-02 Console window redesign: drawknobs, real keyboards and pedalboard with lit keys, organ library panel, three skins (Baroque Console default), settings remembered.

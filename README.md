@@ -42,7 +42,10 @@ and the Windows audio meter for the process shows the same level the engine repo
 | MIDI learn, hot-plug, stop control by MIDI | organcraft-core | Planned |
 | Keybed calibration by waypoint interpolation | organcraft-capture | Implemented |
 | Human actuator (prompt list) | organcraft-capture | Implemented |
-| Robot actuator over MCP | organcraft-capture | Planned (returns `not_implemented`) |
+| Capture plan (timed press, hold, release, room tail per key) | organcraft-capture | Implemented |
+| Plunger hat actuator (DIY keyboard hat, line protocol `P<n>`, `R<n>`, `A`) | organcraft-capture | Partial (protocol tested in memory; no firmware, never run on hardware) |
+| Robot arm actuator over MCP (Nori A3, saschirob) | organcraft-capture | Planned (returns `not_implemented`) |
+| Microphone recording during a capture session | organcraft-capture | Planned |
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
 | Loop point search, release marking | organcraft-ai | Planned |
@@ -50,7 +53,10 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
-| MCP stdio server | organcraft-mcp | Planned (exit code 2, `not_implemented`) |
+| Command catalog: 21 dotted commands with JSON parameters, one session | organcraft-core | Implemented |
+| CLI: `commands [--json]`, `describe <id>`, `run --cmd id={json}` | organcraft-mcp | Implemented |
+| MCP stdio server (`mcp`): one tool per command, in-process engine | organcraft-mcp | Implemented (headless plane) |
+| Live plane: app `--control PORT`, `mcp --connect PORT` | organcraft-app, organcraft-mcp | Planned |
 | Console window: ivory drawknobs per division, keyboards and pedalboard whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
 | Organ library panel (scans the GrandOrgue and OrganCraft organ folders), last organ reopened at start | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light; serif face; choice, volume and last organ saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
@@ -65,6 +71,9 @@ cargo run -p organcraft-mcp -- odf "C:\path\to\organ.organ"
 cargo run -p organcraft-mcp -- inspect "C:\path\to\pipe.wav"
 cargo run -p organcraft-mcp -- temperament werckmeister --a4 415
 cargo run -p organcraft-mcp -- play "C:\path\to\organ.organ"
+cargo run -p organcraft-mcp -- commands
+cargo run -p organcraft-mcp -- describe key.play
+cargo run -p organcraft-mcp -- mcp
 cargo run -p organcraft-app -- "C:\path\to\organ.organ" --all-stops
 ```
 
