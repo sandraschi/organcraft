@@ -1,0 +1,19 @@
+[package]
+name = "organcraft-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "OrganCraft L3: egui desktop console"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "organcraft"
+path = "src/main.rs"
+
+[dependencies]
+organcraft-odf = { path = "../organcraft-odf" }
+eframe.workspace = true
+egui.workspace = true

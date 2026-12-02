@@ -1,0 +1,12 @@
+[package]
+name = "organcraft-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Deterministic audio analysis for sample-set production (no ML): slicing and pitch"
+
+[lints]
+workspace = true
+
+[dependencies]

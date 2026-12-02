@@ -1,0 +1,19 @@
+[package]
+name = "organcraft-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "OrganCraft L2: CLI (and later MCP stdio server) over the command bus"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "organcraft-mcp"
+path = "src/main.rs"
+
+[dependencies]
+organcraft-core = { path = "../organcraft-core" }
+clap.workspace = true
+serde_json.workspace = true

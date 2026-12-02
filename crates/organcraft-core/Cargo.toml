@@ -1,0 +1,16 @@
+[package]
+name = "organcraft-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "OrganCraft L1: command bus and presets over the domain crates"
+
+[lints]
+workspace = true
+
+[dependencies]
+organcraft-odf = { path = "../organcraft-odf" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
