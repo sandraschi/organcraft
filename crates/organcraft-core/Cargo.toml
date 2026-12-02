@@ -11,6 +11,10 @@ workspace = true
 
 [dependencies]
 organcraft-odf = { path = "../organcraft-odf" }
+organcraft-dsp = { path = "../organcraft-dsp" }
+cpal = "0.15"
+midir = "0.10"
+rtrb = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

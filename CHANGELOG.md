@@ -2,4 +2,6 @@
 
 ## [Unreleased]
 
+- 2026-12-02 It plays: pipe reader (divided stops, REF borrowing), sampled voice engine with recorded releases, audio output, all MIDI inputs with a zero-config channel plan, CLI load and play, app with stops, keys and meters. 35 tests. Enclosures, tremulants and couplers are not applied yet.
+
 - 2026-12-02 Day-one scaffold seeded from the planning doc: seven crates, 25 tests. WAV smpl/cue reader and writer, temperaments from definitions, ODF console reader, windchest/tonewheel/rotary models, capture calibration, RMS slicing and pitch estimate, CLI (inspect, odf, temperament, presets), egui window that draws a real organ console. No sound yet.

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod engine;
 pub mod presets;
 
 use organcraft_odf::{odf, riff, temperament};
@@ -21,7 +22,7 @@ pub enum Command {
     Temperament { name: String, a4_hz: f64 },
     /// Built-in instrument presets.
     Presets,
-    /// Load an organ into the audio engine.
+    /// Load every pipe of an organ into memory and report what happened (no audio device needed).
     LoadOrgan { path: PathBuf },
     /// Sound a note on the loaded organ.
     PlayNote { manual: u8, note: u8 },
@@ -39,6 +40,10 @@ pub enum CoreError {
     Odf(#[from] odf::OdfError),
     #[error("unknown temperament '{0}'")]
     UnknownTemperament(String),
+    #[error("audio: {0}")]
+    Audio(String),
+    #[error("unsupported: {0}")]
+    Unsupported(String),
     #[error("serialisation: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -65,8 +70,8 @@ pub fn dispatch(cmd: Command) -> Result<Value, CoreError> {
             }))
         }
         Command::Presets => Ok(serde_json::to_value(presets::all())?),
-        Command::LoadOrgan { .. } => Err(CoreError::NotImplemented("audio engine: load organ")),
-        Command::PlayNote { .. } => Err(CoreError::NotImplemented("audio engine: play note")),
+        Command::LoadOrgan { path } => Ok(serde_json::to_value(engine::load_organ(&path, 48_000)?.report)?),
+        Command::PlayNote { .. } => Err(CoreError::NotImplemented("play note over the stateless bus (use the play verb or the app)")),
     }
 }
 
@@ -87,7 +92,7 @@ mod tests {
     #[test]
     fn unbuilt_verbs_say_not_implemented() {
         assert!(matches!(dispatch(Command::PlayNote { manual: 1, note: 60 }), Err(CoreError::NotImplemented(_))));
-        assert!(matches!(dispatch(Command::LoadOrgan { path: "x.organ".into() }), Err(CoreError::NotImplemented(_))));
+        assert!(matches!(dispatch(Command::LoadOrgan { path: "x.organ".into() }), Err(CoreError::Odf(_))));
     }
 
     #[test]

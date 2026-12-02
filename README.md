@@ -1,6 +1,6 @@
 # OrganCraft
 
-[ALPHA, day-one scaffold] A pure-Rust pipe organ workbench on the Storytold craft-app harness
+[ALPHA] A pure-Rust pipe organ workbench on the Storytold craft-app harness
 (see storytold/artcraft): host GrandOrgue-format sample sets, make new sample sets from recordings
 of real organs, and model instruments that were never sampled. It subsumes `grandorgue-mcp`.
 
@@ -13,7 +13,10 @@ the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-02: `cargo test --workspace` = 25 tests, all passing.
+Measured on 2026-12-02: `cargo test --workspace` = 35 tests, all passing. Played end to end on
+Goliath with the Burea Gravkapell set (295 pipes, 160 MB, loads in about 3.5 s in a debug build):
+MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
+and the Windows audio meter for the process shows the same level the engine reports.
 
 | Area | Crate | Status |
 |---|---|---|
@@ -21,25 +24,31 @@ Measured on 2026-12-02: `cargo test --workspace` = 25 tests, all passing.
 | `smpl`/`cue ` writer that keeps the RIFF size valid | organcraft-odf | Implemented |
 | Temperaments built from their definitions (6) | organcraft-odf | Implemented |
 | ODF reader: manuals, stops, tremulants, enclosures, pipe counts | organcraft-odf | Implemented |
-| ODF reader: pipes, couplers, windchest groups, switches, ranks | organcraft-odf | Planned |
+| ODF reader: pipes inside stops, divided stops, `REF` borrowing, per-pipe gain | organcraft-odf | Implemented |
+| ODF reader: couplers, windchest groups, switches, `Rank` sections | organcraft-odf | Planned |
 | ODF writer | organcraft-odf | Planned |
 | `.orgue` archive organs | organcraft-odf | Planned |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |
-| Sampled pipe voice engine (attack, loop, release) | organcraft-dsp | Planned |
-| Audio output, MIDI input | - | Planned |
+| Sampled pipe voices: attack, loop, crossfade into the recorded release, voice stealing | organcraft-dsp | Implemented |
+| Engine: load pipes to RAM (16/24-bit PCM, 32-bit float), audio out, all MIDI inputs opened and counted | organcraft-core | Implemented |
+| Zero-config MIDI: channels 1 to 3 = keyboards, 4 = pedal | organcraft-core | Implemented |
+| Enclosures, tremulants, couplers on a loaded organ | organcraft-core | Planned (the load report says so) |
+| Audio device choice, buffer size, measured latency | organcraft-core | Planned (default device only) |
+| MIDI learn, hot-plug, stop control by MIDI | organcraft-core | Planned |
 | Keybed calibration by waypoint interpolation | organcraft-capture | Implemented |
 | Human actuator (prompt list) | organcraft-capture | Implemented |
 | Robot actuator over MCP | organcraft-capture | Planned (returns `not_implemented`) |
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
 | Loop point search, release marking | organcraft-ai | Planned |
-| Command bus (`dispatch`) | organcraft-core | Partial (inspect, odf, temperament, presets) |
+| Command bus (`dispatch`) | organcraft-core | Partial (inspect, odf, load report, temperament, presets) |
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
-| CLI: `inspect`, `odf`, `temperament`, `presets` | organcraft-mcp | Implemented |
-| CLI: `load`; MCP stdio server | organcraft-mcp | Planned (exit code 2, `not_implemented`) |
-| egui window: open a `.organ` file, draw its real console, Ctrl+wheel zoom | organcraft-app | Implemented |
+| CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
+| CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
+| MCP stdio server | organcraft-mcp | Planned (exit code 2, `not_implemented`) |
+| egui window: load an organ, real stops, on-screen keys, level and voice meters, MIDI input list, Ctrl+wheel zoom | organcraft-app | Implemented |
 | Craft shell (skins, menu bar, Help Center, chat dock, Settings) | organcraft-app | Planned |
 | Tablet/web panel | - | Planned |
 
@@ -49,10 +58,11 @@ Measured on 2026-12-02: `cargo test --workspace` = 25 tests, all passing.
 cargo run -p organcraft-mcp -- odf "C:\path\to\organ.organ"
 cargo run -p organcraft-mcp -- inspect "C:\path\to\pipe.wav"
 cargo run -p organcraft-mcp -- temperament werckmeister --a4 415
-cargo run -p organcraft-app -- "C:\path\to\organ.organ"
+cargo run -p organcraft-mcp -- play "C:\path\to\organ.organ"
+cargo run -p organcraft-app -- "C:\path\to\organ.organ" --all-stops
 ```
 
-Nothing makes sound yet. The window says so.
+Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virtual MIDI ports.
 
 ## Licence
 

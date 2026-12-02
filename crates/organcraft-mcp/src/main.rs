@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
+use organcraft_core::engine::Engine;
 use organcraft_core::{dispatch, Command, CoreError};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -28,8 +29,19 @@ enum Verb {
     },
     /// List built-in instrument presets.
     Presets,
-    /// Load an organ into the audio engine (not built yet).
+    /// Load every pipe of an organ into memory and print the load report.
     Load { organ_file: PathBuf },
+    /// Load an organ, draw all stops and play it from every MIDI input (channel 1 = first
+    /// manual, 4 = pedal). Runs until Enter is pressed, or for --seconds.
+    Play {
+        organ_file: PathBuf,
+        /// Stop after this many seconds instead of waiting for Enter.
+        #[arg(long)]
+        seconds: Option<u64>,
+        /// Also sound this MIDI note on the first keyboard for two seconds (self-test).
+        #[arg(long)]
+        test_note: Option<u8>,
+    },
     /// Run as an MCP stdio server (not built yet).
     Mcp,
 }
@@ -42,7 +54,48 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Presets => dispatch(Command::Presets),
         Verb::Load { organ_file } => dispatch(Command::LoadOrgan { path: organ_file }),
         Verb::Mcp => Err(CoreError::NotImplemented("MCP stdio server")),
+        Verb::Play { organ_file, seconds, test_note } => play(&organ_file, seconds, test_note),
     }
+}
+
+fn play(organ_file: &std::path::Path, seconds: Option<u64>, test_note: Option<u8>) -> Result<serde_json::Value, CoreError> {
+    use std::time::Duration;
+    let mut engine = Engine::start()?;
+    engine.open_midi();
+    let report = engine.load(organ_file)?;
+    engine.set_all_stops(true);
+    eprintln!("{}", serde_json::json!({ "loaded": &report, "status": engine.status() }));
+    let mut test_peak = None;
+    if let Some(note) = test_note {
+        let manual = engine.manuals().iter().position(|m| !m.1).unwrap_or(0);
+        engine.status();
+        engine.key(manual, note, true);
+        std::thread::sleep(Duration::from_secs(2));
+        let held = engine.status();
+        engine.key(manual, note, false);
+        std::thread::sleep(Duration::from_millis(2500));
+        let after = engine.status();
+        test_peak = Some(serde_json::json!({ "note": note, "peak_while_held": held.peak, "voices_while_held": held.voices, "voices_after_release": after.voices }));
+    }
+    let mut max_peak = 0.0f32;
+    match seconds {
+        Some(s) => {
+            for _ in 0..s {
+                std::thread::sleep(Duration::from_secs(1));
+                let st = engine.status();
+                max_peak = max_peak.max(st.peak);
+                eprintln!("voices {:3}  peak {:.3}  midi messages {}", st.voices, st.peak, st.midi_ports.iter().map(|p| p.messages).sum::<u64>());
+            }
+        }
+        None => {
+            eprintln!("Playing. Press Enter to stop.");
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+        }
+    }
+    let status = engine.status();
+    engine.panic();
+    Ok(serde_json::json!({ "loaded": report, "test": test_peak, "max_peak_during_run": max_peak.max(status.peak), "final_status": status }))
 }
 
 fn main() -> ExitCode {
