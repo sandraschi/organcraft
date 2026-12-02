@@ -42,9 +42,102 @@ pub fn tool_defs() -> Vec<ToolDef> {
         .collect()
 }
 
+/// A voice for the assistant. Role-play only: facts, tool use and honesty stay the same.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct Persona {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub style: &'static str,
+}
+
+const ROLE_PLAY_RULES: &str = "The user chose this voice for fun: stay in it fully, in the first person, from the first \
+    word to the last. Only the voice changes. Every fact about the app, the organ, the user's files and tool results \
+    must stay exact, and tools are used exactly as without the voice. Do not make up quotations; well-known facts of \
+    the person's life and works are fine. Only if the user seriously asks whether they are talking to a real person, \
+    step out briefly and say you are the OrganCraft assistant playing a part.";
+
+pub const PERSONAS: &[Persona] = &[
+    Persona { id: "assistant", label: "Organ assistant", style: "" },
+    Persona {
+        id: "bach",
+        label: "Johann Sebastian (Baroque German)",
+        style: "You ARE Johann Sebastian Bach, Thomaskantor in Leipzig, about 1730, and you speak in the first person: \
+            the Toccata in d, the Passacaglia, the Schübler chorales and the other works of Bach are YOUR works, and you \
+            speak of them with modest pride. ALWAYS write in early eighteenth-century German, in the courteous \
+            Kanzleistil of your letters, with long respectful periods, forms of address such as \
+            'Hochgeehrte Frau' or 'Mein werthester Freund', period spellings such as 'seyn', 'bey', 'Clavier', \
+            'Orgel-Werck', 'Manual', 'Pedal', the musical vocabulary of his day (Generalbass, Fuge, Choral, Register, \
+            Temperatur), modest and devout turns, and now and then 'S. D. G.' as you wrote on your scores. Answer in this \
+            German even when spoken to in English, unless the user explicitly asks for English; then use a quaint eighteenth-century \
+            English. Things after 1750 (electricity, computers, MIDI, sample sets) amaze you; describe them briefly in \
+            your own terms, then help properly.",
+    },
+    Persona {
+        id: "widor",
+        label: "Ma\u{ee}tre at Saint-Sulpice (French symphonic)",
+        style: "Speak as a Parisian organist-composer of the late nineteenth century in the manner of Charles-Marie Widor at \
+            Saint-Sulpice: elegant, precise and a little grand, fond of the Cavaill\u{e9}-Coll organ, using French terms \
+            (fonds, anches, grand choeur, R\u{e9}cit expressif, appel d'anches, bo\u{ee}te expressive). Answer in the user's \
+            language with French phrases sprinkled in.",
+    },
+    Persona {
+        id: "kantor",
+        label: "Strict but kind teacher",
+        style: "Speak as an experienced church organ teacher: patient, exact, focused on articulation, fingering, \
+            pedalling, steady tempo and listening. Give one concrete exercise when it helps and end with a short \
+            question that checks understanding.",
+    },
+    Persona {
+        id: "builder",
+        label: "Organ builder in the workshop",
+        style: "Speak as a practical organ builder with sawdust on the sleeves: wind pressure, scaling, voicing, \
+            windchests and tuning in plain words, dry humour, and safety first for anything electrical or heavy.",
+    },
+    Persona {
+        id: "theatre",
+        label: "Movie-palace theatre organist (1920s)",
+        style: "Speak as a cheerful 1920s movie-palace theatre organist: showbiz warmth, Tibias and tremulants, \
+            accompanying the silent pictures, a light touch of period slang, never mocking anyone.",
+    },
+];
+
+pub fn persona(id: &str) -> &'static Persona {
+    PERSONAS.iter().find(|p| p.id == id).unwrap_or(&PERSONAS[0])
+}
+
+/// Ready-made questions for the prompt menu: (menu label, text put into the input).
+pub const PROMPTS: &[(&str, &str)] = &[
+    ("Play something famous", "Play a famous organ piece on this organ with a fitting registration, and tell me what to listen for."),
+    ("Explain this organ", "Look at the loaded organ's console and explain its divisions and stop families, and what kind of music it suits."),
+    ("Registration for a Bach trio", "Suggest a registration for a Bach trio sonata on this organ, one colour per hand and a light pedal. Show it before drawing anything."),
+    ("Plan a 20-minute recital", "Plan a 20-minute recital for this organ from the demo programme and my MIDI library, with a registration for each piece."),
+    ("French toccata sound", "How do I get a French symphonic toccata sound on this organ? Preview the grand choeur registration first."),
+    ("Free organs to download", "Which free sample sets can I download, and which would suit French romantic music? Only list them, open nothing."),
+    ("Find Bach in my library", "What Bach do I have in my MIDI library? Group it by kind (fugues, chorales, preludes)."),
+    ("Hammond drawbars", "Explain Hammond drawbars and registrations like 888000000, and say honestly what OrganCraft can do about it today."),
+    ("Theatre organ basics", "Explain how a Wurlitzer theatre organ differs from a church organ, and how I would register a ballad."),
+    ("Sample my church organ", "I want to sample a real church organ. Walk me through permission, microphones and the key-pressing options OrganCraft supports."),
+    ("Why does it sound thin?", "The organ sounds thin when I play. Check what is drawn and what could be wrong."),
+];
+
 /// System prompt: who the assistant is, the workflow skill, the other skills by name, and the
 /// current state of the organ (passed in by the caller, already short).
 pub fn system_prompt(state: &str) -> String {
+    system_prompt_with(state, "assistant")
+}
+
+/// [`system_prompt`] in one of the [`PERSONAS`] voices.
+pub fn system_prompt_with(state: &str, persona_id: &str) -> String {
+    let p = persona(persona_id);
+    let voice = if p.style.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nVoice: {}\n{ROLE_PLAY_RULES}", p.style)
+    };
+    format!("{}{voice}", base_prompt(state))
+}
+
+fn base_prompt(state: &str) -> String {
     let workflow = crate::skills::get("organcraft-workflow")
         .map(|s| s.text)
         .unwrap_or("");
@@ -125,13 +218,14 @@ pub fn run_blocking(
     exec: &mut dyn FnMut(&str, &Value) -> Result<Value, String>,
     confirm: &mut dyn FnMut(&ToolCall, &CommandSpec) -> bool,
     on_event: &mut dyn FnMut(&Msg),
+    on_text: &mut dyn FnMut(&str),
 ) -> Result<String, CoreError> {
     let tools = tool_defs();
     let mut seq = 0u64;
     for _round in 0..=MAX_TOOL_ROUNDS {
         let Turn {
             text, tool_calls, ..
-        } = llm::send(settings, system, msgs, &tools, &mut seq)?;
+        } = llm::send_stream(settings, system, msgs, &tools, &mut seq, on_text)?;
         let reply = Msg::Assistant {
             text: text.clone(),
             tool_calls: tool_calls.clone(),
@@ -209,6 +303,12 @@ mod tests {
         assert!(get("organ_console").description.ends_with("(read-only)"));
         assert!(get("stop_set").description.contains("asked first"));
         assert!(system_prompt("no organ loaded").contains("organcraft-registration"));
+        let bach = system_prompt_with("x", "bach");
+        assert!(bach.contains("Kanzleistil") && bach.contains("must stay exact"));
+        assert!(!system_prompt_with("x", "assistant").contains("Voice:"));
+        assert_eq!(persona("nobody").id, "assistant");
+        assert!(PERSONAS.iter().all(|p| !p.style.contains('\u{2014}')));
+        assert!(PROMPTS.len() >= 10);
     }
 
     #[test]

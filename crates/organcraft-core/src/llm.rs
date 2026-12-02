@@ -112,6 +112,13 @@ pub struct LlmSettings {
     /// The user accepted that cloud providers receive the chat and organ state.
     #[serde(default)]
     pub cloud_ok: bool,
+    /// Chat voice, an id from `chat::PERSONAS`.
+    #[serde(default = "default_persona")]
+    pub persona: String,
+}
+
+fn default_persona() -> String {
+    "assistant".into()
 }
 
 fn default_temperature() -> f32 {
@@ -126,6 +133,7 @@ impl Default for LlmSettings {
             base_url: String::new(),
             temperature: default_temperature(),
             cloud_ok: false,
+            persona: default_persona(),
         }
     }
 }
@@ -549,7 +557,7 @@ pub fn parse_response(family: Family, v: &Value, seq: &mut u64) -> Result<Turn, 
     }
     if turn.text.trim().is_empty() && turn.tool_calls.is_empty() {
         return Err(CoreError::Control(
-            "the model returned an empty reply".into(),
+            "the model returned an empty reply; send again or try a larger model (small models sometimes stall after tool results)".into(),
         ));
     }
     Ok(turn)
@@ -712,6 +720,275 @@ pub fn send(
         .map_err(|e| CoreError::Control(format!("{} is not reachable: {e}", p.label)))?;
     let v = read_json(resp, p.label)?;
     parse_response(p.family, &v, seq)
+}
+
+// ---------------------------------------------------------------- streaming
+
+/// The streaming form of [`build_request`]: same body, asking for a stream.
+pub fn build_stream_request(
+    family: Family,
+    model: &str,
+    temperature: f32,
+    system: &str,
+    msgs: &[Msg],
+    tools: &[ToolDef],
+) -> (String, Value) {
+    let (path, mut body) = build_request(family, model, temperature, system, msgs, tools);
+    match family {
+        Family::Gemini => (
+            format!("/models/{model}:streamGenerateContent?alt=sse"),
+            body,
+        ),
+        _ => {
+            body["stream"] = json!(true);
+            (path, body)
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct PartialCall {
+    id: Option<String>,
+    name: String,
+    /// Arguments as JSON text, collected from fragments (OpenAI, Anthropic).
+    args_text: String,
+    /// Arguments that came whole (Ollama, Gemini).
+    args_value: Option<Value>,
+}
+
+/// Collects a streamed reply line by line. Each family's stream is a sequence of JSON objects:
+/// Ollama one per line, the others as Server-Sent Events (`data: {...}`).
+#[derive(Debug, Default)]
+pub struct StreamAcc {
+    text: String,
+    calls: Vec<PartialCall>,
+    /// Anthropic numbers content blocks; this maps a block index to a call.
+    block_to_call: Vec<(u64, usize)>,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    error: Option<String>,
+}
+
+impl StreamAcc {
+    /// Feed one line of the response. Returns new text for the reader, if any.
+    pub fn feed(&mut self, family: Family, line: &str) -> Option<String> {
+        let line = line.trim();
+        let payload = if family == Family::Ollama {
+            line
+        } else {
+            line.strip_prefix("data:")?.trim()
+        };
+        if payload.is_empty() || payload == "[DONE]" {
+            return None;
+        }
+        let v: Value = serde_json::from_str(payload).ok()?;
+        if let Some(e) = api_error(&v) {
+            self.error = Some(e);
+            return None;
+        }
+        let before = self.text.len();
+        match family {
+            Family::Ollama => {
+                if let Some(t) = v["message"]["content"].as_str() {
+                    self.text.push_str(t);
+                }
+                for c in v["message"]["tool_calls"].as_array().into_iter().flatten() {
+                    self.calls.push(PartialCall {
+                        id: c["id"].as_str().map(str::to_owned),
+                        name: c["function"]["name"].as_str().unwrap_or("").to_owned(),
+                        args_text: String::new(),
+                        args_value: Some(args_value(&c["function"]["arguments"])),
+                    });
+                }
+                if v["done"] == true {
+                    self.input_tokens = v["prompt_eval_count"].as_u64();
+                    self.output_tokens = v["eval_count"].as_u64();
+                }
+            }
+            Family::OpenAi => {
+                let d = &v["choices"][0]["delta"];
+                if let Some(t) = d["content"].as_str() {
+                    self.text.push_str(t);
+                }
+                for c in d["tool_calls"].as_array().into_iter().flatten() {
+                    let i = usize::try_from(c["index"].as_u64().unwrap_or(0)).unwrap_or(0);
+                    while self.calls.len() <= i {
+                        self.calls.push(PartialCall::default());
+                    }
+                    let slot = &mut self.calls[i];
+                    if let Some(id) = c["id"].as_str() {
+                        slot.id = Some(id.to_owned());
+                    }
+                    if let Some(n) = c["function"]["name"].as_str() {
+                        slot.name.push_str(n);
+                    }
+                    if let Some(a) = c["function"]["arguments"].as_str() {
+                        slot.args_text.push_str(a);
+                    }
+                }
+                if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
+                    self.input_tokens = u["prompt_tokens"].as_u64();
+                    self.output_tokens = u["completion_tokens"].as_u64();
+                }
+            }
+            Family::Anthropic => match v["type"].as_str() {
+                Some("message_start") => {
+                    self.input_tokens = v["message"]["usage"]["input_tokens"].as_u64();
+                }
+                Some("content_block_start") if v["content_block"]["type"] == "tool_use" => {
+                    let b = &v["content_block"];
+                    self.calls.push(PartialCall {
+                        id: b["id"].as_str().map(str::to_owned),
+                        name: b["name"].as_str().unwrap_or("").to_owned(),
+                        ..PartialCall::default()
+                    });
+                    self.block_to_call
+                        .push((v["index"].as_u64().unwrap_or(0), self.calls.len() - 1));
+                }
+                Some("content_block_delta") => {
+                    let d = &v["delta"];
+                    match d["type"].as_str() {
+                        Some("text_delta") => self.text.push_str(d["text"].as_str().unwrap_or("")),
+                        Some("input_json_delta") => {
+                            let idx = v["index"].as_u64().unwrap_or(0);
+                            if let Some((_, c)) = self.block_to_call.iter().find(|(b, _)| *b == idx)
+                            {
+                                self.calls[*c]
+                                    .args_text
+                                    .push_str(d["partial_json"].as_str().unwrap_or(""));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Some("message_delta") => {
+                    if let Some(n) = v["usage"]["output_tokens"].as_u64() {
+                        self.output_tokens = Some(n);
+                    }
+                }
+                _ => {}
+            },
+            Family::Gemini => {
+                for p in v["candidates"][0]["content"]["parts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(t) = p["text"].as_str() {
+                        self.text.push_str(t);
+                    }
+                    if let Some(fc) = p.get("functionCall") {
+                        self.calls.push(PartialCall {
+                            name: fc["name"].as_str().unwrap_or("").to_owned(),
+                            args_value: Some(args_value(&fc["args"])),
+                            ..PartialCall::default()
+                        });
+                    }
+                }
+                if let Some(u) = v.get("usageMetadata") {
+                    self.input_tokens = u["promptTokenCount"].as_u64().or(self.input_tokens);
+                    self.output_tokens = u["candidatesTokenCount"].as_u64().or(self.output_tokens);
+                }
+            }
+        }
+        (self.text.len() > before).then(|| self.text[before..].to_owned())
+    }
+
+    /// The whole reply. Tool calls without an id get `call_<n>` from `seq`.
+    pub fn finish(self, seq: &mut u64) -> Result<Turn, CoreError> {
+        if let Some(e) = self.error {
+            return Err(CoreError::Control(format!("the model server said: {e}")));
+        }
+        let tool_calls: Vec<ToolCall> = self
+            .calls
+            .into_iter()
+            .filter(|c| !c.name.is_empty())
+            .map(|c| ToolCall {
+                id: c.id.unwrap_or_else(|| {
+                    *seq += 1;
+                    format!("call_{seq}")
+                }),
+                name: c.name,
+                args: c.args_value.unwrap_or_else(|| {
+                    if c.args_text.trim().is_empty() {
+                        json!({})
+                    } else {
+                        serde_json::from_str(&c.args_text).unwrap_or_else(|_| json!({}))
+                    }
+                }),
+            })
+            .collect();
+        if self.text.trim().is_empty() && tool_calls.is_empty() {
+            return Err(CoreError::Control(
+                "the model returned an empty reply; send again or try a larger model (small models sometimes stall after tool results)".into(),
+            ));
+        }
+        Ok(Turn {
+            text: self.text,
+            tool_calls,
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+        })
+    }
+}
+
+/// Like [`send`], but streams: `on_text` receives the reply's text as it arrives.
+pub fn send_stream(
+    settings: &LlmSettings,
+    system: &str,
+    msgs: &[Msg],
+    tools: &[ToolDef],
+    seq: &mut u64,
+    on_text: &mut dyn FnMut(&str),
+) -> Result<Turn, CoreError> {
+    use std::io::BufRead;
+    if settings.model.trim().is_empty() {
+        return Err(CoreError::BadParams(
+            "no model is selected; pick one in LLM settings".into(),
+        ));
+    }
+    let p = settings.provider()?;
+    if !p.local && !settings.cloud_ok {
+        return Err(CoreError::BadParams(format!(
+            "{} is a cloud service: confirm in LLM settings that the chat and the organ state may be sent there",
+            p.label
+        )));
+    }
+    let key = api_key(p)?;
+    let (path, body) = build_stream_request(
+        p.family,
+        settings.model.trim(),
+        settings.temperature,
+        system,
+        msgs,
+        tools,
+    );
+    let url = format!("{}{path}", settings.base_url()?);
+    let resp = with_auth(chat_agent().post(&url), p, key.as_deref())
+        .send_json(&body)
+        .map_err(|e| CoreError::Control(format!("{} is not reachable: {e}", p.label)))?;
+    if resp.status().as_u16() >= 400 {
+        read_json(resp, p.label)?;
+        return Err(CoreError::Control(format!(
+            "{} refused the request",
+            p.label
+        )));
+    }
+    let mut acc = StreamAcc::default();
+    // ORGANCRAFT_LLM_DEBUG=1 echoes the raw stream to stderr (never the request, so no key).
+    let debug = std::env::var_os("ORGANCRAFT_LLM_DEBUG").is_some();
+    let reader = std::io::BufReader::new(resp.into_body().into_reader());
+    for line in reader.lines() {
+        let line =
+            line.map_err(|e| CoreError::Control(format!("{}: the stream broke: {e}", p.label)))?;
+        if debug {
+            eprintln!("[llm stream] {line}");
+        }
+        if let Some(t) = acc.feed(p.family, &line) {
+            on_text(&t);
+        }
+    }
+    acc.finish(seq)
 }
 
 /// Status for the settings page and `llm.status`: no secrets, only where a key would come from.
@@ -900,6 +1177,95 @@ mod tests {
             .contains("model not found"));
         let empty = json!({ "message": { "content": "  " } });
         assert!(parse_response(Family::Ollama, &empty, &mut seq).is_err());
+    }
+
+    fn run_stream(family: Family, lines: &[&str]) -> (Vec<String>, Turn) {
+        let mut acc = StreamAcc::default();
+        let deltas: Vec<String> = lines.iter().filter_map(|l| acc.feed(family, l)).collect();
+        let mut seq = 0;
+        (deltas, acc.finish(&mut seq).unwrap())
+    }
+
+    #[test]
+    fn recorded_streams_assemble_text_and_tool_calls_in_every_family() {
+        let (d, t) = run_stream(
+            Family::Ollama,
+            &[
+                r#"{"message":{"role":"assistant","content":"Hoch"},"done":false}"#,
+                r#"{"message":{"role":"assistant","content":"geehrte"},"done":false}"#,
+                r#"{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"demo_list","arguments":{}}}]},"done":false}"#,
+                r#"{"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":812,"eval_count":9}"#,
+            ],
+        );
+        assert_eq!(d, vec!["Hoch", "geehrte"]);
+        assert_eq!(t.text, "Hochgeehrte");
+        assert_eq!(
+            (t.tool_calls[0].id.as_str(), t.tool_calls[0].name.as_str()),
+            ("call_1", "demo_list")
+        );
+        assert_eq!(t.input_tokens, Some(812));
+
+        let (d, t) = run_stream(
+            Family::OpenAi,
+            &[
+                r#"data: {"choices":[{"delta":{"role":"assistant","content":"I will "}}]}"#,
+                "",
+                r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_x","type":"function","function":{"name":"stop_set","arguments":""}}]}}]}"#,
+                r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"index\":"}}]}}]}"#,
+                r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"4,\"on\":true}"}}]}}]}"#,
+                "data: [DONE]",
+            ],
+        );
+        assert_eq!(d, vec!["I will "]);
+        assert_eq!(t.tool_calls[0].id, "call_x");
+        assert_eq!(t.tool_calls[0].args, json!({ "index": 4, "on": true }));
+
+        let (d, t) = run_stream(
+            Family::Anthropic,
+            &[
+                "event: message_start",
+                r#"data: {"type":"message_start","message":{"usage":{"input_tokens":120}}}"#,
+                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Gern."}}"#,
+                r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_9","name":"registration_apply","input":{}}}"#,
+                r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"preset\":"}}"#,
+                r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"plenum\"}"}}"#,
+                r#"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":33}}"#,
+            ],
+        );
+        assert_eq!(d, vec!["Gern."]);
+        assert_eq!(t.tool_calls[0].args["preset"], "plenum");
+        assert_eq!((t.input_tokens, t.output_tokens), (Some(120), Some(33)));
+
+        let (d, t) = run_stream(
+            Family::Gemini,
+            &[
+                r#"data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Voilà"}]}}]}"#,
+                r#"data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"player_stop","args":{}}}]}}],"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":4}}"#,
+            ],
+        );
+        assert_eq!(d, vec!["Voilà"]);
+        assert_eq!(t.tool_calls[0].name, "player_stop");
+
+        let (path, body) = build_stream_request(Family::Gemini, "g", 0.1, "s", &[], &[]);
+        assert!(path.ends_with(":streamGenerateContent?alt=sse"));
+        assert!(body.get("stream").is_none());
+        assert_eq!(
+            build_stream_request(Family::Ollama, "m", 0.1, "s", &[], &[]).1["stream"],
+            true
+        );
+
+        let mut acc = StreamAcc::default();
+        acc.feed(
+            Family::OpenAi,
+            r#"data: {"error":{"message":"rate limited"}}"#,
+        );
+        let mut seq = 0;
+        assert!(acc
+            .finish(&mut seq)
+            .unwrap_err()
+            .to_string()
+            .contains("rate limited"));
     }
 
     #[test]

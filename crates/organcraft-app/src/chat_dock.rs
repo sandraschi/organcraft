@@ -9,6 +9,7 @@ use crate::OrganCraftApp;
 use eframe::egui::{self, RichText};
 use organcraft_core::chat;
 use organcraft_core::llm::{self, Msg, ToolCall, Turn};
+use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub(crate) struct ChatDock {
@@ -30,6 +31,12 @@ pub(crate) struct ChatDock {
     pub send_requested: bool,
     /// The user's answer to the confirm card for `queue[0]`.
     pub decision: Option<bool>,
+    /// Text of the reply being streamed right now.
+    pub partial: Arc<Mutex<String>>,
+}
+
+pub(crate) fn partial_text(p: &Arc<Mutex<String>>) -> String {
+    p.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
 impl ChatDock {
@@ -108,6 +115,39 @@ fn header(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         }
     });
     ui.horizontal(|ui| {
+        let current = chat::persona(&app.llm.settings.persona);
+        let caption = ui.label(RichText::new("Voice").color(skin.muted).size(12.5));
+        let mut chosen = None;
+        egui::ComboBox::from_id_salt("chat-persona")
+            .selected_text(current.label)
+            .width(210.0)
+            .show_ui(ui, |ui| {
+                for p in chat::PERSONAS {
+                    if ui.selectable_label(p.id == current.id, p.label).clicked() {
+                        chosen = Some(p.id);
+                    }
+                }
+            })
+            .response
+            .labelled_by(caption.id);
+        if let Some(id) = chosen {
+            app.llm.settings.persona = id.to_owned();
+            let _ = app.llm.settings.save();
+        }
+    });
+    ui.horizontal(|ui| {
+        let mut picked = None;
+        ui.menu_button("Prompts", |ui| {
+            for (label, text) in chat::PROMPTS {
+                if ui.button(*label).on_hover_text(*text).clicked() {
+                    picked = Some(*text);
+                    ui.close();
+                }
+            }
+        });
+        if let Some(t) = picked {
+            app.chat.input = t.to_owned();
+        }
         let used = app.chat.input_tokens.unwrap_or(0) as f32;
         let window = llm::OLLAMA_NUM_CTX as f32;
         ui.add(
@@ -239,9 +279,20 @@ fn messages(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         }
     }
     if app.chat.task.is_some() {
+        let so_far = partial_text(&app.chat.partial);
+        if !so_far.trim().is_empty() {
+            bubble(ui, skin, "Assistant", &so_far, false);
+        }
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new("thinking...").color(skin.muted));
+            ui.label(
+                RichText::new(if so_far.is_empty() {
+                    "thinking..."
+                } else {
+                    "writing..."
+                })
+                .color(skin.muted),
+            );
         });
     }
     if app.chat.halted {

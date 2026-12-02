@@ -718,16 +718,32 @@ impl OrganCraftApp {
 
     fn chat_start_turn(&mut self, ctx: &egui::Context) {
         let settings = self.llm.settings.clone();
-        let system = organcraft_core::chat::system_prompt(&self.chat_state());
+        let system =
+            organcraft_core::chat::system_prompt_with(&self.chat_state(), &settings.persona);
         self.chat.last_prompt.clone_from(&system);
         let msgs = self.chat.msgs.clone();
         let mut seq = self.chat.seq;
         self.chat.error = None;
+        let partial = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        self.chat.partial = std::sync::Arc::clone(&partial);
+        let repaint = ctx.clone();
         self.chat.task = Some(tasks::Task::spawn(ctx, move || {
             let tools = organcraft_core::chat::tool_defs();
-            organcraft_core::llm::send(&settings, &system, &msgs, &tools, &mut seq)
-                .map(|t| (t, seq))
-                .map_err(|e| e.to_string())
+            organcraft_core::llm::send_stream(
+                &settings,
+                &system,
+                &msgs,
+                &tools,
+                &mut seq,
+                &mut |t| {
+                    if let Ok(mut p) = partial.lock() {
+                        p.push_str(t);
+                    }
+                    repaint.request_repaint();
+                },
+            )
+            .map(|t| (t, seq))
+            .map_err(|e| e.to_string())
         }));
     }
 

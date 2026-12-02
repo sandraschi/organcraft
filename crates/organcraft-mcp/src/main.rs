@@ -134,6 +134,9 @@ enum Verb {
         /// Allow every changing tool without asking.
         #[arg(long)]
         yes: bool,
+        /// Voice: assistant, bach, widor, kantor, builder, theatre. Default: the one in LLM settings.
+        #[arg(long)]
+        persona: Option<String>,
         /// Work on the open app window (organcraft --control PORT) instead of a private engine.
         #[arg(long, value_name = "PORT")]
         connect: Option<u16>,
@@ -155,7 +158,12 @@ enum SkillsVerb {
     Export { dir: PathBuf },
 }
 
-fn ask(question: &str, yes: bool, connect: Option<u16>) -> Result<serde_json::Value, CoreError> {
+fn ask(
+    question: &str,
+    yes: bool,
+    persona: Option<&str>,
+    connect: Option<u16>,
+) -> Result<serde_json::Value, CoreError> {
     use organcraft_core::{chat, llm};
     let settings = llm::LlmSettings::load();
     let mut plane = Plane::open(connect)?;
@@ -163,7 +171,8 @@ fn ask(question: &str, yes: bool, connect: Option<u16>) -> Result<serde_json::Va
         .execute("craft.status", &serde_json::json!({}))
         .map(|v| v.to_string())
         .unwrap_or_else(|e| format!("status unavailable: {e}"));
-    let system = chat::system_prompt(&state);
+    let persona = persona.unwrap_or(&settings.persona).to_owned();
+    let system = chat::system_prompt_with(&state, &persona);
     let mut msgs = vec![llm::Msg::User {
         text: question.to_owned(),
     }];
@@ -204,10 +213,16 @@ fn ask(question: &str, yes: bool, connect: Option<u16>) -> Result<serde_json::Va
                 llm::Msg::User { .. } => {}
             }
         },
+        &mut |t| {
+            use std::io::Write;
+            eprint!("{t}");
+            let _ = std::io::stderr().flush();
+        },
     )?;
-    Ok(
-        serde_json::json!({ "provider": settings.provider, "model": settings.model, "answer": answer }),
-    )
+    eprintln!();
+    Ok(serde_json::json!({
+        "provider": settings.provider, "model": settings.model, "persona": persona, "answer": answer,
+    }))
 }
 
 fn skills_verb(action: SkillsVerb) -> Result<serde_json::Value, CoreError> {
@@ -433,8 +448,9 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Ask {
             question,
             yes,
+            persona,
             connect,
-        } => ask(&question, yes, connect),
+        } => ask(&question, yes, persona.as_deref(), connect),
         Verb::Mcp { connect } => {
             let mut plane = Plane::open(connect)?;
             let name = plane.name();
