@@ -27,6 +27,7 @@ pub mod presets;
 pub mod recorder;
 pub mod skills;
 pub mod source;
+pub mod speech;
 
 use organcraft_odf::{odf, riff, temperament};
 use serde_json::{json, Value};

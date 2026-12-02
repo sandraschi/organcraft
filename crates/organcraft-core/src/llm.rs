@@ -115,6 +115,19 @@ pub struct LlmSettings {
     /// Chat voice, an id from `chat::PERSONAS`.
     #[serde(default = "default_persona")]
     pub persona: String,
+    /// Read assistant replies aloud through speech-mcp.
+    #[serde(default)]
+    pub speak_replies: bool,
+    /// speech-mcp address; empty for http://127.0.0.1:10909.
+    #[serde(default)]
+    pub speech_server: String,
+    /// speech-mcp provider: gemini (Gemini 3.8 Flash TTS), kokoro, windows...
+    #[serde(default = "default_speech_provider")]
+    pub speech_provider: String,
+}
+
+fn default_speech_provider() -> String {
+    "gemini".into()
 }
 
 fn default_persona() -> String {
@@ -134,6 +147,9 @@ impl Default for LlmSettings {
             temperature: default_temperature(),
             cloud_ok: false,
             persona: default_persona(),
+            speak_replies: false,
+            speech_server: String::new(),
+            speech_provider: default_speech_provider(),
         }
     }
 }

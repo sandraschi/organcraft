@@ -33,6 +33,9 @@ pub(crate) struct ChatDock {
     pub decision: Option<bool>,
     /// Text of the reply being streamed right now.
     pub partial: Arc<Mutex<String>>,
+    /// A reply being read aloud by speech-mcp.
+    pub speaking: Option<Task<serde_json::Value>>,
+    pub speech_error: Option<String>,
 }
 
 pub(crate) fn partial_text(p: &Arc<Mutex<String>>) -> String {
@@ -159,6 +162,17 @@ fn header(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                 ),
         )
         .on_hover_text("Context used by the last request (tokens).");
+        if ui
+            .toggle_value(&mut app.llm.settings.speak_replies, "Read aloud")
+            .on_hover_text("Speak replies through speech-mcp (Gemini 3.8 Flash TTS), in the voice's own speaker.")
+            .changed()
+        {
+            let _ = app.llm.settings.save();
+        }
+        if app.chat.speaking.is_some() && ui.button("Hush").clicked() {
+            let s = app.llm.settings.clone();
+            std::thread::spawn(move || organcraft_core::speech::stop(&s));
+        }
         ui.toggle_value(&mut app.chat.show_prompt, "View prompt");
         ui.toggle_value(&mut app.chat.show_tools, "Tools");
         if ui.button("Clear").clicked() {
@@ -306,6 +320,9 @@ fn messages(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     }
     if let Some(e) = &app.chat.error {
         ui.colored_label(ERROR, e);
+    }
+    if let Some(e) = &app.chat.speech_error {
+        ui.colored_label(ERROR, format!("Read aloud: {e}"));
     }
 }
 

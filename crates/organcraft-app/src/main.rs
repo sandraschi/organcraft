@@ -776,6 +776,17 @@ impl OrganCraftApp {
                     self.chat.seq = seq;
                     self.chat.input_tokens = turn.input_tokens.or(self.chat.input_tokens);
                     self.chat.queue.clone_from(&turn.tool_calls);
+                    if self.llm.settings.speak_replies
+                        && turn.tool_calls.is_empty()
+                        && !turn.text.trim().is_empty()
+                    {
+                        let s = self.llm.settings.clone();
+                        let text = turn.text.clone();
+                        self.chat.speech_error = None;
+                        self.chat.speaking = Some(tasks::Task::spawn(ctx, move || {
+                            organcraft_core::speech::say(&s, &text, None).map_err(|e| e.to_string())
+                        }));
+                    }
                     self.chat_push(Msg::Assistant {
                         text: turn.text,
                         tool_calls: turn.tool_calls,
@@ -817,7 +828,13 @@ impl OrganCraftApp {
                 self.chat_start_turn(ctx);
             }
         }
-        if self.chat.task.is_some() {
+        if let Some(r) = self.chat.speaking.as_ref().and_then(tasks::Task::poll) {
+            self.chat.speaking = None;
+            if let Err(e) = r {
+                self.chat.speech_error = Some(e);
+            }
+        }
+        if self.chat.task.is_some() || self.chat.speaking.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }

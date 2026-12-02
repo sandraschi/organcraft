@@ -91,6 +91,7 @@ const READ_ONLY: &[&str] = &[
     "organcraft.skill_read",
     "llm.status",
     "llm.models",
+    "speech.status",
 ];
 
 const ID: Param = ("id", "integer", true, "Entry id from midi.list.");
@@ -246,6 +247,12 @@ const CATALOG: &[CommandSpec] = &[
         ("base_url", "string", false, "Different server address; empty for the provider's own."),
     ] },
     CommandSpec { id: "llm.test", label: "Send one short message to the chosen model and report the reply and the time it took.", needs_organ: false, params: &[] },
+    CommandSpec { id: "speech.status", label: "Is speech-mcp (the fleet voice layer, Gemini 3.8 Flash TTS) reachable, and which provider and voice are set.", needs_organ: false, params: &[] },
+    CommandSpec { id: "speech.say", label: "Say a text aloud through speech-mcp on this computer's speakers. Returns when it has been spoken.", needs_organ: false, params: &[
+        ("text", "string", true, "What to say. Markdown and code are left out."),
+        ("voice", "string", false, "Gemini voice name (Kore, Gacrux, Charon, Puck...). Default: the chat persona's voice."),
+    ] },
+    CommandSpec { id: "speech.stop", label: "Stop speaking.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
         ("id", "string", true, "Demo id from demo.list."),
@@ -887,6 +894,13 @@ impl Session {
             "registration.presets" => Ok(presets_json()),
             "organcraft.skill_list" => Ok(serde_json::to_value(crate::skills::all())?),
             "llm.status" => Ok(crate::llm::status(&crate::llm::LlmSettings::load())),
+            "speech.status" => crate::speech::status(&crate::llm::LlmSettings::load()),
+            "speech.say" => {
+                let text = p_str(p, "text")?;
+                let voice = p.get("voice").and_then(Value::as_str);
+                crate::speech::say(&crate::llm::LlmSettings::load(), text, voice)
+            }
+            "speech.stop" => crate::speech::stop(&crate::llm::LlmSettings::load()),
             "llm.models" => {
                 let mut s = crate::llm::LlmSettings::load();
                 if let Some(pid) = p.get("provider").and_then(Value::as_str) {
@@ -1041,6 +1055,11 @@ mod tests {
                 "duplicate id {}",
                 spec.id
             );
+            // These talk to local servers (Ollama, speech-mcp) with the user's real settings;
+            // their logic is tested in llm and speech without a network.
+            if spec.id.starts_with("llm.") || spec.id.starts_with("speech.") {
+                continue;
+            }
             // Empty parameters must never reach the "unknown" arm, and must never start audio.
             let r = s.execute(spec.id, &json!({}));
             assert!(
