@@ -127,6 +127,17 @@ enum Verb {
         #[arg(long, value_name = "PORT")]
         connect: Option<u16>,
     },
+    /// Ask the assistant (the model chosen in LLM settings). Read-only tools run at once; a
+    /// tool that changes something asks on the terminal unless --yes is given.
+    Ask {
+        question: String,
+        /// Allow every changing tool without asking.
+        #[arg(long)]
+        yes: bool,
+        /// Work on the open app window (organcraft --control PORT) instead of a private engine.
+        #[arg(long, value_name = "PORT")]
+        connect: Option<u16>,
+    },
     /// Bundled skills (also MCP resources skill://<name>/SKILL.md).
     Skills {
         #[command(subcommand)]
@@ -142,6 +153,61 @@ enum SkillsVerb {
     Show { name: String },
     /// Write every skill to <dir>/<name>/SKILL.md. Existing files are not overwritten.
     Export { dir: PathBuf },
+}
+
+fn ask(question: &str, yes: bool, connect: Option<u16>) -> Result<serde_json::Value, CoreError> {
+    use organcraft_core::{chat, llm};
+    let settings = llm::LlmSettings::load();
+    let mut plane = Plane::open(connect)?;
+    let state = plane
+        .execute("craft.status", &serde_json::json!({}))
+        .map(|v| v.to_string())
+        .unwrap_or_else(|e| format!("status unavailable: {e}"));
+    let system = chat::system_prompt(&state);
+    let mut msgs = vec![llm::Msg::User {
+        text: question.to_owned(),
+    }];
+    let _ = chat::append_transcript(&settings.provider, &settings.model, &msgs[0]);
+    let provider = settings.provider.clone();
+    let model = settings.model.clone();
+    let answer = chat::run_blocking(
+        &settings,
+        &system,
+        &mut msgs,
+        &mut |id, p| plane.execute(id, p).map_err(|e| e.to_string()),
+        &mut |call, spec| {
+            if yes {
+                eprintln!("allowed (--yes): {} {}", spec.id, call.args);
+                return true;
+            }
+            eprint!(
+                "The assistant wants to run {} {} ({}). Allow? [y/N] ",
+                spec.id, call.args, spec.label
+            );
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).is_ok() && line.trim().eq_ignore_ascii_case("y")
+        },
+        &mut |m| {
+            let _ = chat::append_transcript(&provider, &model, m);
+            match m {
+                llm::Msg::Assistant { tool_calls, .. } => {
+                    for c in tool_calls {
+                        eprintln!("tool call: {} {}", c.name, c.args);
+                    }
+                }
+                llm::Msg::Tool { name, content, .. } => {
+                    eprintln!(
+                        "tool result: {name}: {}",
+                        content.chars().take(160).collect::<String>()
+                    );
+                }
+                llm::Msg::User { .. } => {}
+            }
+        },
+    )?;
+    Ok(
+        serde_json::json!({ "provider": settings.provider, "model": settings.model, "answer": answer }),
+    )
 }
 
 fn skills_verb(action: SkillsVerb) -> Result<serde_json::Value, CoreError> {
@@ -364,6 +430,11 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
             connect,
         } => run_script(&cmd, hold_seconds, connect),
         Verb::Skills { action } => skills_verb(action),
+        Verb::Ask {
+            question,
+            yes,
+            connect,
+        } => ask(&question, yes, connect),
         Verb::Mcp { connect } => {
             let mut plane = Plane::open(connect)?;
             let name = plane.name();

@@ -15,8 +15,10 @@
 pub mod arrange;
 pub mod bus;
 pub mod catalogue;
+pub mod chat;
 pub mod control;
 pub mod engine;
+pub mod llm;
 pub mod midifile;
 pub mod midilib;
 pub mod net;

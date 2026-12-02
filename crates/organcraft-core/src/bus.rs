@@ -89,6 +89,8 @@ const READ_ONLY: &[&str] = &[
     "demo.list",
     "organcraft.skill_list",
     "organcraft.skill_read",
+    "llm.status",
+    "llm.models",
 ];
 
 const ID: Param = ("id", "integer", true, "Entry id from midi.list.");
@@ -234,6 +236,16 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "organcraft.skill_read", label: "Read one bundled skill (also served as MCP resource skill://<name>/SKILL.md).", needs_organ: false, params: &[
         ("name", "string", true, "Skill name from organcraft.skill_list, e.g. organcraft-registration."),
     ] },
+    CommandSpec { id: "llm.status", label: "Chosen LLM provider and model, every provider with where its key would come from (never the key), and whether chat can send.", needs_organ: false, params: &[] },
+    CommandSpec { id: "llm.models", label: "Models the chosen (or named) provider offers. Local providers must answer within 2 s.", needs_organ: false, params: &[
+        ("provider", "string", false, "Provider id from llm.status. Default: the chosen one."),
+    ] },
+    CommandSpec { id: "llm.select", label: "Choose the chat provider and model. Keys are set in the app only.", needs_organ: false, params: &[
+        ("provider", "string", true, "Provider id from llm.status."),
+        ("model", "string", true, "Model id from llm.models."),
+        ("base_url", "string", false, "Different server address; empty for the provider's own."),
+    ] },
+    CommandSpec { id: "llm.test", label: "Send one short message to the chosen model and report the reply and the time it took.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
         ("id", "string", true, "Demo id from demo.list."),
@@ -874,6 +886,65 @@ impl Session {
             }
             "registration.presets" => Ok(presets_json()),
             "organcraft.skill_list" => Ok(serde_json::to_value(crate::skills::all())?),
+            "llm.status" => Ok(crate::llm::status(&crate::llm::LlmSettings::load())),
+            "llm.models" => {
+                let mut s = crate::llm::LlmSettings::load();
+                if let Some(pid) = p.get("provider").and_then(Value::as_str) {
+                    if crate::llm::provider(pid).is_none() {
+                        return Err(bad(format!("unknown provider '{pid}'; see llm.status")));
+                    }
+                    if pid != s.provider {
+                        s.base_url.clear();
+                    }
+                    s.provider = pid.to_owned();
+                }
+                let models = crate::llm::list_models(&s)?;
+                let loaded = if s.provider == "ollama" {
+                    crate::llm::ollama_loaded(&s)
+                } else {
+                    Vec::new()
+                };
+                Ok(json!({ "provider": s.provider, "models": models, "loaded_now": loaded }))
+            }
+            "llm.select" => {
+                let pid = p_str(p, "provider")?;
+                let prov = crate::llm::provider(pid)
+                    .ok_or_else(|| bad(format!("unknown provider '{pid}'; see llm.status")))?;
+                let model = p_str(p, "model")?.trim().to_owned();
+                if model.is_empty() {
+                    return Err(bad("'model' must name a model from llm.models"));
+                }
+                let mut s = crate::llm::LlmSettings::load();
+                if s.provider != prov.id {
+                    s.base_url.clear();
+                }
+                s.provider = prov.id.to_owned();
+                s.model = model;
+                if let Some(u) = p.get("base_url").and_then(Value::as_str) {
+                    s.base_url = u.trim().to_owned();
+                }
+                s.save()?;
+                Ok(crate::llm::status(&s))
+            }
+            "llm.test" => {
+                let s = crate::llm::LlmSettings::load();
+                let started = std::time::Instant::now();
+                let mut seq = 0;
+                let turn = crate::llm::send(
+                    &s,
+                    "You are a connection test. Answer in at most five words.",
+                    &[crate::llm::Msg::User {
+                        text: "Say hello to the organ.".into(),
+                    }],
+                    &[],
+                    &mut seq,
+                )?;
+                Ok(json!({
+                    "provider": s.provider, "model": s.model, "reply": turn.text,
+                    "seconds": started.elapsed().as_secs_f64(),
+                    "input_tokens": turn.input_tokens, "output_tokens": turn.output_tokens,
+                }))
+            }
             "organcraft.skill_read" => {
                 let name = p_str(p, "name")?;
                 let s = crate::skills::get(name)
