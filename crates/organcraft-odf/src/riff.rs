@@ -33,6 +33,9 @@ pub struct SamplerMeta {
     pub cue_frames: Vec<u32>,
     /// Every chunk in file order: (four-character id, size in bytes).
     pub chunks: Vec<(String, u32)>,
+    /// Byte offset of the audio data inside the file, and its length in bytes.
+    pub data_offset: Option<u64>,
+    pub data_bytes: u32,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -127,7 +130,11 @@ pub fn read_sampler_meta<R: Read + Seek>(r: &mut R) -> Result<SamplerMeta, RiffE
                     meta.cue_frames.push(u32le(&b, o + 20));
                 }
             }
-            b"data" => data_size = Some(size),
+            b"data" => {
+                data_size = Some(size);
+                meta.data_offset = Some(body_start);
+                meta.data_bytes = size;
+            }
             _ => {}
         }
         meta.chunks.push((String::from_utf8_lossy(&id).into_owned(), size));

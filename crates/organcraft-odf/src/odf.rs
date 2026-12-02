@@ -1,7 +1,8 @@
 //! Reader for the GrandOrgue `.organ` definition dialect (INI): console layer.
 //!
-//! Covers manuals, stops, tremulants, enclosures and pipe counts. Ranks, pipes, switches and
-//! couplers are Planned. Written against real sample sets, not against GrandOrgue source.
+//! Covers manuals, stops, tremulants, enclosures and the pipes listed inside stops (old-style
+//! layout), including `REF:manual:stop:pipe` borrowing. Rank sections, switches, couplers and
+//! windchest routing are Planned. Written against real sample sets, not against GrandOrgue source.
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -59,6 +60,10 @@ impl Ini {
         self.get(section, key).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
     }
 
+    fn float(&self, section: &str, key: &str, default: f32) -> f32 {
+        self.get(section, key).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+    }
+
     fn text(&self, section: &str, key: &str, default: &str) -> String {
         self.get(section, key).filter(|v| !v.is_empty()).unwrap_or(default).to_owned()
     }
@@ -77,8 +82,48 @@ pub struct Manual {
     pub name: String,
     pub is_pedal: bool,
     pub first_midi_note: u32,
+    /// Logical key number (1-based) of the first playable key.
+    pub first_logical_key: u32,
     pub keys: u32,
     pub stops: Vec<Control>,
+}
+
+/// Where a pipe's sound comes from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum PipeSource {
+    /// Sample file, path relative to the definition file.
+    File { path: String },
+    /// Borrowed pipe: manual number, stop entry within that manual, pipe number (all 1-based,
+    /// manual 0 is the pedal).
+    Ref { manual: u32, stop: u32, pipe: u32 },
+    /// Silent placeholder.
+    Dummy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PipeDef {
+    pub source: PipeSource,
+    pub amplitude_percent: f32,
+}
+
+/// Sounding data of one stop.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StopDetail {
+    pub first_pipe_number: u32,
+    /// Logical key number the first accessible pipe sits on (divided stops start mid-keyboard).
+    pub first_key_number: u32,
+    pub amplitude_percent: f32,
+    pub pitch_correction_cents: f32,
+    pub windchest_group: u32,
+    pub pipes: Vec<PipeDef>,
+}
+
+/// A pipe after following `REF` chains: the file to play and its combined gain and tuning.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedPipe {
+    pub path: String,
+    pub gain: f32,
+    pub pitch_correction_cents: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -91,11 +136,80 @@ pub struct OrganDef {
     pub enclosures: Vec<Control>,
     pub rank_sections: u32,
     pub logical_pipes: u32,
+    /// Sounding data per stop, keyed by the stop's section name as used in `Control::group`.
+    pub stop_details: BTreeMap<String, StopDetail>,
 }
 
 impl OrganDef {
     pub fn stop_count(&self) -> usize {
         self.manuals.iter().map(|m| m.stops.len()).sum()
+    }
+
+    /// Pipe number (1-based) of `stop_group` that sounds for `midi_note` on `manual`, if any.
+    pub fn pipe_for_note(&self, manual: &Manual, stop_group: &str, midi_note: u32) -> Option<u32> {
+        let d = self.stop_details.get(stop_group)?;
+        let offset = midi_note.checked_sub(manual.first_midi_note)?;
+        if offset >= manual.keys {
+            return None;
+        }
+        let key = i64::from(offset) + i64::from(manual.first_logical_key.max(1));
+        let pipe = key - i64::from(d.first_key_number.max(1)) + i64::from(d.first_pipe_number.max(1));
+        (pipe >= 1 && pipe as usize <= d.pipes.len()).then_some(pipe as u32)
+    }
+
+    /// Follow `REF` entries to the sample file. Gains multiply along the chain.
+    pub fn resolve_pipe(&self, stop_group: &str, pipe_number: u32) -> Option<ResolvedPipe> {
+        let mut group = stop_group.to_owned();
+        let mut number = pipe_number;
+        let mut gain = 1.0f32;
+        for _ in 0..8 {
+            let d = self.stop_details.get(&group)?;
+            let p = d.pipes.get(number.checked_sub(1)? as usize)?;
+            gain *= d.amplitude_percent / 100.0 * p.amplitude_percent / 100.0;
+            match &p.source {
+                PipeSource::File { path } => {
+                    return Some(ResolvedPipe { path: path.clone(), gain, pitch_correction_cents: d.pitch_correction_cents });
+                }
+                PipeSource::Ref { manual, stop, pipe } => {
+                    let m = self.manuals.iter().find(|m| m.group.eq_ignore_ascii_case(&format!("Manual{manual:03}")))?;
+                    group = m.stops.get(stop.checked_sub(1)? as usize)?.group.clone();
+                    number = *pipe;
+                }
+                PipeSource::Dummy => return None,
+            }
+        }
+        None
+    }
+}
+
+fn parse_pipe_source(value: &str) -> PipeSource {
+    let v = value.trim();
+    if v.eq_ignore_ascii_case("DUMMY") {
+        return PipeSource::Dummy;
+    }
+    if v.len() > 4 && v[..4].eq_ignore_ascii_case("REF:") {
+        let n: Vec<u32> = v[4..].split(':').filter_map(|x| x.trim().parse().ok()).collect();
+        if let [manual, stop, pipe] = n[..] {
+            return PipeSource::Ref { manual, stop, pipe };
+        }
+    }
+    PipeSource::File { path: v.to_owned() }
+}
+
+fn stop_detail(ini: &Ini, group: &str) -> StopDetail {
+    let pipes = (1..=ini.int(group, "NumberOfLogicalPipes"))
+        .map(|i| PipeDef {
+            source: ini.get(group, &format!("Pipe{i:03}")).map_or(PipeSource::Dummy, parse_pipe_source),
+            amplitude_percent: ini.float(group, &format!("Pipe{i:03}AmplitudeLevel"), 100.0),
+        })
+        .collect();
+    StopDetail {
+        first_pipe_number: ini.int(group, "FirstAccessiblePipeLogicalPipeNumber").max(1),
+        first_key_number: ini.int(group, "FirstAccessiblePipeLogicalKeyNumber").max(1),
+        amplitude_percent: ini.float(group, "AmplitudeLevel", 100.0),
+        pitch_correction_cents: ini.float(group, "PitchCorrection", 0.0),
+        windchest_group: ini.int(group, "WindchestGroup"),
+        pipes,
     }
 }
 
@@ -133,6 +247,7 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             name: ini.text(&group, "Name", &group),
             is_pedal: idx == 0,
             first_midi_note: ini.int(&group, "FirstAccessibleKeyMIDINoteNumber"),
+            first_logical_key: ini.int(&group, "FirstAccessibleKeyLogicalKeyNumber").max(1),
             keys: ini.int(&group, "NumberOfLogicalKeys"),
             stops,
             group,
@@ -154,7 +269,14 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             logical_pipes += keys.get("numberoflogicalpipes").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         }
     }
+    let mut stop_details = BTreeMap::new();
+    for s in manuals.iter().flat_map(|m: &Manual| m.stops.iter()) {
+        if ini.section(&s.group).is_some() && !stop_details.contains_key(&s.group) {
+            stop_details.insert(s.group.clone(), stop_detail(&ini, &s.group));
+        }
+    }
     Ok(OrganDef {
+        stop_details,
         church_name: ini.text("Organ", "ChurchName", ""),
         church_address: ini.text("Organ", "ChurchAddress", ""),
         builder: ini.text("Organ", "OrganBuilder", ""),
@@ -192,6 +314,28 @@ mod tests {
         assert_eq!(org.logical_pipes, 142);
         assert_eq!(org.tremulants[0].name, "Tremulant");
         assert_eq!(org.enclosures[0].name, "Schweller");
+    }
+
+    #[test]
+    fn divided_stop_and_borrowed_pipes_resolve() {
+        let odf = "[Organ]\nNumberOfManuals=1\nHasPedals=N\n\
+[Manual001]\nName=M\nNumberOfLogicalKeys=56\nFirstAccessibleKeyLogicalKeyNumber=1\nFirstAccessibleKeyMIDINoteNumber=36\nNumberOfStops=3\nStop001=101\nStop002=102\nStop003=103\n\
+[Stop101]\nName=Sal Bas\nNumberOfLogicalPipes=2\nFirstAccessiblePipeLogicalKeyNumber=1\nAmplitudeLevel=50\nPipe001=REF:001:003:001\nPipe002=REF:001:003:002\n\
+[Stop102]\nName=Sal Disk\nNumberOfLogicalPipes=2\nFirstAccessiblePipeLogicalKeyNumber=25\nPipe001=.\\Sal\\060-C.wav\nPipe002=DUMMY\n\
+[Stop103]\nName=Ged Bas\nNumberOfLogicalPipes=2\nAmplitudeLevel=200\nPitchCorrection=5\nPipe001=.\\Ged\\036-C.wav\nPipe002=.\\Ged\\037-C#.wav\nPipe002AmplitudeLevel=50\n";
+        let org = parse_odf_text(odf).unwrap();
+        let m = &org.manuals[0];
+        assert_eq!(org.pipe_for_note(m, "Stop102", 60), Some(1));
+        assert_eq!(org.pipe_for_note(m, "Stop102", 59), None);
+        assert_eq!(org.pipe_for_note(m, "Stop101", 37), Some(2));
+        assert_eq!(org.pipe_for_note(m, "Stop101", 38), None);
+        assert_eq!(org.pipe_for_note(m, "Stop101", 35), None);
+        let borrowed = org.resolve_pipe("Stop101", 2).unwrap();
+        assert_eq!(borrowed.path, ".\\Ged\\037-C#.wav");
+        assert!((borrowed.gain - 0.5 * 2.0 * 0.5).abs() < 1e-6);
+        assert_eq!(borrowed.pitch_correction_cents, 5.0);
+        assert_eq!(org.resolve_pipe("Stop102", 2), None);
+        assert_eq!(org.resolve_pipe("Stop102", 1).unwrap().path, ".\\Sal\\060-C.wav");
     }
 
     #[test]

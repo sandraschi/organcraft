@@ -5,10 +5,12 @@
 //!
 //! Status: these are first-order models. The windchest is a one-pole pressure follower, the
 //! tonewheel generator uses equal-tempered wheel pitches (the real gear-ratio table is Planned)
-//! and the rotary cabinet is amplitude-only (Doppler is Planned). The sampled pipe voice
-//! engine is Planned.
+//! and the rotary cabinet is amplitude-only (Doppler is Planned). The sampled pipe voices
+//! are in [`sampler`].
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod sampler;
 
 use std::f32::consts::TAU;
 
