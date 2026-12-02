@@ -105,6 +105,12 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreE
             .iter()
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect(),
+        (1 | 0xFFFE, 32) => raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| (f64::from(i32::from_le_bytes(*b)) / 2_147_483_648.0) as f32)
+            .collect(),
         (tag, bits) => {
             return Err(CoreError::Unsupported(format!(
                 "WAV format tag {tag} with {bits} bits"
@@ -122,14 +128,104 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreE
 /// A decoded sample file and its loop and release markers; `None` when it could not be read.
 type DecodedSample = Option<(Arc<[f32]>, riff::SamplerMeta)>;
 
+/// Decode one sample file: a PCM WAV, or a WavPack stream (organ packages store those under
+/// a `.wav` name).
+pub fn decode_sample(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreError> {
+    if bytes.starts_with(b"wvpk") {
+        decode_wav(&crate::source::wavpack_to_wav(bytes)?)
+    } else {
+        decode_wav(bytes)
+    }
+}
+
+/// One sample file's decoding outcome, keyed by its lower-cased path.
+type DecodeOutcome = (String, Result<(Arc<[f32]>, riff::SamplerMeta), String>);
+
 /// Read the definition and every pipe it uses into memory, tuned for `output_rate`.
+/// `path` is a `.organ` file, a `.orgue` package, or `package.orgue::member.organ`.
 pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreError> {
     let started = Instant::now();
-    let def = odf::parse_odf_file(path)?;
-    let base = path.parent().unwrap_or(Path::new("."));
-    let mut cache: HashMap<String, DecodedSample> = HashMap::new();
+    let mut source = crate::source::OrganSource::open(path)?;
+    let def = source.definition()?;
     let mut problems: Vec<String> = Vec::new();
-    let (mut loaded, mut silent, mut bytes) = (0usize, 0usize, 0u64);
+    // Which sample files does this organ use? Each is read once, however many pipes share it.
+    let mut wanted: Vec<(String, String)> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for m in &def.manuals {
+        for s in &m.stops {
+            for note in 0..128u32 {
+                let Some(res) = def
+                    .pipe_for_note(m, &s.group, note)
+                    .and_then(|pipe| def.resolve_pipe(&s.group, pipe))
+                else {
+                    continue;
+                };
+                for path in std::iter::once(&res.path).chain(res.release_path.as_ref()) {
+                    let rel = path.replace('\\', "/");
+                    let key = rel.to_ascii_lowercase();
+                    if seen.insert(key.clone()) {
+                        wanted.push((key, rel));
+                    }
+                }
+            }
+        }
+    }
+    // Reading is sequential (one file handle); decoding is the slow part and runs on all cores.
+    let raw: Vec<(String, String, Result<Vec<u8>, CoreError>)> = wanted
+        .into_iter()
+        .map(|(key, rel)| {
+            let bytes = source.read(&rel);
+            (key, rel, bytes)
+        })
+        .collect();
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
+    let chunk = raw.len().div_ceil(workers).max(1);
+    let decoded: Vec<DecodeOutcome> = std::thread::scope(|scope| {
+        let handles: Vec<_> = raw
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|(key, rel, bytes)| {
+                            let result = match bytes {
+                                Ok(b) => decode_sample(b).map_err(|e| format!("{rel}: {e}")),
+                                Err(e) => Err(format!("{rel}: {e}")),
+                            };
+                            (key.clone(), result)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    if decoded.len() != raw.len() {
+        problems.push("a decoding worker crashed; some pipes are missing".to_owned());
+    }
+    drop(raw);
+    let mut bytes = 0u64;
+    let mut cache: HashMap<String, DecodedSample> = HashMap::with_capacity(decoded.len());
+    for (key, result) in decoded {
+        match result {
+            Ok(v) => {
+                // Count what is held in memory: decoded stereo f32.
+                bytes += (v.0.len() * 4) as u64;
+                cache.insert(key, Some(v));
+            }
+            Err(e) => {
+                if problems.len() < 20 {
+                    problems.push(e);
+                }
+                cache.insert(key, None);
+            }
+        }
+    }
+    let (mut loaded, mut silent) = (0usize, 0usize);
+    // A pipe whose release is a separate file gets one buffer: sustain file, then release file.
+    let mut joined: HashMap<(String, String), Arc<[f32]>> = HashMap::new();
     let mut stops = Vec::new();
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
@@ -148,22 +244,7 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                     continue;
                 };
                 let rel = res.path.replace('\\', "/");
-                let entry = cache.entry(rel.to_ascii_lowercase()).or_insert_with(|| {
-                    let file = base.join(rel.trim_start_matches("./"));
-                    match std::fs::read(&file).map_err(CoreError::from).and_then(|b| {
-                        bytes += b.len() as u64;
-                        decode_wav(&b)
-                    }) {
-                        Ok(v) => Some(v),
-                        Err(e) => {
-                            if problems.len() < 20 {
-                                problems.push(format!("{}: {e}", file.display()));
-                            }
-                            None
-                        }
-                    }
-                });
-                let Some((data, meta)) = entry else {
+                let Some(Some((data, meta))) = cache.get(&rel.to_ascii_lowercase()) else {
                     silent += 1;
                     continue;
                 };
@@ -185,8 +266,31 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                     .first()
                     .map(|c| *c as usize)
                     .filter(|c| *c >= loop_end && *c + 1 < frames);
+                let release_file = res
+                    .release_path
+                    .as_ref()
+                    .filter(|_| release_start.is_none())
+                    .map(|p| p.replace('\\', "/").to_ascii_lowercase())
+                    .and_then(|k| match cache.get(&k) {
+                        Some(Some((tail, _))) => Some((k, tail)),
+                        _ => None,
+                    });
+                let (data, frames, release_start) = match release_file {
+                    Some((k, tail)) => {
+                        let both = joined
+                            .entry((rel.to_ascii_lowercase(), k))
+                            .or_insert_with(|| {
+                                bytes += (tail.len() * 4) as u64;
+                                data.iter().chain(tail.iter()).copied().collect()
+                            })
+                            .clone();
+                        let total = both.len() / 2;
+                        (both, total, Some(frames))
+                    }
+                    None => (data.clone(), frames, release_start),
+                };
                 by_note[note as usize] = Some(Arc::new(PipeSample {
-                    data: data.clone(),
+                    data,
                     frames,
                     loop_start,
                     loop_end,
@@ -229,6 +333,24 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
     if !def.tremulants.is_empty() {
         not_applied.push(
             "tremulants are synthesised (level only), not the organ's recorded tremulant"
+                .to_owned(),
+        );
+    }
+    let extra_ranks: u32 = def.stop_details.values().map(|d| d.ignored_ranks).sum();
+    if extra_ranks > 0 {
+        not_applied.push(format!(
+            "{extra_ranks} extra ranks of multi-rank stops are silent: only each stop's first rank sounds"
+        ));
+    }
+    if def.switch_sections > 0 {
+        not_applied.push(
+            "switches are not evaluated: every stop is drawn directly, division 'introduction' switches have no effect"
+                .to_owned(),
+        );
+    }
+    if !joined.is_empty() {
+        not_applied.push(
+            "releases chosen by key press time are not used: every pipe uses its long-press release"
                 .to_owned(),
         );
     }

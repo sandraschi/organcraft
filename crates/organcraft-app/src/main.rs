@@ -159,6 +159,7 @@ fn library_dirs() -> Vec<PathBuf> {
     };
     [
         "GrandOrgue/organs",
+        "GrandOrgue/packages",
         "OneDrive/Dokumente/GrandOrgue/Organs",
         "OneDrive/Documents/GrandOrgue/Organs",
         "Documents/GrandOrgue/Organs",
@@ -178,6 +179,22 @@ fn scan(dir: &Path, depth: u8, out: &mut Vec<LibraryEntry>) {
         let p = e.path();
         if p.is_dir() && depth > 0 {
             scan(&p, depth - 1, out);
+        } else if p
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("orgue"))
+        {
+            // A package can hold several organs; list each one.
+            for organ in organcraft_core::source::package_organs(&p).unwrap_or_default() {
+                out.push(LibraryEntry {
+                    name: if organ.church_name.is_empty() {
+                        organ.filename
+                    } else {
+                        organ.church_name
+                    },
+                    path: organ.path,
+                    stops: organ.stops,
+                });
+            }
         } else if p
             .extension()
             .is_some_and(|x| x.eq_ignore_ascii_case("organ"))
@@ -273,7 +290,7 @@ impl OrganCraftApp {
         if let Some(last) = saved["last_organ"]
             .as_str()
             .map(PathBuf::from)
-            .filter(|p| p.is_file())
+            .filter(|p| organcraft_core::source::exists(p))
         {
             app.load(&last);
         }

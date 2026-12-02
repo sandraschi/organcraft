@@ -17,6 +17,7 @@ pub mod control;
 pub mod engine;
 pub mod presets;
 pub mod recorder;
+pub mod source;
 
 use organcraft_odf::{odf, riff, temperament};
 use serde_json::{json, Value};
@@ -74,7 +75,7 @@ pub fn dispatch(cmd: Command) -> Result<Value, CoreError> {
             Ok(json!({ "path": path, "meta": serde_json::to_value(meta)? }))
         }
         Command::OdfSummary { path } => {
-            let org = odf::parse_odf_file(&path)?;
+            let org = source::OrganSource::open(&path)?.definition()?;
             Ok(
                 json!({ "path": path, "stop_count": org.stop_count(), "organ": serde_json::to_value(org)? }),
             )
@@ -134,7 +135,7 @@ mod tests {
             dispatch(Command::LoadOrgan {
                 path: "x.organ".into()
             }),
-            Err(CoreError::Odf(_))
+            Err(CoreError::Io(_))
         ));
     }
 

@@ -54,7 +54,12 @@ impl CommandSpec {
     }
 }
 
-const PATH: Param = ("path", "string", true, "Absolute path of the file.");
+const PATH: Param = (
+    "path",
+    "string",
+    true,
+    "Absolute path of the file. An organ inside a package is package.orgue::Organ.organ.",
+);
 const INDEX: Param = (
     "index",
     "integer",
@@ -87,6 +92,7 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "preset.list", label: "Built-in instrument presets.", needs_organ: false, params: &[] },
     CommandSpec { id: "organ.check", label: "Read every pipe of an organ into memory and report problems, without sounding it.", needs_organ: false, params: &[PATH] },
     CommandSpec { id: "organ.load", label: "Load an organ into the live engine. Opens the audio device and all MIDI inputs on first use.", needs_organ: false, params: &[PATH] },
+    CommandSpec { id: "package.organs", label: "Organs inside a GrandOrgue package (.orgue), each with the path that loads it.", needs_organ: false, params: &[PATH] },
     CommandSpec { id: "organ.console", label: "Manuals, stops, couplers, tremulants and enclosures of the loaded organ, with their state.", needs_organ: true, params: &[] },
     CommandSpec { id: "stop.set", label: "Draw or retire one stop.", needs_organ: true, params: &[INDEX, ON] },
     CommandSpec { id: "stop.set_all", label: "Draw or retire every stop.", needs_organ: true, params: &[ON] },
@@ -316,7 +322,7 @@ impl Session {
             "organ.check" => dispatch(Command::LoadOrgan { path: p_path(p)? }),
             "organ.load" => {
                 let path = p_path(p)?;
-                if !Path::new(&path).is_file() {
+                if !crate::source::exists(Path::new(&path)) {
                     return Err(bad(format!("no such file: {}", path.display())));
                 }
                 let e = self.start_engine()?;
@@ -325,6 +331,9 @@ impl Session {
                 self.last_load = Some((path, report));
                 Ok(out)
             }
+            "package.organs" => Ok(serde_json::to_value(crate::source::package_organs(
+                &p_path(p)?,
+            )?)?),
             "organ.console" => Ok(console(self.organ()?)),
             "stop.set" => {
                 let e = self.organ()?;

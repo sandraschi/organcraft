@@ -119,6 +119,12 @@ pub enum PipeSource {
 pub struct PipeDef {
     pub source: PipeSource,
     pub amplitude_percent: f32,
+    /// `PipeNNNGain`, decibels on top of the amplitude level.
+    pub gain_db: f32,
+    /// `PipeNNNPitchTuning` plus `PipeNNNPitchCorrection`, in cents.
+    pub pitch_cents: f32,
+    /// Separate release sample for a long key press (the last `PipeNNNReleaseMMM`), if any.
+    pub release_path: Option<String>,
 }
 
 /// Sounding data of one stop.
@@ -128,9 +134,13 @@ pub struct StopDetail {
     /// Logical key number the first accessible pipe sits on (divided stops start mid-keyboard).
     pub first_key_number: u32,
     pub amplitude_percent: f32,
+    /// `Gain` of the stop or its rank, in decibels.
+    pub gain_db: f32,
     pub pitch_correction_cents: f32,
     pub windchest_group: u32,
     pub pipes: Vec<PipeDef>,
+    /// Ranks of this stop beyond the first. They are read but do not sound yet.
+    pub ignored_ranks: u32,
 }
 
 /// A pipe after following `REF` chains: the file to play and its combined gain and tuning.
@@ -139,6 +149,7 @@ pub struct ResolvedPipe {
     pub path: String,
     pub gain: f32,
     pub pitch_correction_cents: f32,
+    pub release_path: Option<String>,
 }
 
 /// Which enclosures and tremulants act on the pipes of a windchest group (1-based numbers).
@@ -186,6 +197,15 @@ pub struct OrganDef {
     /// Same order as `tremulants`.
     pub tremulant_params: Vec<TremulantParams>,
     pub couplers: Vec<CouplerDef>,
+    /// Organ-wide level: `AmplitudeLevel` (percent) and `Gain` (decibels) of `[Organ]`.
+    pub amplitude_percent: f32,
+    pub gain_db: f32,
+    /// `[SwitchNNN]` sections. Stops are drawn directly; switch logic is not evaluated.
+    pub switch_sections: u32,
+}
+
+fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
 }
 
 impl OrganDef {
@@ -210,17 +230,19 @@ impl OrganDef {
     pub fn resolve_pipe(&self, stop_group: &str, pipe_number: u32) -> Option<ResolvedPipe> {
         let mut group = stop_group.to_owned();
         let mut number = pipe_number;
-        let mut gain = 1.0f32;
+        let mut gain = self.amplitude_percent / 100.0 * db_to_gain(self.gain_db);
         for _ in 0..8 {
             let d = self.stop_details.get(&group)?;
             let p = d.pipes.get(number.checked_sub(1)? as usize)?;
-            gain *= d.amplitude_percent / 100.0 * p.amplitude_percent / 100.0;
+            gain *= d.amplitude_percent / 100.0 * p.amplitude_percent / 100.0
+                * db_to_gain(d.gain_db + p.gain_db);
             match &p.source {
                 PipeSource::File { path } => {
                     return Some(ResolvedPipe {
                         path: path.clone(),
                         gain,
-                        pitch_correction_cents: d.pitch_correction_cents,
+                        pitch_correction_cents: d.pitch_correction_cents + p.pitch_cents,
+                        release_path: p.release_path.clone(),
                     });
                 }
                 PipeSource::Ref { manual, stop, pipe } => {
@@ -255,24 +277,73 @@ fn parse_pipe_source(value: &str) -> PipeSource {
     PipeSource::File { path: v.to_owned() }
 }
 
-fn stop_detail(ini: &Ini, group: &str) -> StopDetail {
-    let pipes = (1..=ini.int(group, "NumberOfLogicalPipes"))
-        .map(|i| PipeDef {
-            source: ini
-                .get(group, &format!("Pipe{i:03}"))
-                .map_or(PipeSource::Dummy, parse_pipe_source),
-            amplitude_percent: ini.float(group, &format!("Pipe{i:03}AmplitudeLevel"), 100.0),
+/// The pipes written in a `[StopNNN]` or `[RankNNN]` section.
+fn section_pipes(ini: &Ini, group: &str) -> Vec<PipeDef> {
+    (1..=ini.int(group, "NumberOfLogicalPipes"))
+        .map(|i| {
+            let pipe = format!("Pipe{i:03}");
+            let releases = ini.int(group, &format!("{pipe}ReleaseCount"));
+            PipeDef {
+                source: ini
+                    .get(group, &pipe)
+                    .map_or(PipeSource::Dummy, parse_pipe_source),
+                amplitude_percent: ini.float(group, &format!("{pipe}AmplitudeLevel"), 100.0),
+                gain_db: ini.float(group, &format!("{pipe}Gain"), 0.0),
+                pitch_cents: ini.float(group, &format!("{pipe}PitchTuning"), 0.0)
+                    + ini.float(group, &format!("{pipe}PitchCorrection"), 0.0),
+                // Releases are listed shortest key press first; the last one is the full release.
+                release_path: (releases > 0)
+                    .then(|| ini.get(group, &format!("{pipe}Release{releases:03}")))
+                    .flatten()
+                    .map(|p| p.trim().to_owned()),
+            }
         })
-        .collect();
+        .collect()
+}
+
+fn section_pitch(ini: &Ini, group: &str) -> f32 {
+    ini.float(group, "PitchTuning", 0.0) + ini.float(group, "PitchCorrection", 0.0)
+}
+
+fn stop_detail(ini: &Ini, group: &str) -> StopDetail {
+    let first_key_number = ini.int(group, "FirstAccessiblePipeLogicalKeyNumber").max(1);
+    let ranks = ini.int(group, "NumberOfRanks");
+    if ranks > 0 {
+        // New-style definition: the stop borrows a run of pipes from a `[RankNNN]` section.
+        let rank = format!("Rank{:03}", ini.int(group, "Rank001"));
+        let all = section_pipes(ini, &rank);
+        let first = ini.int(group, "Rank001FirstPipeNumber").max(1) as usize;
+        let available = all.len().saturating_sub(first - 1);
+        let count = match ini.int(group, "Rank001PipeCount") as usize {
+            0 => available,
+            n => n.min(available),
+        };
+        return StopDetail {
+            first_pipe_number: 1,
+            first_key_number: first_key_number
+                + ini.int(group, "Rank001FirstAccessibleKeyNumber").max(1)
+                - 1,
+            amplitude_percent: ini.float(group, "AmplitudeLevel", 100.0)
+                * ini.float(&rank, "AmplitudeLevel", 100.0)
+                / 100.0,
+            gain_db: ini.float(group, "Gain", 0.0) + ini.float(&rank, "Gain", 0.0),
+            pitch_correction_cents: section_pitch(ini, group) + section_pitch(ini, &rank),
+            windchest_group: ini.int(&rank, "WindchestGroup"),
+            pipes: all.into_iter().skip(first - 1).take(count).collect(),
+            ignored_ranks: ranks - 1,
+        };
+    }
     StopDetail {
         first_pipe_number: ini
             .int(group, "FirstAccessiblePipeLogicalPipeNumber")
             .max(1),
-        first_key_number: ini.int(group, "FirstAccessiblePipeLogicalKeyNumber").max(1),
+        first_key_number,
         amplitude_percent: ini.float(group, "AmplitudeLevel", 100.0),
-        pitch_correction_cents: ini.float(group, "PitchCorrection", 0.0),
+        gain_db: ini.float(group, "Gain", 0.0),
+        pitch_correction_cents: section_pitch(ini, group),
         windchest_group: ini.int(group, "WindchestGroup"),
-        pipes,
+        pipes: section_pipes(ini, group),
+        ignored_ranks: 0,
     }
 }
 
@@ -328,11 +399,15 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             && name[prefix.len()..].bytes().all(|b| b.is_ascii_digit())
     };
     let mut rank_sections = 0;
+    let mut switch_sections = 0;
     let mut logical_pipes = 0;
     for (name, keys) in &ini.sections {
         let rank = is_numbered(name, "Rank");
         if rank {
             rank_sections += 1;
+        }
+        if is_numbered(name, "Switch") {
+            switch_sections += 1;
         }
         if rank || is_numbered(name, "Stop") {
             logical_pipes += keys
@@ -413,6 +488,9 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
         enclosures: numbered(&ini, "NumberOfEnclosures", "Enclosure"),
         rank_sections,
         logical_pipes,
+        amplitude_percent: ini.float("Organ", "AmplitudeLevel", 100.0),
+        gain_db: ini.float("Organ", "Gain", 0.0),
+        switch_sections,
     })
 }
 
@@ -429,6 +507,39 @@ mod tests {
 [Manual001]\nName=Hauptwerk\nNumberOfLogicalKeys=56\nFirstAccessibleKeyMIDINoteNumber=36\nNumberOfStops=2\nStop001=2\nStop002=3\n\
 [Stop001]\nName=Subbass 16\nNumberOfLogicalPipes=30\n[Stop002]\nName=Prinzipal 8\nNumberOfLogicalPipes=56\n[stop003]\nname=Oktave 4\nNumberOfLogicalPipes=56\n\
 [Tremulant001]\nName=Tremulant\n[Enclosure001]\nName=Schweller\n";
+
+    #[test]
+    fn rank_based_stops_borrow_pipes_with_gain_tuning_and_release_files() {
+        let text = "[Organ]\nChurchName=New Style\nNumberOfManuals=0\nHasPedals=Y\nGain=6.0\nNumberOfRanks=2\n\
+[Manual000]\nName=Pedal\nNumberOfLogicalKeys=32\nFirstAccessibleKeyLogicalKeyNumber=1\nFirstAccessibleKeyMIDINoteNumber=36\nNumberOfStops=2\nStop001=001\nStop002=002\n\
+[Switch001]\nName=On\n\
+[Stop001]\nName=Bourdon 32\nFunction=And\nSwitchCount=1\nSwitch001=001\nFirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=3\nNumberOfRanks=1\nRank001=001\nRank001PipeCount=2\n\
+[Stop002]\nName=Mixture\nFirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=3\nNumberOfRanks=2\nRank001=002\nRank001FirstPipeNumber=2\nRank002=001\n\
+[Rank001]\nName=Subbas\nFirstMidiNoteNumber=24\nNumberOfLogicalPipes=3\nWindchestGroup=002\nGain=-6.0\nPitchTuning=3\n\
+Pipe001=Sub\\024-C.wav\nPipe001Gain=6.0\nPipe001PitchTuning=-5\nPipe001LoadRelease=N\nPipe001ReleaseCount=2\nPipe001Release001=Sub\\rel00150\\024-C.wav\nPipe001Release001MaxKeyPressTime=150\nPipe001Release002=Sub\\rel99999\\024-C.wav\n\
+Pipe002=Sub\\025-C#.wav\nPipe003=Sub\\026-D.wav\n\
+[Rank002]\nName=Mix\nNumberOfLogicalPipes=3\nWindchestGroup=001\nPipe001=Mix\\a.wav\nPipe002=Mix\\b.wav\nPipe003=Mix\\c.wav\n";
+        let org = parse_odf_text(text).unwrap();
+        assert_eq!((org.rank_sections, org.switch_sections), (2, 1));
+        let pedal = &org.manuals[0];
+        // The stop takes two pipes from the rank; the third key has nothing.
+        assert_eq!(org.pipe_for_note(pedal, "Stop001", 36), Some(1));
+        assert_eq!(org.pipe_for_note(pedal, "Stop001", 38), None);
+        let p = org.resolve_pipe("Stop001", 1).unwrap();
+        assert_eq!(p.path, "Sub\\024-C.wav");
+        assert_eq!(p.release_path.as_deref(), Some("Sub\\rel99999\\024-C.wav"));
+        assert!((p.pitch_correction_cents - -2.0).abs() < 1e-6);
+        // Organ +6 dB, rank -6 dB, pipe +6 dB: +6 dB overall.
+        assert!((p.gain - 10f32.powf(6.0 / 20.0)).abs() < 1e-4);
+        assert_eq!(org.stop_details["Stop001"].windchest_group, 2);
+        // The second pipe has no separate release and no pipe gain: 0 dB overall.
+        let q = org.resolve_pipe("Stop001", 2).unwrap();
+        assert_eq!(q.release_path, None);
+        assert!((q.gain - 1.0).abs() < 1e-4);
+        // A stop can start part-way into its rank; further ranks are counted, not sounded.
+        assert_eq!(org.resolve_pipe("Stop002", 1).unwrap().path, "Mix\\b.wav");
+        assert_eq!(org.stop_details["Stop002"].ignored_ranks, 1);
+    }
 
     #[test]
     fn reads_real_stop_names_per_manual() {
