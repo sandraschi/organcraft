@@ -23,6 +23,7 @@ pub mod net;
 pub mod player;
 pub mod presets;
 pub mod recorder;
+pub mod skills;
 pub mod source;
 
 use organcraft_odf::{odf, riff, temperament};

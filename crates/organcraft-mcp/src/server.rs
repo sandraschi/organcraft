@@ -4,6 +4,7 @@
 //! either an in-process session (headless) or a running app's control port (live).
 
 use organcraft_core::bus::catalog;
+use organcraft_core::skills;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -37,6 +38,31 @@ fn tools() -> Value {
     )
 }
 
+fn resources() -> Value {
+    Value::Array(
+        skills::all()
+            .iter()
+            .map(|s| {
+                json!({
+                    "uri": s.uri,
+                    "name": s.name,
+                    "description": s.description,
+                    "mimeType": "text/markdown",
+                })
+            })
+            .collect(),
+    )
+}
+
+/// `resources/read`: the skill text, or the error code MCP uses for an unknown resource.
+fn read_resource(params: &Value) -> Result<Value, Value> {
+    let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+    skills::name_from_uri(uri)
+        .and_then(skills::get)
+        .map(|s| json!({ "contents": [{ "uri": s.uri, "mimeType": "text/markdown", "text": s.text }] }))
+        .ok_or_else(|| json!({ "code": -32002, "message": format!("resource not found: {uri}"), "data": { "uri": uri } }))
+}
+
 fn call(exec: &mut Exec, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let empty = json!({});
@@ -67,12 +93,18 @@ pub fn handle(exec: &mut Exec, msg: &Value) -> Option<Value> {
     let result = match method {
         "initialize" => json!({
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or(DEFAULT_PROTOCOL),
-            "capabilities": { "tools": {} },
+            "capabilities": { "tools": {}, "resources": {} },
             "serverInfo": { "name": "organcraft", "version": env!("CARGO_PKG_VERSION") },
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
         "tools/call" => call(exec, params),
+        "resources/list" => json!({ "resources": resources() }),
+        "resources/templates/list" => json!({ "resourceTemplates": [] }),
+        "resources/read" => match read_resource(params) {
+            Ok(v) => v,
+            Err(error) => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": error })),
+        },
         other => {
             return Some(json!({
                 "jsonrpc": "2.0",
@@ -181,6 +213,53 @@ mod tests {
             .contains("organ.load"));
         let unknown = rpc(&mut s, "tools/call", json!({ "name": "make_coffee" }));
         assert_eq!(unknown["result"]["isError"], true);
+    }
+
+    #[test]
+    fn skills_are_resources_and_tools_carry_safety_hints() {
+        let mut s = Session::new();
+        let init = rpc(&mut s, "initialize", json!({}));
+        assert!(init["result"]["capabilities"]["resources"].is_object());
+        let list = rpc(&mut s, "resources/list", json!({}));
+        let res = list["result"]["resources"].as_array().unwrap();
+        assert_eq!(res.len(), 8);
+        assert!(res
+            .iter()
+            .all(|r| r["uri"].as_str().unwrap().starts_with("skill://")));
+        let read = rpc(
+            &mut s,
+            "resources/read",
+            json!({ "uri": "skill://organcraft-registration/SKILL.md" }),
+        );
+        assert!(read["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("plenum"));
+        let missing = rpc(
+            &mut s,
+            "resources/read",
+            json!({ "uri": "skill://nope/SKILL.md" }),
+        );
+        assert_eq!(missing["error"]["code"], -32002);
+        let tools = rpc(&mut s, "tools/list", json!({}));
+        let by_name = |n: &str| {
+            tools["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == n)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            by_name("organcraft_skill_read")["annotations"]["readOnlyHint"],
+            true
+        );
+        assert_eq!(
+            by_name("midi_delete")["annotations"]["destructiveHint"],
+            true
+        );
+        assert_eq!(by_name("stop_set")["annotations"]["readOnlyHint"], false);
     }
 
     #[test]

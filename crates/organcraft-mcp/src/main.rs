@@ -127,6 +127,51 @@ enum Verb {
         #[arg(long, value_name = "PORT")]
         connect: Option<u16>,
     },
+    /// Bundled skills (also MCP resources skill://<name>/SKILL.md).
+    Skills {
+        #[command(subcommand)]
+        action: SkillsVerb,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillsVerb {
+    /// Name, size and description of every skill.
+    List,
+    /// Print one skill as Markdown.
+    Show { name: String },
+    /// Write every skill to <dir>/<name>/SKILL.md. Existing files are not overwritten.
+    Export { dir: PathBuf },
+}
+
+fn skills_verb(action: SkillsVerb) -> Result<serde_json::Value, CoreError> {
+    use organcraft_core::skills;
+    match action {
+        SkillsVerb::List => Ok(serde_json::to_value(skills::all())?),
+        SkillsVerb::Show { name } => {
+            let s = skills::get(&name).ok_or_else(|| {
+                CoreError::BadParams(format!("no skill '{name}'; see skills list"))
+            })?;
+            print!("{}", s.text);
+            Ok(serde_json::Value::Null)
+        }
+        SkillsVerb::Export { dir } => {
+            let mut written = Vec::new();
+            let mut kept = Vec::new();
+            for s in skills::all() {
+                let folder = dir.join(s.name);
+                std::fs::create_dir_all(&folder)?;
+                let file = folder.join("SKILL.md");
+                if file.exists() {
+                    kept.push(file);
+                } else {
+                    std::fs::write(&file, s.text)?;
+                    written.push(file);
+                }
+            }
+            Ok(serde_json::json!({ "written": written, "kept_existing": kept }))
+        }
+    }
 }
 
 /// Where commands run: a private in-process session, or the open app window.
@@ -318,6 +363,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
             hold_seconds,
             connect,
         } => run_script(&cmd, hold_seconds, connect),
+        Verb::Skills { action } => skills_verb(action),
         Verb::Mcp { connect } => {
             let mut plane = Plane::open(connect)?;
             let name = plane.name();

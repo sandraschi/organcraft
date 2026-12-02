@@ -87,6 +87,8 @@ const READ_ONLY: &[&str] = &[
     "registration.presets",
     "registration.preview",
     "demo.list",
+    "organcraft.skill_list",
+    "organcraft.skill_read",
 ];
 
 const ID: Param = ("id", "integer", true, "Entry id from midi.list.");
@@ -227,6 +229,10 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "registration.apply", label: "Set the loaded organ to a preset: retire all, then draw the preset's stops and couplers.", needs_organ: true, params: &[
         ("preset", "string", true, "Preset id from registration.presets."),
+    ] },
+    CommandSpec { id: "organcraft.skill_list", label: "Bundled skills: how to use OrganCraft and know-how about organs, registration, repertoire, MIDI, sample sets, building, recording, theatre organ and Hammond.", needs_organ: false, params: &[] },
+    CommandSpec { id: "organcraft.skill_read", label: "Read one bundled skill (also served as MCP resource skill://<name>/SKILL.md).", needs_organ: false, params: &[
+        ("name", "string", true, "Skill name from organcraft.skill_list, e.g. organcraft-registration."),
     ] },
     CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
@@ -867,6 +873,13 @@ impl Session {
                 )
             }
             "registration.presets" => Ok(presets_json()),
+            "organcraft.skill_list" => Ok(serde_json::to_value(crate::skills::all())?),
+            "organcraft.skill_read" => {
+                let name = p_str(p, "name")?;
+                let s = crate::skills::get(name)
+                    .ok_or_else(|| bad(format!("no skill '{name}'; see organcraft.skill_list")))?;
+                Ok(json!({ "name": s.name, "uri": s.uri, "text": s.text }))
+            }
             "registration.preview" | "registration.apply" => {
                 let id_s = p_str(p, "preset")?;
                 let preset = Preset::from_id(id_s).ok_or_else(|| {
