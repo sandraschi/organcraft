@@ -19,3 +19,6 @@ organcraft-odf = { path = "../organcraft-odf" }
 serde_json.workspace = true
 eframe.workspace = true
 egui.workspace = true
+
+[dev-dependencies]
+egui_kittest = "0.37"

@@ -78,6 +78,36 @@ enum Verb {
     },
     /// Show one command and its parameter schema.
     Describe { id: String },
+    /// Record one stop of a real organ: starts a take, prompts each key press and release
+    /// on the terminal, stops the take and writes the timing next to it (<out>.steps.json).
+    Capture {
+        /// WAV file to write. Never overwrites.
+        #[arg(long)]
+        out: PathBuf,
+        /// Lowest MIDI note (36 is the C two octaves below middle C).
+        #[arg(long)]
+        first: u8,
+        /// Highest MIDI note.
+        #[arg(long)]
+        last: u8,
+        /// How long each key is held, in milliseconds.
+        #[arg(long, default_value_t = 6000)]
+        hold_ms: u64,
+        /// Silence after each release, for the room to die away.
+        #[arg(long, default_value_t = 8000)]
+        tail_ms: u64,
+        #[arg(long, default_value_t = 1)]
+        takes: u8,
+        /// Quiet time before the first key, also recorded (room noise reference).
+        #[arg(long, default_value_t = 3000)]
+        lead_in_ms: u64,
+        /// Audio input name from `run --cmd capture.inputs`. Default: the system default.
+        #[arg(long)]
+        device: Option<String>,
+        /// Who presses the keys: human. (plunger-hat and robot-arm are not built.)
+        #[arg(long, default_value = "human")]
+        tier: String,
+    },
     /// Run commands in order in one session: --cmd 'organ.load={"path":"x.organ"}' --cmd stop.set_all={"on":true}
     Run {
         /// A command id, optionally followed by = and a JSON object of parameters.
@@ -132,6 +162,97 @@ impl Plane {
     }
 }
 
+fn note_name(note: u8) -> String {
+    const NAMES: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ];
+    format!(
+        "{}{}",
+        NAMES[usize::from(note % 12)],
+        i32::from(note) / 12 - 1
+    )
+}
+
+/// The human tier of a capture session, composed from catalog commands: capture.plan,
+/// capture.record_start, prompts at the planned times, capture.record_stop.
+#[allow(clippy::too_many_arguments)]
+fn capture_session(
+    out: &std::path::Path,
+    first: u8,
+    last: u8,
+    hold_ms: u64,
+    tail_ms: u64,
+    takes: u8,
+    lead_in_ms: u64,
+    device: Option<String>,
+    tier: &str,
+) -> Result<serde_json::Value, CoreError> {
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    match tier {
+        "human" => {}
+        "plunger-hat" => return Err(CoreError::NotImplemented("plunger hat serial link")),
+        "robot-arm" => return Err(CoreError::NotImplemented("robot arm transport")),
+        other => {
+            return Err(CoreError::BadParams(format!(
+                "unknown tier '{other}' (human, plunger-hat, robot-arm)"
+            )))
+        }
+    }
+    let mut session = Session::new();
+    // Validate the plan before the microphone opens.
+    let plan = session.execute(
+        "capture.plan",
+        &json!({ "first_note": first, "last_note": last, "hold_ms": hold_ms, "tail_ms": tail_ms, "takes": takes }),
+    )?;
+    let steps = plan["steps"].as_array().cloned().unwrap_or_default();
+    let started = session.execute(
+        "capture.record_start",
+        &json!({ "path": out, "device": device }),
+    )?;
+    eprintln!(
+        "Recording {} from '{}'. {} keys, about {:.0} s. First key in {:.1} s. Keep quiet between keys.",
+        out.display(),
+        started["device"].as_str().unwrap_or("?"),
+        steps.len() / 2,
+        plan["total_seconds"].as_f64().unwrap_or(0.0) + lead_in_ms as f64 / 1000.0,
+        lead_in_ms as f64 / 1000.0
+    );
+    let zero = Instant::now() + Duration::from_millis(lead_in_ms);
+    let mut timed = Vec::new();
+    for step in &steps {
+        let at = zero + Duration::from_millis(step["at_ms"].as_u64().unwrap_or(0));
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        let note = step["note"].as_u64().unwrap_or(0) as u8;
+        let press = step["action"] == "press";
+        eprintln!(
+            "{} {} ({note})",
+            if press { "PRESS  " } else { "RELEASE" },
+            note_name(note)
+        );
+        timed.push(json!({
+            "note": note,
+            "action": step["action"],
+            "prompt_at_ms": lead_in_ms + step["at_ms"].as_u64().unwrap_or(0),
+        }));
+    }
+    std::thread::sleep(Duration::from_millis(tail_ms));
+    let take = session.execute("capture.record_stop", &json!({}))?;
+    let sidecar = out.with_extension("steps.json");
+    let record = json!({
+        "take": take,
+        "tier": tier,
+        "lead_in_ms": lead_in_ms,
+        "plan": plan["plan"],
+        "note": "prompt_at_ms is when the prompt was shown, measured from the start of the file; a person presses a little later",
+        "steps": timed,
+    });
+    std::fs::write(&sidecar, serde_json::to_string_pretty(&record)?)?;
+    Ok(
+        json!({ "success": true, "take": record["take"], "steps_file": sidecar, "prompts": steps.len() }),
+    )
+}
+
 fn run_script(
     cmds: &[String],
     hold_seconds: u64,
@@ -179,6 +300,19 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Describe { id } => bus::find(&id)
             .map(bus::CommandSpec::to_json)
             .ok_or(CoreError::UnknownCommand(id)),
+        Verb::Capture {
+            out,
+            first,
+            last,
+            hold_ms,
+            tail_ms,
+            takes,
+            lead_in_ms,
+            device,
+            tier,
+        } => capture_session(
+            &out, first, last, hold_ms, tail_ms, takes, lead_in_ms, device, &tier,
+        ),
         Verb::Run {
             cmd,
             hold_seconds,

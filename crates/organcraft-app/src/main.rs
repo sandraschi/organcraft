@@ -12,6 +12,7 @@
     clippy::todo,
     clippy::unimplemented
 )]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use organcraft_core::bus::Session;
@@ -122,7 +123,7 @@ const SKINS: [Skin; 3] = [
 ];
 
 /// Everything the console draws, read from the engine once per frame.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Snapshot {
     stops: Vec<(String, usize, bool)>,
     manuals: Vec<(String, bool, u8, u8)>,
@@ -132,6 +133,7 @@ struct Snapshot {
     keys_down: Vec<Vec<u8>>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
 enum Act {
     Stop(usize, bool),
     Coupler(usize, bool),
@@ -462,6 +464,8 @@ fn knob_lines(label: &str) -> Vec<String> {
 
 fn drawknob(ui: &mut egui::Ui, skin: &Skin, label: &str, on: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(94.0), Sense::click());
+    // The knob is painted by hand, so tell screen readers (and tests) what it is.
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     let p = ui.painter();
     let c = rect.center();
     let r = if on { 41.0 } else { 36.0 };
@@ -649,13 +653,14 @@ fn console(
             }
             for (i, (name, pos)) in snap.enclosures.iter().enumerate() {
                 let mut v = *pos;
-                ui.label(
+                let caption = ui.label(
                     egui::RichText::new(format!("Swell {name}"))
                         .color(skin.muted)
                         .size(12.0),
                 );
                 if ui
                     .add(egui::Slider::new(&mut v, 0.0..=1.0).show_value(false))
+                    .labelled_by(caption.id)
                     .changed()
                 {
                     acts.push(Act::Enclosure(i, v));
@@ -749,10 +754,11 @@ impl eframe::App for OrganCraftApp {
                         }
                     });
                 ui.add_space(16.0);
-                ui.label(egui::RichText::new("Volume").color(skin.muted));
+                let volume = ui.label(egui::RichText::new("Volume").color(skin.muted));
                 let mut m = self.master;
                 if ui
                     .add(egui::Slider::new(&mut m, 0.02..=1.0).show_value(false))
+                    .labelled_by(volume.id)
                     .changed()
                 {
                     self.master = m;
@@ -1099,4 +1105,100 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+
+    /// A small two-manual organ with pedal, one coupler, one tremulant and one enclosure.
+    fn demo() -> Snapshot {
+        Snapshot {
+            stops: vec![
+                ("Subbas 16".into(), 0, false),
+                ("Principal 8".into(), 1, true),
+                ("Voix Celeste 8 (treble)".into(), 2, false),
+            ],
+            manuals: vec![
+                ("Pedal".into(), true, 36, 30),
+                ("Great".into(), false, 36, 56),
+                ("Swell".into(), false, 36, 56),
+            ],
+            couplers: vec![("II/I".into(), false)],
+            tremulants: vec![("Tremulant".into(), false)],
+            enclosures: vec![("Swell".into(), 1.0)],
+            keys_down: vec![vec![36], vec![60, 64], vec![]],
+        }
+    }
+
+    fn console_harness(skin: usize) -> Harness<'static, Vec<Act>> {
+        let snap = demo();
+        Harness::builder()
+            .with_size(Vec2::new(1500.0, 900.0))
+            .build_ui_state(
+                move |ui, acts: &mut Vec<Act>| {
+                    console(ui, &SKINS[skin], &snap, acts);
+                },
+                Vec::new(),
+            )
+    }
+
+    #[test]
+    fn console_draws_in_every_skin_with_named_knobs_and_keyboards() {
+        for skin in 0..SKINS.len() {
+            let mut h = console_harness(skin);
+            h.run();
+            for label in ["Subbas 16", "Principal 8", "Voix Celeste 8 (treble)"] {
+                h.get_by_label(label);
+            }
+            h.get_by_label("GREAT");
+            h.get_by_label("Pedal  -  MIDI channel 4");
+            h.get_by_label("Great  -  MIDI channel 1");
+            h.get_by_label("Swell  -  MIDI channel 2");
+            assert!(h.state().is_empty(), "drawing alone must not act");
+        }
+    }
+
+    #[test]
+    fn clicking_knobs_and_buttons_asks_for_the_matching_action() {
+        let mut h = console_harness(0);
+        h.run();
+        h.get_by_label("Subbas 16").click();
+        h.run();
+        h.get_by_label("Principal 8").click();
+        h.run();
+        h.get_by_label("Coupler II/I").click();
+        h.run();
+        h.get_by_label("Clear").click();
+        h.run();
+        h.get_by_label("Panic").click();
+        h.run();
+        assert_eq!(
+            h.state(),
+            &vec![
+                Act::Stop(0, true),
+                Act::Stop(1, false),
+                Act::Coupler(0, true),
+                Act::AllStops(false),
+                Act::Panic,
+            ]
+        );
+    }
+
+    #[test]
+    fn knob_faces_split_long_names_and_footages() {
+        assert_eq!(knob_lines("Principal 8"), ["Principal", "8"]);
+        assert_eq!(
+            knob_lines("Voix Celeste 8 (treble)"),
+            ["Voix", "Celeste", "8", "treble"]
+        );
+        assert_eq!(knob_lines("Tutti"), ["Tutti"]);
+    }
+
+    #[test]
+    fn smoke_check_passes() {
+        assert!(smoke());
+    }
 }

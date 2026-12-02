@@ -16,6 +16,7 @@ pub mod bus;
 pub mod control;
 pub mod engine;
 pub mod presets;
+pub mod recorder;
 
 use organcraft_odf::{odf, riff, temperament};
 use serde_json::{json, Value};

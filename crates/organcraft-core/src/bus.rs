@@ -8,6 +8,7 @@
 //! session and runs commands that arrive on its control port (see `control`).
 
 use crate::engine::{Engine, LoadReport};
+use crate::recorder::{self, Recorder};
 use crate::{dispatch, Command, CoreError};
 use organcraft_capture::CapturePlan;
 use serde_json::{json, Value};
@@ -114,6 +115,13 @@ const CATALOG: &[CommandSpec] = &[
         ("tail_ms", "integer", false, "Silence after release for the room tail, default 8000."),
         ("takes", "integer", false, "Passes over the range, default 1."),
     ] },
+    CommandSpec { id: "capture.inputs", label: "Audio inputs (microphones, interfaces) and the format each would record in.", needs_organ: false, params: &[] },
+    CommandSpec { id: "capture.record_start", label: "Start recording an audio input to a 32-bit float WAV file. One take at a time.", needs_organ: false, params: &[
+        ("path", "string", true, "Absolute path of the WAV file to write. An existing file is refused."),
+        ("device", "string", false, "Input name from capture.inputs. Default: the system's default input."),
+    ] },
+    CommandSpec { id: "capture.record_status", label: "Length, peak level and dropped samples of the take being recorded.", needs_organ: false, params: &[] },
+    CommandSpec { id: "capture.record_stop", label: "Stop the take, finish the file and report what was recorded.", needs_organ: false, params: &[] },
 ];
 
 pub fn catalog() -> &'static [CommandSpec] {
@@ -208,7 +216,7 @@ fn capture_tiers() -> Value {
             "tier": "human",
             "what": "A person at the console presses each key when prompted.",
             "needs": "Nothing beyond the microphones.",
-            "status": "Prompt sequence built. Recording is not built.",
+            "status": "Built: organcraft-mcp capture records one take while prompting each key. Never tried on a real organ.",
         },
         {
             "tier": "plunger_hat",
@@ -230,6 +238,7 @@ fn capture_tiers() -> Value {
 pub struct Session {
     engine: Option<Engine>,
     last_load: Option<(PathBuf, LoadReport)>,
+    recorder: Option<Recorder>,
 }
 
 impl Session {
@@ -243,6 +252,7 @@ impl Session {
         Self {
             engine: Some(engine),
             last_load: None,
+            recorder: None,
         }
     }
 
@@ -393,6 +403,51 @@ impl Session {
                 e.set_master_gain(gain as f32);
                 Ok(json!({ "gain": gain }))
             }
+            "capture.inputs" => Ok(serde_json::to_value(recorder::inputs()?)?),
+            "capture.record_start" => {
+                let path = p_path(p)?;
+                if self.recorder.is_some() {
+                    return Err(bad(
+                        "a take is already being recorded; run capture.record_stop first",
+                    ));
+                }
+                if path.exists() {
+                    return Err(bad(format!(
+                        "{} already exists; recordings are never overwritten",
+                        path.display()
+                    )));
+                }
+                let device = match p.get("device") {
+                    None | Some(Value::Null) => None,
+                    Some(_) => Some(p_str(p, "device")?),
+                };
+                let rec = Recorder::start(&path, device)?;
+                let report = rec.report();
+                self.recorder = Some(rec);
+                Ok(serde_json::to_value(report)?)
+            }
+            "capture.record_status" => match &self.recorder {
+                Some(rec) => Ok(serde_json::to_value(rec.report())?),
+                None => Ok(json!({ "running": false })),
+            },
+            "capture.record_stop" => match self.recorder.take() {
+                Some(rec) => {
+                    let report = rec.stop()?;
+                    let warning = if report.peak == 0.0 {
+                        Some("digital silence: the input delivered no signal (muted, unplugged or blocked by privacy settings)")
+                    } else if report.peak >= 0.999 {
+                        Some("the take reached full scale and is probably clipped; lower the input gain")
+                    } else if report.dropped_samples > 0 {
+                        Some("samples were dropped; the take has gaps")
+                    } else {
+                        None
+                    };
+                    let mut v = serde_json::to_value(report)?;
+                    v["warning"] = json!(warning);
+                    Ok(v)
+                }
+                None => Err(bad("no take is being recorded")),
+            },
             "capture.tiers" => Ok(capture_tiers()),
             "capture.plan" => {
                 let plan = CapturePlan {
@@ -409,7 +464,7 @@ impl Session {
                     "notes": u32::from(plan.last_note - plan.first_note) + 1,
                     "total_seconds": plan.total_ms() as f64 / 1000.0,
                     "steps": steps,
-                    "recording": "not built: this is the key schedule only",
+                    "recording": "this is the key schedule only; organcraft-mcp capture runs it against a recording",
                 }))
             }
             other => Err(CoreError::UnknownCommand(other.to_string())),
