@@ -5,8 +5,8 @@
 //! callbacks and the UI share the console state behind a mutex and push messages into that
 //! ring. Nothing here reports a state it has not measured.
 //!
-//! Not built yet (and shown as such by callers): couplers, enclosures, tremulants, windchest
-//! routing, `.orgue` archives.
+//! Enclosures and (synthesised) tremulants act per windchest group as the definition routes
+//! them; couplers add keys on their destination manual. Not built yet: `.orgue` archives.
 
 use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -26,6 +26,7 @@ enum Msg {
     On { id: u64, sample: Arc<PipeSample> },
     Off { id: u64 },
     AllOff,
+    Group { group: usize, gain: f32, tremulant: bool, period_s: f32, depth: f32 },
 }
 
 /// What loading an organ actually did.
@@ -94,6 +95,7 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
             let mut by_note: Vec<Option<Arc<PipeSample>>> = vec![None; 128];
+            let windchest = def.stop_details.get(&s.group).map_or(0, |d| d.windchest_group).min(15) as u8;
             for note in 0..128u32 {
                 let Some(pipe) = def.pipe_for_note(m, &s.group, note) else { continue };
                 let Some(res) = def.resolve_pipe(&s.group, pipe) else {
@@ -136,6 +138,7 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                     loop_end,
                     release_start,
                     gain: res.gain,
+                    group: windchest,
                     step: f64::from(rate) / f64::from(output_rate.max(1))
                         * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
                 }));
@@ -155,13 +158,12 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
         }
     }
     let mut not_applied = Vec::new();
-    if !def.enclosures.is_empty() {
-        not_applied.push("enclosures (swell) are not applied yet".to_owned());
-    }
     if !def.tremulants.is_empty() {
-        not_applied.push("tremulants are not applied yet".to_owned());
+        not_applied.push("tremulants are synthesised (level only), not the organ's recorded tremulant".to_owned());
     }
-    not_applied.push("couplers are not applied yet".to_owned());
+    if def.couplers.iter().any(|c| c.unison_off) {
+        not_applied.push("coupler 'unison off' is ignored".to_owned());
+    }
     let report = LoadReport {
         path: path.to_owned(),
         church_name: def.church_name.clone(),
@@ -181,19 +183,103 @@ struct Control {
     organ: Option<LoadedOrgan>,
     tx: rtrb::Producer<Msg>,
     drawn: Vec<bool>,
+    /// Keys physically held, per manual.
     held: Vec<[bool; 128]>,
+    /// How many sources (the key itself, couplers) currently sound each key, per manual.
+    sounding: Vec<[u8; 128]>,
+    couplers_on: Vec<bool>,
+    tremulants_on: Vec<bool>,
+    /// Enclosure positions, 0.0 closed to 1.0 open.
+    enclosure_values: Vec<f32>,
     dropped: u64,
 }
 
 impl Control {
+    fn empty(tx: rtrb::Producer<Msg>) -> Self {
+        Self {
+            organ: None,
+            tx,
+            drawn: Vec::new(),
+            held: Vec::new(),
+            sounding: Vec::new(),
+            couplers_on: Vec::new(),
+            tremulants_on: Vec::new(),
+            enclosure_values: Vec::new(),
+            dropped: 0,
+        }
+    }
+
+    /// Make `organ` the playing instrument: stops in, couplers and tremulants off, swell open.
+    fn install(&mut self, organ: LoadedOrgan) {
+        self.push(Msg::AllOff);
+        self.drawn = vec![false; organ.stops.len()];
+        self.held = vec![[false; 128]; organ.def.manuals.len()];
+        self.sounding = vec![[0; 128]; organ.def.manuals.len()];
+        self.couplers_on = vec![false; organ.def.couplers.len()];
+        self.tremulants_on = vec![false; organ.def.tremulants.len()];
+        self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
+        self.organ = Some(organ);
+        for group in 0..organcraft_dsp::sampler::GROUPS {
+            self.push(Msg::Group { group, gain: 1.0, tremulant: false, period_s: 0.175, depth: 0.0 });
+        }
+        self.refresh_groups();
+    }
+
     fn push(&mut self, m: Msg) {
         if self.tx.push(m).is_err() {
             self.dropped += 1;
         }
     }
 
-    fn voice_id(stop: usize, note: u8) -> u64 {
-        (stop as u64) << 8 | u64::from(note)
+    fn voice_id(stop: usize, note: usize) -> u64 {
+        (stop as u64) << 8 | note as u64
+    }
+
+    fn pipe_messages(&self, manual: usize, note: usize, only_stop: Option<usize>, on: bool) -> Vec<Msg> {
+        let mut out = Vec::new();
+        if let Some(org) = &self.organ {
+            for (i, s) in org.stops.iter().enumerate() {
+                let wanted = only_stop.map_or(self.drawn.get(i).copied().unwrap_or(false), |o| o == i);
+                if s.manual == manual && wanted {
+                    if let Some(p) = &s.by_note[note] {
+                        let id = Self::voice_id(i, note);
+                        out.push(if on { Msg::On { id, sample: p.clone() } } else { Msg::Off { id } });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// One more (or one fewer) source wants this key to sound.
+    fn sound(&mut self, manual: usize, note: usize, down: bool) {
+        let Some(counts) = self.sounding.get_mut(manual) else { return };
+        let before = counts[note];
+        let after = if down { before.saturating_add(1) } else { before.saturating_sub(1) };
+        counts[note] = after;
+        if (before == 0) == (after == 0) {
+            return;
+        }
+        for m in self.pipe_messages(manual, note, None, after > 0) {
+            self.push(m);
+        }
+    }
+
+    /// Keys on other manuals that `note` on `manual` plays through couplers. With `only`, just
+    /// that coupler regardless of its state; otherwise every coupler that is on.
+    fn coupled(&self, manual: usize, note: usize, only: Option<usize>) -> Vec<(usize, usize)> {
+        let Some(org) = &self.organ else { return Vec::new() };
+        org.def
+            .couplers
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| c.source_manual == manual && only.map_or(self.couplers_on.get(*i).copied().unwrap_or(false), |o| o == *i))
+            .filter_map(|(_, c)| {
+                let dest = org.def.manuals.iter().position(|m| m.group.eq_ignore_ascii_case(&format!("Manual{:03}", c.destination_manual)))?;
+                let n = note as i32 + c.keyshift;
+                (0..128).contains(&n).then_some((dest, n as usize))
+            })
+            .collect()
     }
 
     fn key(&mut self, manual: usize, note: u8, down: bool) {
@@ -203,18 +289,9 @@ impl Control {
             return;
         }
         held[n] = down;
-        let mut out = Vec::new();
-        if let Some(org) = &self.organ {
-            for (i, s) in org.stops.iter().enumerate() {
-                if s.manual == manual && self.drawn.get(i).copied().unwrap_or(false) {
-                    if let Some(p) = &s.by_note[n] {
-                        out.push(if down { Msg::On { id: Self::voice_id(i, note), sample: p.clone() } } else { Msg::Off { id: Self::voice_id(i, note) } });
-                    }
-                }
-            }
-        }
-        for m in out {
-            self.push(m);
+        self.sound(manual, n, down);
+        for (m, k) in self.coupled(manual, n, None) {
+            self.sound(m, k, down);
         }
     }
 
@@ -224,15 +301,71 @@ impl Control {
             return;
         }
         *d = on;
+        let Some(manual) = self.organ.as_ref().and_then(|o| o.stops.get(index)).map(|s| s.manual) else { return };
+        let notes: Vec<usize> = self.sounding.get(manual).map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
+        for n in notes {
+            for m in self.pipe_messages(manual, n, Some(index), on) {
+                self.push(m);
+            }
+        }
+    }
+
+    fn coupler(&mut self, index: usize, on: bool) {
+        let Some(c) = self.couplers_on.get_mut(index) else { return };
+        if *c == on {
+            return;
+        }
+        *c = on;
+        let Some(source) = self.organ.as_ref().and_then(|o| o.def.couplers.get(index)).map(|c| c.source_manual) else { return };
+        let notes: Vec<usize> = self.held.get(source).map_or_else(Vec::new, |h| (0..128).filter(|n| h[*n]).collect());
+        for n in notes {
+            for (m, k) in self.coupled(source, n, Some(index)) {
+                self.sound(m, k, on);
+            }
+        }
+    }
+
+    fn tremulant(&mut self, index: usize, on: bool) {
+        if let Some(t) = self.tremulants_on.get_mut(index) {
+            *t = on;
+            self.refresh_groups();
+        }
+    }
+
+    fn enclosure(&mut self, index: usize, value: f32) {
+        if let Some(e) = self.enclosure_values.get_mut(index) {
+            *e = value.clamp(0.0, 1.0);
+            self.refresh_groups();
+        }
+    }
+
+    /// Send every windchest group its enclosure gain and tremulant state.
+    fn refresh_groups(&mut self) {
         let mut out = Vec::new();
         if let Some(org) = &self.organ {
-            let s = &org.stops[index];
-            if let Some(held) = self.held.get(s.manual) {
-                for n in (0..128u8).filter(|n| held[usize::from(*n)]) {
-                    if let Some(p) = &s.by_note[usize::from(n)] {
-                        out.push(if on { Msg::On { id: Self::voice_id(index, n), sample: p.clone() } } else { Msg::Off { id: Self::voice_id(index, n) } });
-                    }
-                }
+            for (number, wc) in &org.def.windchests {
+                let gain: f32 = wc
+                    .enclosures
+                    .iter()
+                    .map(|e| {
+                        let i = (*e as usize).saturating_sub(1);
+                        let min = org.def.enclosure_min_percent.get(i).copied().unwrap_or(0.0) / 100.0;
+                        min + (1.0 - min) * self.enclosure_values.get(i).copied().unwrap_or(1.0)
+                    })
+                    .product();
+                let trem = wc
+                    .tremulants
+                    .iter()
+                    .map(|t| (*t as usize).saturating_sub(1))
+                    .find(|i| self.tremulants_on.get(*i).copied().unwrap_or(false))
+                    .and_then(|i| org.def.tremulant_params.get(i));
+                out.push(Msg::Group {
+                    group: *number as usize,
+                    gain,
+                    tremulant: trem.is_some(),
+                    period_s: trem.map_or(0.175, |t| t.period_ms / 1000.0),
+                    depth: trem.map_or(0.0, |t| t.amp_mod_depth_percent / 100.0),
+                });
             }
         }
         for m in out {
@@ -249,16 +382,24 @@ impl Control {
         org.def.manuals.iter().enumerate().filter(|(_, m)| !m.is_pedal).map(|(i, _)| i).nth(usize::from(channel))
     }
 
+    /// Notes play keys; controller 11 (expression) or 7 (volume) on any channel moves every
+    /// enclosure.
     fn midi(&mut self, bytes: &[u8]) {
-        let [status, note, rest @ ..] = bytes else { return };
-        let velocity = rest.first().copied().unwrap_or(0);
-        let down = match status & 0xF0 {
-            0x90 => velocity > 0,
-            0x80 => false,
-            _ => return,
-        };
-        if let Some(manual) = self.manual_for_channel(status & 0x0F) {
-            self.key(manual, *note, down);
+        let [status, data1, rest @ ..] = bytes else { return };
+        let data2 = rest.first().copied().unwrap_or(0);
+        match status & 0xF0 {
+            0x90 | 0x80 => {
+                let down = status & 0xF0 == 0x90 && data2 > 0;
+                if let Some(manual) = self.manual_for_channel(status & 0x0F) {
+                    self.key(manual, *data1, down);
+                }
+            }
+            0xB0 if matches!(*data1, 7 | 11) => {
+                for i in 0..self.enclosure_values.len() {
+                    self.enclosure(i, f32::from(data2) / 127.0);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -339,6 +480,10 @@ impl Engine {
                             Msg::On { id, sample } => sampler.note_on(id, sample),
                             Msg::Off { id } => sampler.note_off(id),
                             Msg::AllOff => sampler.all_off(),
+                            Msg::Group { group, gain, tremulant, period_s, depth } => {
+                                sampler.set_group_gain(group, gain);
+                                sampler.set_group_tremulant(group, tremulant, period_s, depth);
+                            }
                         }
                     }
                     let master = f32::from_bits(sh.master_bits.load(Ordering::Relaxed));
@@ -367,7 +512,7 @@ impl Engine {
             )
             .map_err(|e| CoreError::Audio(e.to_string()))?;
         stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
-        let control = Arc::new(Mutex::new(Control { organ: None, tx, drawn: Vec::new(), held: Vec::new(), dropped: 0 }));
+        let control = Arc::new(Mutex::new(Control::empty(tx)));
         Ok(Self { control, shared, midi: Vec::new(), device, sample_rate, channels, _stream: stream })
     }
 
@@ -416,11 +561,7 @@ impl Engine {
     pub fn load(&mut self, path: &Path) -> Result<LoadReport, CoreError> {
         let organ = load_organ(path, self.sample_rate)?;
         let report = organ.report.clone();
-        let mut c = lock(&self.control);
-        c.push(Msg::AllOff);
-        c.drawn = vec![false; organ.stops.len()];
-        c.held = vec![[false; 128]; organ.def.manuals.len()];
-        c.organ = Some(organ);
+        lock(&self.control).install(organ);
         Ok(report)
     }
 
@@ -451,6 +592,42 @@ impl Engine {
         }
     }
 
+    /// (name, on) for every coupler of the loaded organ.
+    pub fn couplers(&self) -> Vec<(String, bool)> {
+        let c = lock(&self.control);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def.couplers.iter().enumerate().map(|(i, k)| (k.name.clone(), c.couplers_on.get(i).copied().unwrap_or(false))).collect()
+        })
+    }
+
+    /// (name, on) for every tremulant of the loaded organ.
+    pub fn tremulants(&self) -> Vec<(String, bool)> {
+        let c = lock(&self.control);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def.tremulants.iter().enumerate().map(|(i, t)| (t.name.clone(), c.tremulants_on.get(i).copied().unwrap_or(false))).collect()
+        })
+    }
+
+    /// (name, position 0.0 closed to 1.0 open) for every enclosure of the loaded organ.
+    pub fn enclosures(&self) -> Vec<(String, f32)> {
+        let c = lock(&self.control);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def.enclosures.iter().enumerate().map(|(i, e)| (e.name.clone(), c.enclosure_values.get(i).copied().unwrap_or(1.0))).collect()
+        })
+    }
+
+    pub fn set_coupler(&self, index: usize, on: bool) {
+        lock(&self.control).coupler(index, on);
+    }
+
+    pub fn set_tremulant(&self, index: usize, on: bool) {
+        lock(&self.control).tremulant(index, on);
+    }
+
+    pub fn set_enclosure(&self, index: usize, position: f32) {
+        lock(&self.control).enclosure(index, position);
+    }
+
     pub fn key(&self, manual: usize, note: u8, down: bool) {
         lock(&self.control).key(manual, note, down);
     }
@@ -459,6 +636,9 @@ impl Engine {
         let mut c = lock(&self.control);
         for h in &mut c.held {
             *h = [false; 128];
+        }
+        for s in &mut c.sounding {
+            *s = [0; 128];
         }
         c.push(Msg::AllOff);
     }

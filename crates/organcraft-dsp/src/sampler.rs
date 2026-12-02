@@ -19,7 +19,12 @@ pub struct PipeSample {
     pub gain: f32,
     /// Source frames advanced per output frame (rate conversion and tuning).
     pub step: f64,
+    /// Windchest group (0 to `GROUPS - 1`): enclosure gain and tremulant are applied per group.
+    pub group: u8,
 }
+
+/// Number of windchest groups the sampler can modulate separately.
+pub const GROUPS: usize = 16;
 
 impl PipeSample {
     fn has_loop(&self) -> bool {
@@ -58,6 +63,14 @@ pub struct Sampler {
     counter: u64,
     crossfade_step: f32,
     fadeout_step: f32,
+    sample_rate: f32,
+    encl_target: [f32; GROUPS],
+    encl_now: [f32; GROUPS],
+    trem_depth_target: [f32; GROUPS],
+    trem_depth_now: [f32; GROUPS],
+    trem_phase: [f32; GROUPS],
+    trem_period_s: [f32; GROUPS],
+    group_gain: [f32; GROUPS],
 }
 
 impl Sampler {
@@ -68,6 +81,30 @@ impl Sampler {
             counter: 0,
             crossfade_step: 1.0 / (0.030 * sample_rate).max(1.0),
             fadeout_step: 1.0 / (0.150 * sample_rate).max(1.0),
+            sample_rate: sample_rate.max(1.0),
+            encl_target: [1.0; GROUPS],
+            encl_now: [1.0; GROUPS],
+            trem_depth_target: [0.0; GROUPS],
+            trem_depth_now: [0.0; GROUPS],
+            trem_phase: [0.0; GROUPS],
+            trem_period_s: [0.175; GROUPS],
+            group_gain: [1.0; GROUPS],
+        }
+    }
+
+    /// Enclosure (swell) gain of a windchest group, 0.0 to 1.0. Changes are smoothed.
+    pub fn set_group_gain(&mut self, group: usize, gain: f32) {
+        if let Some(g) = self.encl_target.get_mut(group) {
+            *g = gain.clamp(0.0, 1.0);
+        }
+    }
+
+    /// Synthesised tremulant of a windchest group: the level dips by `depth` (0.0 to 1.0) once
+    /// per `period_s`. Amplitude only; it fades in and out over a few tenths of a second.
+    pub fn set_group_tremulant(&mut self, group: usize, on: bool, period_s: f32, depth: f32) {
+        if group < GROUPS {
+            self.trem_depth_target[group] = if on { depth.clamp(0.0, 1.0) } else { 0.0 };
+            self.trem_period_s[group] = period_s.clamp(0.02, 5.0);
         }
     }
 
@@ -122,13 +159,26 @@ impl Sampler {
 
     /// Add all voices into `out` (interleaved stereo). Returns the number of voices still sounding.
     pub fn process(&mut self, out: &mut [f32]) -> usize {
+        let frames = (out.len() / 2).max(1) as f32;
+        let block_s = frames / self.sample_rate;
+        let (encl_coef, trem_coef) = (1.0 - (-block_s / 0.03).exp(), 1.0 - (-block_s / 0.25).exp());
+        let start = self.group_gain;
+        for g in 0..GROUPS {
+            self.encl_now[g] += (self.encl_target[g] - self.encl_now[g]) * encl_coef;
+            self.trem_depth_now[g] += (self.trem_depth_target[g] - self.trem_depth_now[g]) * trem_coef;
+            self.trem_phase[g] = (self.trem_phase[g] + std::f32::consts::TAU * block_s / self.trem_period_s[g]) % std::f32::consts::TAU;
+            self.group_gain[g] = self.encl_now[g] * (1.0 - self.trem_depth_now[g] * (0.5 - 0.5 * self.trem_phase[g].cos()));
+        }
+        let end = self.group_gain;
         let mut active = 0;
         for v in &mut self.voices {
             let Some(s) = v.sample.clone() else { continue };
             let looped = s.has_loop();
             let sustain_end = if looped { s.loop_end } else { s.frames };
             let loop_len = (s.loop_end.saturating_sub(s.loop_start)) as f64;
-            for frame in out.chunks_exact_mut(2) {
+            let grp = usize::from(s.group).min(GROUPS - 1);
+            let (g0, slope) = (start[grp], (end[grp] - start[grp]) / frames);
+            for (i, frame) in out.chunks_exact_mut(2).enumerate() {
                 let (mut l, mut r) = (0.0f32, 0.0f32);
                 if v.released {
                     v.sus_gain = (v.sus_gain - v.fade_step).max(0.0);
@@ -156,8 +206,9 @@ impl Sampler {
                         v.rel_active = false;
                     }
                 }
-                frame[0] += l * s.gain;
-                frame[1] += r * s.gain;
+                let level = s.gain * (g0 + slope * i as f32);
+                frame[0] += l * level;
+                frame[1] += r * level;
                 if v.sus_gain <= 0.0 && !v.rel_active {
                     break;
                 }
@@ -192,7 +243,34 @@ mod tests {
             release_start: with_release.then_some(1_000),
             gain: 1.0,
             step: 1.0,
+            group: 0,
         })
+    }
+
+    #[test]
+    fn enclosure_and_tremulant_act_only_on_their_windchest_group() {
+        let mut s = Sampler::new(8, 48_000.0);
+        let mut enclosed = (*pipe(true, true)).clone();
+        enclosed.group = 2;
+        s.note_on(1, Arc::new(enclosed));
+        s.set_group_gain(2, 0.2);
+        for _ in 0..40 {
+            run(&mut s, 480);
+        }
+        let (closed, _) = run(&mut s, 480);
+        assert!((closed - 0.1).abs() < 0.005, "closed swell should give 0.5 * 0.2, got {closed}");
+        s.note_on(2, pipe(true, true));
+        let (with_open_group, _) = run(&mut s, 480);
+        assert!((with_open_group - 0.6).abs() < 0.01, "group 0 is not enclosed, got {with_open_group}");
+        s.note_off(2);
+        s.set_group_gain(2, 1.0);
+        s.set_group_tremulant(2, true, 0.175, 0.2);
+        for _ in 0..400 {
+            run(&mut s, 480);
+        }
+        let levels: Vec<f32> = (0..40).map(|_| run(&mut s, 480).0).collect();
+        let (lo, hi) = (levels.iter().copied().fold(1.0f32, f32::min), levels.iter().copied().fold(0.0f32, f32::max));
+        assert!((hi - 0.5).abs() < 0.01 && (lo - 0.4).abs() < 0.03, "tremulant should swing 0.4 to 0.5, got {lo} to {hi}");
     }
 
     fn run(s: &mut Sampler, frames: usize) -> (f32, usize) {

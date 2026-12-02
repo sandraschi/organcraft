@@ -13,7 +13,7 @@ the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-02: `cargo test --workspace` = 35 tests, all passing. Played end to end on
+Measured on 2026-12-02: `cargo test --workspace` = 37 tests, all passing. Played end to end on
 Goliath with the Burea Gravkapell set (295 pipes, 160 MB, loads in about 3.5 s in a debug build):
 MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
 and the Windows audio meter for the process shows the same level the engine reports.
@@ -25,7 +25,8 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Temperaments built from their definitions (6) | organcraft-odf | Implemented |
 | ODF reader: manuals, stops, tremulants, enclosures, pipe counts | organcraft-odf | Implemented |
 | ODF reader: pipes inside stops, divided stops, `REF` borrowing, per-pipe gain | organcraft-odf | Implemented |
-| ODF reader: couplers, windchest groups, switches, `Rank` sections | organcraft-odf | Planned |
+| ODF reader: windchest routing, enclosures, tremulant parameters, couplers | organcraft-odf | Implemented |
+| ODF reader: switches, `Rank` sections, combinations | organcraft-odf | Planned |
 | ODF writer | organcraft-odf | Planned |
 | `.orgue` archive organs | organcraft-odf | Planned |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
@@ -34,7 +35,9 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Sampled pipe voices: attack, loop, crossfade into the recorded release, voice stealing | organcraft-dsp | Implemented |
 | Engine: load pipes to RAM (16/24-bit PCM, 32-bit float), audio out, all MIDI inputs opened and counted | organcraft-core | Implemented |
 | Zero-config MIDI: channels 1 to 3 = keyboards, 4 = pedal | organcraft-core | Implemented |
-| Enclosures, tremulants, couplers on a loaded organ | organcraft-core | Planned (the load report says so) |
+| Enclosure (swell) per windchest, by slider or MIDI controller 11 or 7 | organcraft-core | Implemented (closed swell measured at the definition's 20% on Burea) |
+| Couplers (keys also play the destination manual, with key shift) | organcraft-core | Implemented (`unison off` ignored) |
+| Tremulant | organcraft-core | Partial (synthesised level modulation from Period and AmpModDepth; no pitch, not the recorded tremulant) |
 | Audio device choice, buffer size, measured latency | organcraft-core | Planned (default device only) |
 | MIDI learn, hot-plug, stop control by MIDI | organcraft-core | Planned |
 | Keybed calibration by waypoint interpolation | organcraft-capture | Implemented |

@@ -126,6 +126,32 @@ pub struct ResolvedPipe {
     pub pitch_correction_cents: f32,
 }
 
+/// Which enclosures and tremulants act on the pipes of a windchest group (1-based numbers).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Windchest {
+    pub enclosures: Vec<u32>,
+    pub tremulants: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct TremulantParams {
+    pub period_ms: f32,
+    pub amp_mod_depth_percent: f32,
+}
+
+/// A coupler: keys played on the source manual also play the destination manual.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CouplerDef {
+    pub group: String,
+    pub name: String,
+    /// Index into `OrganDef::manuals`.
+    pub source_manual: usize,
+    /// Manual number as written in the definition (0 is the pedal).
+    pub destination_manual: u32,
+    pub keyshift: i32,
+    pub unison_off: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OrganDef {
     pub church_name: String,
@@ -138,6 +164,13 @@ pub struct OrganDef {
     pub logical_pipes: u32,
     /// Sounding data per stop, keyed by the stop's section name as used in `Control::group`.
     pub stop_details: BTreeMap<String, StopDetail>,
+    /// Windchest groups by number.
+    pub windchests: BTreeMap<u32, Windchest>,
+    /// Gain of each enclosure when fully closed, in percent (same order as `enclosures`).
+    pub enclosure_min_percent: Vec<f32>,
+    /// Same order as `tremulants`.
+    pub tremulant_params: Vec<TremulantParams>,
+    pub couplers: Vec<CouplerDef>,
 }
 
 impl OrganDef {
@@ -269,6 +302,42 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             logical_pipes += keys.get("numberoflogicalpipes").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         }
     }
+    let refs = |group: &str, count_key: &str, prefix: &str| -> Vec<u32> {
+        (1..=ini.int(group, count_key)).map(|k| ini.int(group, &format!("{prefix}{k:03}"))).filter(|n| *n > 0).collect()
+    };
+    let mut windchests = BTreeMap::new();
+    for i in 1..=ini.int("Organ", "NumberOfWindchestGroups") {
+        let g = format!("WindchestGroup{i:03}");
+        windchests.insert(
+            i,
+            Windchest { enclosures: refs(&g, "NumberOfEnclosures", "Enclosure"), tremulants: refs(&g, "NumberOfTremulants", "Tremulant") },
+        );
+    }
+    let mut couplers = Vec::new();
+    for (mi, m) in manuals.iter().enumerate() {
+        for n in refs(&m.group, "NumberOfCouplers", "Coupler") {
+            let group = format!("Coupler{n:03}");
+            if ini.section(&group).is_none() {
+                continue;
+            }
+            couplers.push(CouplerDef {
+                name: ini.text(&group, "Name", &group),
+                source_manual: mi,
+                destination_manual: ini.int(&group, "DestinationManual"),
+                keyshift: ini.get(&group, "DestinationKeyshift").and_then(|v| v.trim().parse().ok()).unwrap_or(0),
+                unison_off: ini.text(&group, "UnisonOff", "N").to_ascii_uppercase().starts_with('Y'),
+                group,
+            });
+        }
+    }
+    let enclosure_min_percent =
+        (1..=ini.int("Organ", "NumberOfEnclosures")).map(|i| ini.float(&format!("Enclosure{i:03}"), "AmpMinimumLevel", 0.0)).collect();
+    let tremulant_params = (1..=ini.int("Organ", "NumberOfTremulants"))
+        .map(|i| {
+            let g = format!("Tremulant{i:03}");
+            TremulantParams { period_ms: ini.float(&g, "Period", 160.0), amp_mod_depth_percent: ini.float(&g, "AmpModDepth", 15.0) }
+        })
+        .collect();
     let mut stop_details = BTreeMap::new();
     for s in manuals.iter().flat_map(|m: &Manual| m.stops.iter()) {
         if ini.section(&s.group).is_some() && !stop_details.contains_key(&s.group) {
@@ -277,6 +346,10 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
     }
     Ok(OrganDef {
         stop_details,
+        windchests,
+        enclosure_min_percent,
+        tremulant_params,
+        couplers,
         church_name: ini.text("Organ", "ChurchName", ""),
         church_address: ini.text("Organ", "ChurchAddress", ""),
         builder: ini.text("Organ", "OrganBuilder", ""),
@@ -336,6 +409,23 @@ mod tests {
         assert_eq!(borrowed.pitch_correction_cents, 5.0);
         assert_eq!(org.resolve_pipe("Stop102", 2), None);
         assert_eq!(org.resolve_pipe("Stop102", 1).unwrap().path, ".\\Sal\\060-C.wav");
+    }
+
+    #[test]
+    fn reads_windchest_routing_tremulant_and_coupler() {
+        let odf = "[Organ]\nNumberOfManuals=1\nHasPedals=Y\nNumberOfWindchestGroups=2\nNumberOfEnclosures=1\nNumberOfTremulants=1\n\
+[Manual000]\nName=Ped\nNumberOfCouplers=1\nCoupler001=001\n[Manual001]\nName=Man\n\
+[WindchestGroup001]\nNumberOfEnclosures=0\nNumberOfTremulants=0\n\
+[WindchestGroup002]\nNumberOfEnclosures=1\nEnclosure001=001\nNumberOfTremulants=1\nTremulant001=001\n\
+[Enclosure001]\nName=SW\nAmpMinimumLevel=20\n[Tremulant001]\nName=Trem\nPeriod=175\nAmpModDepth=20\n\
+[Coupler001]\nName=Man/Ped\nUnisonOff=N\nDestinationManual=001\nDestinationKeyshift=-12\n";
+        let org = parse_odf_text(odf).unwrap();
+        assert_eq!(org.windchests[&1], Windchest::default());
+        assert_eq!(org.windchests[&2], Windchest { enclosures: vec![1], tremulants: vec![1] });
+        assert_eq!(org.enclosure_min_percent, vec![20.0]);
+        assert_eq!(org.tremulant_params, vec![TremulantParams { period_ms: 175.0, amp_mod_depth_percent: 20.0 }]);
+        let c = &org.couplers[0];
+        assert_eq!((c.name.as_str(), c.source_manual, c.destination_manual, c.keyshift, c.unison_off), ("Man/Ped", 0, 1, -12, false));
     }
 
     #[test]

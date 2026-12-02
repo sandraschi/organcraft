@@ -41,6 +41,18 @@ enum Verb {
         /// Also sound this MIDI note on the first keyboard for two seconds (self-test).
         #[arg(long)]
         test_note: Option<u8>,
+        /// Play the self-test note on the pedal instead of the first keyboard.
+        #[arg(long)]
+        test_pedal: bool,
+        /// Switch every coupler on.
+        #[arg(long)]
+        couplers: bool,
+        /// Switch every tremulant on.
+        #[arg(long)]
+        tremulants: bool,
+        /// Enclosure position, 0.0 (closed) to 1.0 (open).
+        #[arg(long)]
+        enclosure: Option<f32>,
     },
     /// Run as an MCP stdio server (not built yet).
     Mcp,
@@ -54,28 +66,56 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Presets => dispatch(Command::Presets),
         Verb::Load { organ_file } => dispatch(Command::LoadOrgan { path: organ_file }),
         Verb::Mcp => Err(CoreError::NotImplemented("MCP stdio server")),
-        Verb::Play { organ_file, seconds, test_note } => play(&organ_file, seconds, test_note),
+        Verb::Play { organ_file, seconds, test_note, test_pedal, couplers, tremulants, enclosure } => {
+            play(&organ_file, seconds, test_note, test_pedal, couplers, tremulants, enclosure)
+        }
     }
 }
 
-fn play(organ_file: &std::path::Path, seconds: Option<u64>, test_note: Option<u8>) -> Result<serde_json::Value, CoreError> {
+fn play(
+    organ_file: &std::path::Path,
+    seconds: Option<u64>,
+    test_note: Option<u8>,
+    test_pedal: bool,
+    couplers: bool,
+    tremulants: bool,
+    enclosure: Option<f32>,
+) -> Result<serde_json::Value, CoreError> {
     use std::time::Duration;
     let mut engine = Engine::start()?;
     engine.open_midi();
     let report = engine.load(organ_file)?;
     engine.set_all_stops(true);
+    for i in 0..engine.couplers().len() {
+        engine.set_coupler(i, couplers);
+    }
+    for i in 0..engine.tremulants().len() {
+        engine.set_tremulant(i, tremulants);
+    }
+    if let Some(pos) = enclosure {
+        for i in 0..engine.enclosures().len() {
+            engine.set_enclosure(i, pos);
+        }
+    }
     eprintln!("{}", serde_json::json!({ "loaded": &report, "status": engine.status() }));
     let mut test_peak = None;
     if let Some(note) = test_note {
-        let manual = engine.manuals().iter().position(|m| !m.1).unwrap_or(0);
-        engine.status();
+        let manual = engine.manuals().iter().position(|m| m.1 == test_pedal).unwrap_or(0);
+        std::thread::sleep(Duration::from_millis(300));
         engine.key(manual, note, true);
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(600));
+        engine.status();
+        let mut levels = Vec::new();
+        for _ in 0..28 {
+            std::thread::sleep(Duration::from_millis(50));
+            levels.push(engine.status().peak);
+        }
         let held = engine.status();
+        let (lo, hi) = (levels.iter().copied().fold(1.0f32, f32::min), levels.iter().copied().fold(0.0f32, f32::max));
         engine.key(manual, note, false);
         std::thread::sleep(Duration::from_millis(2500));
         let after = engine.status();
-        test_peak = Some(serde_json::json!({ "note": note, "peak_while_held": held.peak, "voices_while_held": held.voices, "voices_after_release": after.voices }));
+        test_peak = Some(serde_json::json!({ "note": note, "peak_while_held": hi, "lowest_50ms_peak_while_held": lo, "voices_while_held": held.voices, "voices_after_release": after.voices }));
     }
     let mut max_peak = 0.0f32;
     match seconds {

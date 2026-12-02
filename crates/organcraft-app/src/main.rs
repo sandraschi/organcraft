@@ -59,6 +59,24 @@ impl OrganCraftApp {
             if ui.button("Panic").clicked() {
                 engine.panic();
             }
+            for (i, (name, on)) in engine.couplers().into_iter().enumerate() {
+                let mut v = on;
+                if ui.toggle_value(&mut v, format!("Coupler {name}")).changed() {
+                    engine.set_coupler(i, v);
+                }
+            }
+            for (i, (name, on)) in engine.tremulants().into_iter().enumerate() {
+                let mut v = on;
+                if ui.toggle_value(&mut v, name).changed() {
+                    engine.set_tremulant(i, v);
+                }
+            }
+            for (i, (name, pos)) in engine.enclosures().into_iter().enumerate() {
+                let mut v = pos;
+                if ui.add(egui::Slider::new(&mut v, 0.0..=1.0).text(format!("Swell {name}"))).changed() {
+                    engine.set_enclosure(i, v);
+                }
+            }
         });
         let mut pressed: Option<(usize, u8)> = None;
         for (mi, (name, is_pedal, first, keys)) in manuals.iter().enumerate() {
