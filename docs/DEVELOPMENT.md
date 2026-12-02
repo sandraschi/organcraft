@@ -15,8 +15,9 @@ time. Nothing else may carry a version number. No release has been cut; there is
 ## Layers
 
 - `organcraft-odf`, `-dsp`, `-capture`, `-ai`: domain crates, no I/O devices.
-- `organcraft-core`: engine (audio, MIDI), command catalog and session (`bus.rs`), control
-  channel (`control.rs`). No clap, no egui.
+- `organcraft-core`: engine (audio, MIDI), recorder (`recorder.rs`, audio input to WAV via
+  `hound`), command catalog and session (`bus.rs`), control channel (`control.rs`). No clap,
+  no egui.
 - `organcraft-mcp`: CLI and MCP stdio server.
 - `organcraft-app`: the egui window.
 
@@ -38,7 +39,18 @@ The control wire format is one JSON line per request, `{"command": "stop.set", "
 In the window, `key.play` from the control port is held by the frame loop instead of sleeping,
 so the console keeps drawing while the note sounds.
 
+## App tests
+
+`organcraft-app` tests draw the console headlessly with `egui_kittest` from a made-up snapshot,
+find controls by their accessible names and click them. The harness fails any control without
+a name, so hand-painted widgets must call `widget_info` (see `drawknob`) and sliders must be
+`labelled_by` their caption. These are behaviour tests; no PNG is compared.
+
+The CLI verb `capture` is a script over catalog commands (`capture.plan`,
+`capture.record_start`, `capture.record_stop`), not a command of its own, because it runs for
+minutes and prompts a person.
+
 ## Not here yet
 
-Parity goldens (`egui_kittest`), installer, start scripts, the shared craft shell (menus, help
+PNG parity goldens, installer, start scripts, the shared craft shell (menus, help
 centre, chat), skills.

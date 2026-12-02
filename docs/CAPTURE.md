@@ -1,28 +1,56 @@
 # Capturing a real pipe organ
 
-Status 2026-12-02: the key schedule, the plunger hat protocol and the keybed calibration maths
-exist and are tested. Microphone recording, hat firmware and robot transport do not exist.
-Nothing here has been tried on a real organ.
+Status 2026-12-02: the human tier runs. `organcraft-mcp capture` records one take from an audio
+input while prompting each key, and writes the timing beside it. It has been tried with a webcam
+microphone and two prompted keys, never on a real organ. The plunger hat has a tested line
+protocol and no hardware. The robot arm has no transport.
 
-Only sample an instrument with the permission of whoever is responsible for it.
+Only sample an instrument with the written consent of whoever is responsible for it.
 
 ## What a session is
 
 For every stop, alone: press each key, hold it long enough to find a loop in the steady tone,
-release it, and keep recording until the room has gone quiet. `capture.plan` produces that
-schedule. With the defaults (6 s hold, 8 s tail) one 61-key stop takes about 14 minutes per
-take; a 30-stop organ is roughly seven hours of key time per take, before stop changes.
+release it, and keep recording until the room has gone quiet. With the defaults (6 s hold, 8 s
+after the release) one 61-key stop takes about 14 minutes per take; a 30-stop organ is roughly
+seven hours of key time per take, before stop changes.
 
-The existing tools then take over: `organcraft-ai` slices a long take at silences and estimates
-each pitch; `organcraft-odf` writes loop and release markers into the WAV files.
+## Running the human tier
+
+Draw one stop on the organ, then:
+
+    organcraft-mcp run --cmd capture.inputs
+    organcraft-mcp capture --out D:\takes\principal8.wav --first 36 --last 96
+
+The terminal says how long until the first key, then prints `PRESS C2 (36)`, `RELEASE C2 (36)` and so on at the planned
+times. Options: `--hold-ms`, `--tail-ms`, `--takes`, `--lead-in-ms` (quiet time recorded before
+the first key, default 3000), `--device "name from capture.inputs"`.
+
+It writes two files and never overwrites either:
+
+- `principal8.wav`: 32-bit float, at the input's own sample rate and channel count.
+- `principal8.steps.json`: the take report (length, peak, dropped samples, a warning for
+  silence or clipping) and when each prompt was shown, in milliseconds from the start of the
+  file. A person presses a little after the prompt, so these are search windows, not cut points.
+
+The same recorder is in the command catalog (`capture.record_start`, `capture.record_status`,
+`capture.record_stop`), so an agent or the app can run a take too.
+
+## After the take (partly built)
+
+- Built: `organcraft-ai` can slice a signal at silences and estimate a pitch; `organcraft-odf`
+  can write loop and release markers into a WAV.
+- Not built: cutting a take into one file per pipe using the steps file, loop point search,
+  release marking, and writing the `.organ` definition for the new set.
 
 ## Three ways to press the keys
 
 | Tier | What | Built | Not built |
 |---|---|---|---|
-| Human | A person follows prompts | Prompt sequence | On-screen metronome |
+| Human | A person follows prompts on the terminal | Prompts, recording, timing file | Prompts in the app window, audible count-in |
 | Plunger hat | DIY frame on the manual, one soft plunger per key | Serial line protocol | The hat, its firmware, a serial port opener |
 | Robot arm | Nori A3 or saschirob, taught a few keys | Position interpolation between taught keys | Transport to the robot's MCP server |
+
+`--tier plunger-hat` and `--tier robot-arm` exit with code 2 and `not_implemented`.
 
 ### Plunger hat protocol
 
@@ -41,6 +69,7 @@ registers against the key cheeks, whether the pedalboard gets its own frame.
 
 ## Microphones
 
-Planned as named perspectives recorded at the same time, one WAV per perspective per pipe, so
-a set can be mixed later: a close pair near the case, a pair in the nave, optionally a rear
-pair. No recorder is built; channel count, sample rate and file layout are not decided.
+One input device per take today, with however many channels it offers. Planned: several named
+perspectives recorded at the same time (close to the case, in the nave, at the rear) so a set
+can be mixed later. For that, use one multichannel interface; recording several separate
+devices in sync is not planned.

@@ -29,5 +29,7 @@ Everything OrganCraft can do is a command with a dotted id and JSON parameters.
 ## Sampling a real organ
 
 `capture.tiers` lists the three ways to press the keys: a person, a DIY plunger hat, or a robot
-arm. `capture.plan` gives the timed key schedule for one stop. Recording from microphones is
-not built yet, so today this plans a session; it does not run one. See `docs/CAPTURE.md`.
+arm. Today only the person works: draw one stop on the organ, run
+`organcraft-mcp capture --out principal8.wav --first 36 --last 96`, and press and release each
+key when the terminal says so. You get the recording and a timing file beside it. Cutting the
+recording into single pipes is not built yet. See `docs/CAPTURE.md`.

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-02 Recorder (any audio input to 32-bit float WAV) with `capture.inputs`, `capture.record_start`, `capture.record_status`, `capture.record_stop`; catalog is now 25 commands. `organcraft-mcp capture`: the human tier of a capture session, prompting each key while recording and writing a timing file. First app tests (headless `egui_kittest`); drawknobs and both sliders now have accessible names. 53 tests.
+
 - 2026-12-02 Live plane: `organcraft --control PORT` opens a control port on 127.0.0.1; `organcraft-mcp mcp --connect PORT` and `run --connect PORT` drive the open window. The window's own buttons and keys now go through the same command catalog. App `--smoke`. `justfile` with `just ci`. Source-level clippy denies in every crate. Measured sizes and start times in the README. 48 tests. From the 2026-12-02 assessment, still open: parity goldens, installer.
 
 - 2026-12-02 Command catalog per the craft command bus standard: 21 dotted commands with JSON parameters. CLI `commands`, `describe`, `run --cmd id={json}`; MCP stdio server with one tool per command and an in-process engine (passes the fleet stdio probe). Capture: actuator tiers (human, plunger hat, robot arm), capture plan, plunger hat line protocol. `Cargo.lock` is now committed. 45 tests. Not built: live attach to the app window, microphone recording, hat firmware, robot transport.
