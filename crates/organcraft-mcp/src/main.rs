@@ -9,7 +9,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Parser)]
-#[command(name = "organcraft-mcp", version, about = "OrganCraft CLI: inspect sample sets and organ definitions")]
+#[command(
+    name = "organcraft-mcp",
+    version,
+    about = "OrganCraft CLI: inspect sample sets and organ definitions"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Verb,
@@ -66,9 +70,23 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Presets => dispatch(Command::Presets),
         Verb::Load { organ_file } => dispatch(Command::LoadOrgan { path: organ_file }),
         Verb::Mcp => Err(CoreError::NotImplemented("MCP stdio server")),
-        Verb::Play { organ_file, seconds, test_note, test_pedal, couplers, tremulants, enclosure } => {
-            play(&organ_file, seconds, test_note, test_pedal, couplers, tremulants, enclosure)
-        }
+        Verb::Play {
+            organ_file,
+            seconds,
+            test_note,
+            test_pedal,
+            couplers,
+            tremulants,
+            enclosure,
+        } => play(
+            &organ_file,
+            seconds,
+            test_note,
+            test_pedal,
+            couplers,
+            tremulants,
+            enclosure,
+        ),
     }
 }
 
@@ -97,10 +115,17 @@ fn play(
             engine.set_enclosure(i, pos);
         }
     }
-    eprintln!("{}", serde_json::json!({ "loaded": &report, "status": engine.status() }));
+    eprintln!(
+        "{}",
+        serde_json::json!({ "loaded": &report, "status": engine.status() })
+    );
     let mut test_peak = None;
     if let Some(note) = test_note {
-        let manual = engine.manuals().iter().position(|m| m.1 == test_pedal).unwrap_or(0);
+        let manual = engine
+            .manuals()
+            .iter()
+            .position(|m| m.1 == test_pedal)
+            .unwrap_or(0);
         std::thread::sleep(Duration::from_millis(300));
         engine.key(manual, note, true);
         std::thread::sleep(Duration::from_millis(600));
@@ -111,11 +136,16 @@ fn play(
             levels.push(engine.status().peak);
         }
         let held = engine.status();
-        let (lo, hi) = (levels.iter().copied().fold(1.0f32, f32::min), levels.iter().copied().fold(0.0f32, f32::max));
+        let (lo, hi) = (
+            levels.iter().copied().fold(1.0f32, f32::min),
+            levels.iter().copied().fold(0.0f32, f32::max),
+        );
         engine.key(manual, note, false);
         std::thread::sleep(Duration::from_millis(2500));
         let after = engine.status();
-        test_peak = Some(serde_json::json!({ "note": note, "peak_while_held": hi, "lowest_50ms_peak_while_held": lo, "voices_while_held": held.voices, "voices_after_release": after.voices }));
+        test_peak = Some(
+            serde_json::json!({ "note": note, "peak_while_held": hi, "lowest_50ms_peak_while_held": lo, "voices_while_held": held.voices, "voices_after_release": after.voices }),
+        );
     }
     let mut max_peak = 0.0f32;
     match seconds {
@@ -124,7 +154,12 @@ fn play(
                 std::thread::sleep(Duration::from_secs(1));
                 let st = engine.status();
                 max_peak = max_peak.max(st.peak);
-                eprintln!("voices {:3}  peak {:.3}  midi messages {}", st.voices, st.peak, st.midi_ports.iter().map(|p| p.messages).sum::<u64>());
+                eprintln!(
+                    "voices {:3}  peak {:.3}  midi messages {}",
+                    st.voices,
+                    st.peak,
+                    st.midi_ports.iter().map(|p| p.messages).sum::<u64>()
+                );
             }
         }
         None => {
@@ -135,18 +170,30 @@ fn play(
     }
     let status = engine.status();
     engine.panic();
-    Ok(serde_json::json!({ "loaded": report, "test": test_peak, "max_peak_during_run": max_peak.max(status.peak), "final_status": status }))
+    Ok(
+        serde_json::json!({ "loaded": report, "test": test_peak, "max_peak_during_run": max_peak.max(status.peak), "final_status": status }),
+    )
 }
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(v) => {
-            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string()));
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string())
+            );
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("{}", serde_json::json!({ "success": false, "error": e.to_string() }));
-            ExitCode::from(if matches!(e, CoreError::NotImplemented(_)) { 2 } else { 1 })
+            eprintln!(
+                "{}",
+                serde_json::json!({ "success": false, "error": e.to_string() })
+            );
+            ExitCode::from(if matches!(e, CoreError::NotImplemented(_)) {
+                2
+            } else {
+                1
+            })
         }
     }
 }

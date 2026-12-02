@@ -57,10 +57,13 @@ pub fn dispatch(cmd: Command) -> Result<Value, CoreError> {
         }
         Command::OdfSummary { path } => {
             let org = odf::parse_odf_file(&path)?;
-            Ok(json!({ "path": path, "stop_count": org.stop_count(), "organ": serde_json::to_value(org)? }))
+            Ok(
+                json!({ "path": path, "stop_count": org.stop_count(), "organ": serde_json::to_value(org)? }),
+            )
         }
         Command::Temperament { name, a4_hz } => {
-            let t = temperament::Temperament::from_name(&name).ok_or(CoreError::UnknownTemperament(name))?;
+            let t = temperament::Temperament::from_name(&name)
+                .ok_or(CoreError::UnknownTemperament(name))?;
             Ok(json!({
                 "temperament": serde_json::to_value(t)?,
                 "cents_above_c": temperament::cents_above_c(t),
@@ -70,8 +73,12 @@ pub fn dispatch(cmd: Command) -> Result<Value, CoreError> {
             }))
         }
         Command::Presets => Ok(serde_json::to_value(presets::all())?),
-        Command::LoadOrgan { path } => Ok(serde_json::to_value(engine::load_organ(&path, 48_000)?.report)?),
-        Command::PlayNote { .. } => Err(CoreError::NotImplemented("play note over the stateless bus (use the play verb or the app)")),
+        Command::LoadOrgan { path } => Ok(serde_json::to_value(
+            engine::load_organ(&path, 48_000)?.report,
+        )?),
+        Command::PlayNote { .. } => Err(CoreError::NotImplemented(
+            "play note over the stateless bus (use the play verb or the app)",
+        )),
     }
 }
 
@@ -81,32 +88,66 @@ mod tests {
 
     #[test]
     fn temperament_verb_returns_a_table() {
-        let v = dispatch(Command::Temperament { name: "werckmeister".into(), a4_hz: 440.0 }).unwrap();
+        let v = dispatch(Command::Temperament {
+            name: "werckmeister".into(),
+            a4_hz: 440.0,
+        })
+        .unwrap();
         assert_eq!(v["cents_above_c"].as_array().unwrap().len(), 12);
         assert!(matches!(
-            dispatch(Command::Temperament { name: "nope".into(), a4_hz: 440.0 }),
+            dispatch(Command::Temperament {
+                name: "nope".into(),
+                a4_hz: 440.0
+            }),
             Err(CoreError::UnknownTemperament(_))
         ));
     }
 
     #[test]
     fn unbuilt_verbs_say_not_implemented() {
-        assert!(matches!(dispatch(Command::PlayNote { manual: 1, note: 60 }), Err(CoreError::NotImplemented(_))));
-        assert!(matches!(dispatch(Command::LoadOrgan { path: "x.organ".into() }), Err(CoreError::Odf(_))));
+        assert!(matches!(
+            dispatch(Command::PlayNote {
+                manual: 1,
+                note: 60
+            }),
+            Err(CoreError::NotImplemented(_))
+        ));
+        assert!(matches!(
+            dispatch(Command::LoadOrgan {
+                path: "x.organ".into()
+            }),
+            Err(CoreError::Odf(_))
+        ));
     }
 
     #[test]
     fn missing_file_is_an_io_error_not_a_success() {
-        assert!(matches!(dispatch(Command::InspectWav { path: "no/such/file.wav".into() }), Err(CoreError::Io(_))));
+        assert!(matches!(
+            dispatch(Command::InspectWav {
+                path: "no/such/file.wav".into()
+            }),
+            Err(CoreError::Io(_))
+        ));
     }
 
     #[test]
     fn presets_cover_the_planned_instrument_kinds() {
         let all = presets::all();
-        assert!(all.iter().any(|p| p.category == presets::InstrumentCategory::PipeChurch));
-        assert!(all.iter().any(|p| p.category == presets::InstrumentCategory::Orchestrion));
+        assert!(all
+            .iter()
+            .any(|p| p.category == presets::InstrumentCategory::PipeChurch));
+        assert!(all
+            .iter()
+            .any(|p| p.category == presets::InstrumentCategory::Orchestrion));
         let hollabrunn = presets::hollabrunn_st_ulrich();
         assert_eq!(hollabrunn.stops.len(), 32);
-        assert_eq!(hollabrunn.stops.iter().filter(|s| s.division == "Pedal").count(), 8);
+        assert_eq!(
+            hollabrunn
+                .stops
+                .iter()
+                .filter(|s| s.division == "Pedal")
+                .count(),
+            8
+        );
     }
 }

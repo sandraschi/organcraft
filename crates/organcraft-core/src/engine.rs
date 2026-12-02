@@ -23,10 +23,21 @@ const VOICES: usize = 512;
 const RING: usize = 4096;
 
 enum Msg {
-    On { id: u64, sample: Arc<PipeSample> },
-    Off { id: u64 },
+    On {
+        id: u64,
+        sample: Arc<PipeSample>,
+    },
+    Off {
+        id: u64,
+    },
     AllOff,
-    Group { group: usize, gain: f32, tremulant: bool, period_s: f32, depth: f32 },
+    Group {
+        group: usize,
+        gain: f32,
+        tremulant: bool,
+        period_s: f32,
+        depth: f32,
+    },
 }
 
 /// What loading an organ actually did.
@@ -62,8 +73,13 @@ pub struct LoadedOrgan {
 /// Decode a PCM WAV into interleaved stereo f32 plus its loop and release positions.
 pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreError> {
     let meta = riff::read_sampler_meta(&mut std::io::Cursor::new(bytes))?;
-    let fmt = meta.format.clone().ok_or(riff::RiffError::Malformed("no fmt chunk"))?;
-    let start = meta.data_offset.ok_or(riff::RiffError::Malformed("no data chunk"))? as usize;
+    let fmt = meta
+        .format
+        .clone()
+        .ok_or(riff::RiffError::Malformed("no fmt chunk"))?;
+    let start = meta
+        .data_offset
+        .ok_or(riff::RiffError::Malformed("no data chunk"))? as usize;
     let end = (start + meta.data_bytes as usize).min(bytes.len());
     let raw = &bytes[start.min(end)..end];
     let ch = usize::from(fmt.channels);
@@ -71,33 +87,62 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreE
         return Err(CoreError::Unsupported(format!("{} channels", fmt.channels)));
     }
     let mono: Vec<f32> = match (fmt.format_tag, fmt.bits_per_sample) {
-        (1 | 0xFFFE, 16) => raw.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect(),
+        (1 | 0xFFFE, 16) => raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0)
+            .collect(),
         (1 | 0xFFFE, 24) => raw
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0)
             .collect(),
-        (3, 32) => raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
-        (tag, bits) => return Err(CoreError::Unsupported(format!("WAV format tag {tag} with {bits} bits"))),
+        (3, 32) => raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect(),
+        (tag, bits) => {
+            return Err(CoreError::Unsupported(format!(
+                "WAV format tag {tag} with {bits} bits"
+            )))
+        }
     };
-    let stereo: Vec<f32> = if ch == 2 { mono } else { mono.iter().flat_map(|v| [*v, *v]).collect() };
+    let stereo: Vec<f32> = if ch == 2 {
+        mono
+    } else {
+        mono.iter().flat_map(|v| [*v, *v]).collect()
+    };
     Ok((stereo.into(), meta))
 }
+
+/// A decoded sample file and its loop and release markers; `None` when it could not be read.
+type DecodedSample = Option<(Arc<[f32]>, riff::SamplerMeta)>;
 
 /// Read the definition and every pipe it uses into memory, tuned for `output_rate`.
 pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreError> {
     let started = Instant::now();
     let def = odf::parse_odf_file(path)?;
     let base = path.parent().unwrap_or(Path::new("."));
-    let mut cache: HashMap<String, Option<(Arc<[f32]>, riff::SamplerMeta)>> = HashMap::new();
+    let mut cache: HashMap<String, DecodedSample> = HashMap::new();
     let mut problems: Vec<String> = Vec::new();
     let (mut loaded, mut silent, mut bytes) = (0usize, 0usize, 0u64);
     let mut stops = Vec::new();
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
             let mut by_note: Vec<Option<Arc<PipeSample>>> = vec![None; 128];
-            let windchest = def.stop_details.get(&s.group).map_or(0, |d| d.windchest_group).min(15) as u8;
+            let windchest = def
+                .stop_details
+                .get(&s.group)
+                .map_or(0, |d| d.windchest_group)
+                .min(15) as u8;
             for note in 0..128u32 {
-                let Some(pipe) = def.pipe_for_note(m, &s.group, note) else { continue };
+                let Some(pipe) = def.pipe_for_note(m, &s.group, note) else {
+                    continue;
+                };
                 let Some(res) = def.resolve_pipe(&s.group, pipe) else {
                     silent += 1;
                     continue;
@@ -127,10 +172,19 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                 let (loop_start, loop_end) = meta
                     .loops
                     .first()
-                    .map(|l| (l.start_frame as usize, (l.end_frame as usize + 1).min(frames)))
+                    .map(|l| {
+                        (
+                            l.start_frame as usize,
+                            (l.end_frame as usize + 1).min(frames),
+                        )
+                    })
                     .filter(|(a, b)| b > a)
                     .unwrap_or((0, 0));
-                let release_start = meta.cue_frames.first().map(|c| *c as usize).filter(|c| *c >= loop_end && *c + 1 < frames);
+                let release_start = meta
+                    .cue_frames
+                    .first()
+                    .map(|c| *c as usize)
+                    .filter(|c| *c >= loop_end && *c + 1 < frames);
                 by_note[note as usize] = Some(Arc::new(PipeSample {
                     data: data.clone(),
                     frames,
@@ -145,8 +199,17 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                 loaded += 1;
             }
             // Divided stops share one name in the definition; tell the halves apart by where they start.
-            let first_key_of = |group: &str| def.stop_details.get(group).map_or(1, |d| d.first_key_number);
-            let twin_keys: Vec<u32> = m.stops.iter().filter(|o| o.name == s.name).map(|o| first_key_of(&o.group)).collect();
+            let first_key_of = |group: &str| {
+                def.stop_details
+                    .get(group)
+                    .map_or(1, |d| d.first_key_number)
+            };
+            let twin_keys: Vec<u32> = m
+                .stops
+                .iter()
+                .filter(|o| o.name == s.name)
+                .map(|o| first_key_of(&o.group))
+                .collect();
             let twins = twin_keys.len() > 1;
             let lowest = twin_keys.iter().copied().min().unwrap_or(1);
             let label = match (twins, first_key_of(&s.group) > lowest) {
@@ -154,12 +217,20 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                 (true, true) => format!("{} (treble)", s.name),
                 _ => s.name.clone(),
             };
-            stops.push(LoadedStop { group: s.group.clone(), label, manual: mi, by_note });
+            stops.push(LoadedStop {
+                group: s.group.clone(),
+                label,
+                manual: mi,
+                by_note,
+            });
         }
     }
     let mut not_applied = Vec::new();
     if !def.tremulants.is_empty() {
-        not_applied.push("tremulants are synthesised (level only), not the organ's recorded tremulant".to_owned());
+        not_applied.push(
+            "tremulants are synthesised (level only), not the organ's recorded tremulant"
+                .to_owned(),
+        );
     }
     if def.couplers.iter().any(|c| c.unison_off) {
         not_applied.push("coupler 'unison off' is ignored".to_owned());
@@ -220,7 +291,13 @@ impl Control {
         self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
         self.organ = Some(organ);
         for group in 0..organcraft_dsp::sampler::GROUPS {
-            self.push(Msg::Group { group, gain: 1.0, tremulant: false, period_s: 0.175, depth: 0.0 });
+            self.push(Msg::Group {
+                group,
+                gain: 1.0,
+                tremulant: false,
+                period_s: 0.175,
+                depth: 0.0,
+            });
         }
         self.refresh_groups();
     }
@@ -235,15 +312,29 @@ impl Control {
         (stop as u64) << 8 | note as u64
     }
 
-    fn pipe_messages(&self, manual: usize, note: usize, only_stop: Option<usize>, on: bool) -> Vec<Msg> {
+    fn pipe_messages(
+        &self,
+        manual: usize,
+        note: usize,
+        only_stop: Option<usize>,
+        on: bool,
+    ) -> Vec<Msg> {
         let mut out = Vec::new();
         if let Some(org) = &self.organ {
             for (i, s) in org.stops.iter().enumerate() {
-                let wanted = only_stop.map_or(self.drawn.get(i).copied().unwrap_or(false), |o| o == i);
+                let wanted =
+                    only_stop.map_or(self.drawn.get(i).copied().unwrap_or(false), |o| o == i);
                 if s.manual == manual && wanted {
                     if let Some(p) = &s.by_note[note] {
                         let id = Self::voice_id(i, note);
-                        out.push(if on { Msg::On { id, sample: p.clone() } } else { Msg::Off { id } });
+                        out.push(if on {
+                            Msg::On {
+                                id,
+                                sample: p.clone(),
+                            }
+                        } else {
+                            Msg::Off { id }
+                        });
                     }
                 }
             }
@@ -253,9 +344,15 @@ impl Control {
 
     /// One more (or one fewer) source wants this key to sound.
     fn sound(&mut self, manual: usize, note: usize, down: bool) {
-        let Some(counts) = self.sounding.get_mut(manual) else { return };
+        let Some(counts) = self.sounding.get_mut(manual) else {
+            return;
+        };
         let before = counts[note];
-        let after = if down { before.saturating_add(1) } else { before.saturating_sub(1) };
+        let after = if down {
+            before.saturating_add(1)
+        } else {
+            before.saturating_sub(1)
+        };
         counts[note] = after;
         if (before == 0) == (after == 0) {
             return;
@@ -268,14 +365,24 @@ impl Control {
     /// Keys on other manuals that `note` on `manual` plays through couplers. With `only`, just
     /// that coupler regardless of its state; otherwise every coupler that is on.
     fn coupled(&self, manual: usize, note: usize, only: Option<usize>) -> Vec<(usize, usize)> {
-        let Some(org) = &self.organ else { return Vec::new() };
+        let Some(org) = &self.organ else {
+            return Vec::new();
+        };
         org.def
             .couplers
             .iter()
             .enumerate()
-            .filter(|(i, c)| c.source_manual == manual && only.map_or(self.couplers_on.get(*i).copied().unwrap_or(false), |o| o == *i))
+            .filter(|(i, c)| {
+                c.source_manual == manual
+                    && only.map_or(self.couplers_on.get(*i).copied().unwrap_or(false), |o| {
+                        o == *i
+                    })
+            })
             .filter_map(|(_, c)| {
-                let dest = org.def.manuals.iter().position(|m| m.group.eq_ignore_ascii_case(&format!("Manual{:03}", c.destination_manual)))?;
+                let dest = org.def.manuals.iter().position(|m| {
+                    m.group
+                        .eq_ignore_ascii_case(&format!("Manual{:03}", c.destination_manual))
+                })?;
                 let n = note as i32 + c.keyshift;
                 (0..128).contains(&n).then_some((dest, n as usize))
             })
@@ -284,7 +391,9 @@ impl Control {
 
     fn key(&mut self, manual: usize, note: u8, down: bool) {
         let n = usize::from(note & 0x7F);
-        let Some(held) = self.held.get_mut(manual) else { return };
+        let Some(held) = self.held.get_mut(manual) else {
+            return;
+        };
         if held[n] == down {
             return;
         }
@@ -296,13 +405,25 @@ impl Control {
     }
 
     fn stop(&mut self, index: usize, on: bool) {
-        let Some(d) = self.drawn.get_mut(index) else { return };
+        let Some(d) = self.drawn.get_mut(index) else {
+            return;
+        };
         if *d == on {
             return;
         }
         *d = on;
-        let Some(manual) = self.organ.as_ref().and_then(|o| o.stops.get(index)).map(|s| s.manual) else { return };
-        let notes: Vec<usize> = self.sounding.get(manual).map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
+        let Some(manual) = self
+            .organ
+            .as_ref()
+            .and_then(|o| o.stops.get(index))
+            .map(|s| s.manual)
+        else {
+            return;
+        };
+        let notes: Vec<usize> = self
+            .sounding
+            .get(manual)
+            .map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
         for n in notes {
             for m in self.pipe_messages(manual, n, Some(index), on) {
                 self.push(m);
@@ -311,13 +432,25 @@ impl Control {
     }
 
     fn coupler(&mut self, index: usize, on: bool) {
-        let Some(c) = self.couplers_on.get_mut(index) else { return };
+        let Some(c) = self.couplers_on.get_mut(index) else {
+            return;
+        };
         if *c == on {
             return;
         }
         *c = on;
-        let Some(source) = self.organ.as_ref().and_then(|o| o.def.couplers.get(index)).map(|c| c.source_manual) else { return };
-        let notes: Vec<usize> = self.held.get(source).map_or_else(Vec::new, |h| (0..128).filter(|n| h[*n]).collect());
+        let Some(source) = self
+            .organ
+            .as_ref()
+            .and_then(|o| o.def.couplers.get(index))
+            .map(|c| c.source_manual)
+        else {
+            return;
+        };
+        let notes: Vec<usize> = self
+            .held
+            .get(source)
+            .map_or_else(Vec::new, |h| (0..128).filter(|n| h[*n]).collect());
         for n in notes {
             for (m, k) in self.coupled(source, n, Some(index)) {
                 self.sound(m, k, on);
@@ -349,7 +482,8 @@ impl Control {
                     .iter()
                     .map(|e| {
                         let i = (*e as usize).saturating_sub(1);
-                        let min = org.def.enclosure_min_percent.get(i).copied().unwrap_or(0.0) / 100.0;
+                        let min =
+                            org.def.enclosure_min_percent.get(i).copied().unwrap_or(0.0) / 100.0;
                         min + (1.0 - min) * self.enclosure_values.get(i).copied().unwrap_or(1.0)
                     })
                     .product();
@@ -379,13 +513,21 @@ impl Control {
         if channel == 3 {
             return org.def.manuals.iter().position(|m| m.is_pedal);
         }
-        org.def.manuals.iter().enumerate().filter(|(_, m)| !m.is_pedal).map(|(i, _)| i).nth(usize::from(channel))
+        org.def
+            .manuals
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| !m.is_pedal)
+            .map(|(i, _)| i)
+            .nth(usize::from(channel))
     }
 
     /// Notes play keys; controller 11 (expression) or 7 (volume) on any channel moves every
     /// enclosure.
     fn midi(&mut self, bytes: &[u8]) {
-        let [status, data1, rest @ ..] = bytes else { return };
+        let [status, data1, rest @ ..] = bytes else {
+            return;
+        };
         let data2 = rest.first().copied().unwrap_or(0);
         match status & 0xF0 {
             0x90 | 0x80 => {
@@ -457,16 +599,27 @@ impl Engine {
     /// Open the default audio output. Fails with the system's own error text.
     pub fn start() -> Result<Self, CoreError> {
         let host = cpal::default_host();
-        let dev = host.default_output_device().ok_or_else(|| CoreError::Audio("no default output device".into()))?;
+        let dev = host
+            .default_output_device()
+            .ok_or_else(|| CoreError::Audio("no default output device".into()))?;
         let device = dev.name().unwrap_or_else(|_| "unknown device".into());
-        let cfg = dev.default_output_config().map_err(|e| CoreError::Audio(e.to_string()))?;
+        let cfg = dev
+            .default_output_config()
+            .map_err(|e| CoreError::Audio(e.to_string()))?;
         if cfg.sample_format() != cpal::SampleFormat::F32 {
-            return Err(CoreError::Unsupported(format!("output sample format {:?}", cfg.sample_format())));
+            return Err(CoreError::Unsupported(format!(
+                "output sample format {:?}",
+                cfg.sample_format()
+            )));
         }
         let sample_rate = cfg.sample_rate().0;
         let channels = cfg.channels();
         let (tx, mut rx) = rtrb::RingBuffer::<Msg>::new(RING);
-        let shared = Arc::new(Shared { voices: AtomicUsize::new(0), peak_bits: AtomicU32::new(0), master_bits: AtomicU32::new(0.25f32.to_bits()) });
+        let shared = Arc::new(Shared {
+            voices: AtomicUsize::new(0),
+            peak_bits: AtomicU32::new(0),
+            master_bits: AtomicU32::new(0.25f32.to_bits()),
+        });
         let sh = shared.clone();
         let mut sampler = Sampler::new(VOICES, sample_rate as f32);
         let mut scratch = vec![0.0f32; 2 * 8192];
@@ -480,7 +633,13 @@ impl Engine {
                             Msg::On { id, sample } => sampler.note_on(id, sample),
                             Msg::Off { id } => sampler.note_off(id),
                             Msg::AllOff => sampler.all_off(),
-                            Msg::Group { group, gain, tremulant, period_s, depth } => {
+                            Msg::Group {
+                                group,
+                                gain,
+                                tremulant,
+                                period_s,
+                                depth,
+                            } => {
                                 sampler.set_group_gain(group, gain);
                                 sampler.set_group_tremulant(group, tremulant, period_s, depth);
                             }
@@ -494,7 +653,7 @@ impl Engine {
                         let mix = &mut scratch[..frames * 2];
                         mix.fill(0.0);
                         voices = sampler.process(mix);
-                        for (out, m) in block.chunks_exact_mut(ch).zip(mix.chunks_exact(2)) {
+                        for (out, m) in block.chunks_exact_mut(ch).zip(mix.as_chunks::<2>().0) {
                             let (l, r) = ((m[0] * master).tanh(), (m[1] * master).tanh());
                             peak = peak.max(l.abs()).max(r.abs());
                             out.fill(0.0);
@@ -513,7 +672,15 @@ impl Engine {
             .map_err(|e| CoreError::Audio(e.to_string()))?;
         stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
         let control = Arc::new(Mutex::new(Control::empty(tx)));
-        Ok(Self { control, shared, midi: Vec::new(), device, sample_rate, channels, _stream: stream })
+        Ok(Self {
+            control,
+            shared,
+            midi: Vec::new(),
+            device,
+            sample_rate,
+            channels,
+            _stream: stream,
+        })
     }
 
     /// Open every MIDI input the system lists. A port that cannot be opened stays in the list
@@ -523,33 +690,47 @@ impl Engine {
         let probe = match midir::MidiInput::new("organcraft-probe") {
             Ok(p) => p,
             Err(e) => {
-                self.midi.push(MidiPort { name: "(MIDI system)".into(), error: Some(e.to_string()), messages: Arc::default(), _conn: None });
+                self.midi.push(MidiPort {
+                    name: "(MIDI system)".into(),
+                    error: Some(e.to_string()),
+                    messages: Arc::default(),
+                    _conn: None,
+                });
                 return;
             }
         };
         for port in probe.ports() {
-            let name = probe.port_name(&port).unwrap_or_else(|_| "unknown port".into());
+            let name = probe
+                .port_name(&port)
+                .unwrap_or_else(|_| "unknown port".into());
             let messages = Arc::new(AtomicU64::new(0));
             let (count, control) = (messages.clone(), self.control.clone());
-            let result = midir::MidiInput::new("organcraft").map_err(|e| e.to_string()).and_then(|mut input| {
-                input.ignore(midir::Ignore::All);
-                input
-                    .connect(
-                        &port,
-                        "organcraft-in",
-                        move |_, bytes, _| {
-                            count.fetch_add(1, Ordering::Relaxed);
-                            lock(&control).midi(bytes);
-                        },
-                        (),
-                    )
-                    .map_err(|e| e.to_string())
-            });
+            let result = midir::MidiInput::new("organcraft")
+                .map_err(|e| e.to_string())
+                .and_then(|mut input| {
+                    input.ignore(midir::Ignore::All);
+                    input
+                        .connect(
+                            &port,
+                            "organcraft-in",
+                            move |_, bytes, _| {
+                                count.fetch_add(1, Ordering::Relaxed);
+                                lock(&control).midi(bytes);
+                            },
+                            (),
+                        )
+                        .map_err(|e| e.to_string())
+                });
             let (conn, error) = match result {
                 Ok(c) => (Some(c), None),
                 Err(e) => (None, Some(e)),
             };
-            self.midi.push(MidiPort { name, error, messages, _conn: conn });
+            self.midi.push(MidiPort {
+                name,
+                error,
+                messages,
+                _conn: conn,
+            });
         }
     }
 
@@ -569,7 +750,17 @@ impl Engine {
     pub fn stops(&self) -> Vec<(String, usize, bool)> {
         let c = lock(&self.control);
         c.organ.as_ref().map_or_else(Vec::new, |o| {
-            o.stops.iter().enumerate().map(|(i, s)| (s.label.clone(), s.manual, c.drawn.get(i).copied().unwrap_or(false))).collect()
+            o.stops
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    (
+                        s.label.clone(),
+                        s.manual,
+                        c.drawn.get(i).copied().unwrap_or(false),
+                    )
+                })
+                .collect()
         })
     }
 
@@ -577,14 +768,28 @@ impl Engine {
     pub fn manuals(&self) -> Vec<(String, bool, u8, u8)> {
         let c = lock(&self.control);
         c.organ.as_ref().map_or_else(Vec::new, |o| {
-            o.def.manuals.iter().map(|m| (m.name.clone(), m.is_pedal, m.first_midi_note.min(127) as u8, m.keys.min(127) as u8)).collect()
+            o.def
+                .manuals
+                .iter()
+                .map(|m| {
+                    (
+                        m.name.clone(),
+                        m.is_pedal,
+                        m.first_midi_note.min(127) as u8,
+                        m.keys.min(127) as u8,
+                    )
+                })
+                .collect()
         })
     }
 
     /// Notes currently sounding on each manual: played directly, by MIDI or through a coupler.
     pub fn keys_down(&self) -> Vec<Vec<u8>> {
         let c = lock(&self.control);
-        c.sounding.iter().map(|m| (0..128u8).filter(|n| m[usize::from(*n)] > 0).collect()).collect()
+        c.sounding
+            .iter()
+            .map(|m| (0..128u8).filter(|n| m[usize::from(*n)] > 0).collect())
+            .collect()
     }
 
     pub fn set_stop(&self, index: usize, on: bool) {
@@ -602,7 +807,17 @@ impl Engine {
     pub fn couplers(&self) -> Vec<(String, bool)> {
         let c = lock(&self.control);
         c.organ.as_ref().map_or_else(Vec::new, |o| {
-            o.def.couplers.iter().enumerate().map(|(i, k)| (k.name.clone(), c.couplers_on.get(i).copied().unwrap_or(false))).collect()
+            o.def
+                .couplers
+                .iter()
+                .enumerate()
+                .map(|(i, k)| {
+                    (
+                        k.name.clone(),
+                        c.couplers_on.get(i).copied().unwrap_or(false),
+                    )
+                })
+                .collect()
         })
     }
 
@@ -610,7 +825,17 @@ impl Engine {
     pub fn tremulants(&self) -> Vec<(String, bool)> {
         let c = lock(&self.control);
         c.organ.as_ref().map_or_else(Vec::new, |o| {
-            o.def.tremulants.iter().enumerate().map(|(i, t)| (t.name.clone(), c.tremulants_on.get(i).copied().unwrap_or(false))).collect()
+            o.def
+                .tremulants
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    (
+                        t.name.clone(),
+                        c.tremulants_on.get(i).copied().unwrap_or(false),
+                    )
+                })
+                .collect()
         })
     }
 
@@ -618,7 +843,17 @@ impl Engine {
     pub fn enclosures(&self) -> Vec<(String, f32)> {
         let c = lock(&self.control);
         c.organ.as_ref().map_or_else(Vec::new, |o| {
-            o.def.enclosures.iter().enumerate().map(|(i, e)| (e.name.clone(), c.enclosure_values.get(i).copied().unwrap_or(1.0))).collect()
+            o.def
+                .enclosures
+                .iter()
+                .enumerate()
+                .map(|(i, e)| {
+                    (
+                        e.name.clone(),
+                        c.enclosure_values.get(i).copied().unwrap_or(1.0),
+                    )
+                })
+                .collect()
         })
     }
 
@@ -640,17 +875,15 @@ impl Engine {
 
     pub fn panic(&self) {
         let mut c = lock(&self.control);
-        for h in &mut c.held {
-            *h = [false; 128];
-        }
-        for s in &mut c.sounding {
-            *s = [0; 128];
-        }
+        c.held.fill([false; 128]);
+        c.sounding.fill([0; 128]);
         c.push(Msg::AllOff);
     }
 
     pub fn set_master_gain(&self, gain: f32) {
-        self.shared.master_bits.store(gain.clamp(0.0, 4.0).to_bits(), Ordering::Relaxed);
+        self.shared
+            .master_bits
+            .store(gain.clamp(0.0, 4.0).to_bits(), Ordering::Relaxed);
     }
 
     /// Measured state. Reading it resets the peak meter.
@@ -666,7 +899,12 @@ impl Engine {
             midi_ports: self
                 .midi
                 .iter()
-                .map(|p| MidiPortStatus { name: p.name.clone(), open: p.error.is_none(), error: p.error.clone(), messages: p.messages.load(Ordering::Relaxed) })
+                .map(|p| MidiPortStatus {
+                    name: p.name.clone(),
+                    open: p.error.is_none(),
+                    error: p.error.clone(),
+                    messages: p.messages.load(Ordering::Relaxed),
+                })
                 .collect(),
             dropped_messages: c.dropped,
         }
@@ -711,8 +949,14 @@ mod tests {
 
     #[test]
     fn refuses_formats_it_cannot_play() {
-        assert!(matches!(decode_wav(&wav(1, 8, &[0, 0])), Err(CoreError::Unsupported(_))));
-        assert!(matches!(decode_wav(&wav(6, 16, &[0; 12])), Err(CoreError::Unsupported(_))));
+        assert!(matches!(
+            decode_wav(&wav(1, 8, &[0, 0])),
+            Err(CoreError::Unsupported(_))
+        ));
+        assert!(matches!(
+            decode_wav(&wav(6, 16, &[0; 12])),
+            Err(CoreError::Unsupported(_))
+        ));
     }
 
     #[test]
