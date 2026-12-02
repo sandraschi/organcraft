@@ -82,8 +82,16 @@ impl KeybedCalibration {
     }
 
     pub fn interpolate_position(&self, note: u8) -> Option<Point3Mm> {
-        let lower = self.waypoints.iter().filter(|w| w.midi_note <= note).max_by_key(|w| w.midi_note);
-        let upper = self.waypoints.iter().filter(|w| w.midi_note >= note).min_by_key(|w| w.midi_note);
+        let lower = self
+            .waypoints
+            .iter()
+            .filter(|w| w.midi_note <= note)
+            .max_by_key(|w| w.midi_note);
+        let upper = self
+            .waypoints
+            .iter()
+            .filter(|w| w.midi_note >= note)
+            .min_by_key(|w| w.midi_note);
         match (lower, upper) {
             (Some(l), Some(u)) if l.midi_note == u.midi_note => Some(l.target_pos),
             (Some(l), Some(u)) => {
@@ -105,12 +113,22 @@ mod tests {
     use super::*;
 
     fn wp(note: u8, x: f32) -> KeyWaypoint {
-        KeyWaypoint { midi_note: note, target_pos: Point3Mm { x, y: 100.0, z: 50.0 }, press_depth_mm: 10.0 }
+        KeyWaypoint {
+            midi_note: note,
+            target_pos: Point3Mm {
+                x,
+                y: 100.0,
+                z: 50.0,
+            },
+            press_depth_mm: 10.0,
+        }
     }
 
     #[test]
     fn linear_waypoint_interpolation_and_pitch() {
-        let calib = KeybedCalibration { waypoints: vec![wp(36, 0.0), wp(60, 240.0)] };
+        let calib = KeybedCalibration {
+            waypoints: vec![wp(36, 0.0), wp(60, 240.0)],
+        };
         let mid = calib.interpolate_position(48).unwrap();
         assert_eq!((mid.x, mid.y), (120.0, 100.0));
         assert_eq!(calib.interpolate_position(60).unwrap().x, 240.0);
@@ -125,7 +143,12 @@ mod tests {
         h.press_key(60, 100).unwrap();
         h.release_key(60).unwrap();
         assert_eq!(h.prompts, vec!["PRESS note 60", "RELEASE note 60"]);
-        let mut r = McpRobotActuator { robot_ip: "192.0.2.1".into() };
-        assert!(matches!(r.press_key(60, 100), Err(CaptureError::NotImplemented(_))));
+        let mut r = McpRobotActuator {
+            robot_ip: "192.0.2.1".into(),
+        };
+        assert!(matches!(
+            r.press_key(60, 100),
+            Err(CaptureError::NotImplemented(_))
+        ));
     }
 }

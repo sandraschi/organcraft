@@ -31,7 +31,11 @@ impl Temperament {
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
-        let n: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let n: String = name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase();
         match n.as_str() {
             "equal" | "et" => Some(Self::Equal),
             "pythagorean" => Some(Self::Pythagorean),
@@ -147,9 +151,17 @@ mod tests {
     #[test]
     fn werckmeister_iii_matches_its_definition() {
         let c = cents_above_c(Temperament::WerckmeisterIII);
-        let want = [0.0, 90.225, 192.18, 294.135, 390.225, 498.045, 588.27, 696.09, 792.18, 888.27, 996.09, 1092.18];
+        let want = [
+            0.0, 90.225, 192.18, 294.135, 390.225, 498.045, 588.27, 696.09, 792.18, 888.27, 996.09,
+            1092.18,
+        ];
         for i in 0..12 {
-            assert!(close(c[i], want[i], 0.01), "pitch class {i}: {} vs {}", c[i], want[i]);
+            assert!(
+                close(c[i], want[i], 0.01),
+                "pitch class {i}: {} vs {}",
+                c[i],
+                want[i]
+            );
         }
     }
 
@@ -164,15 +176,31 @@ mod tests {
     fn meantone_has_pure_major_thirds_and_just_has_pure_fifths() {
         let m = cents_above_c(Temperament::QuarterCommaMeantone);
         assert!(close(m[4], 386.314, 0.01));
-        let j = frequency_hz(Temperament::FiveLimitJust, 440.0, 67) / frequency_hz(Temperament::FiveLimitJust, 440.0, 60);
+        let j = frequency_hz(Temperament::FiveLimitJust, 440.0, 67)
+            / frequency_hz(Temperament::FiveLimitJust, 440.0, 60);
         assert!(close(j, 1.5, 1e-9));
     }
 
     #[test]
     fn equal_temperament_reference_pitches() {
-        assert!(close(frequency_hz(Temperament::Equal, 440.0, 69), 440.0, 1e-9));
-        assert!(close(frequency_hz(Temperament::Equal, 440.0, 60), 261.6256, 0.001));
-        assert!(close(frequency_hz(Temperament::WerckmeisterIII, 415.0, 69), 415.0, 1e-9));
-        assert_eq!(Temperament::from_name("Werckmeister III"), Some(Temperament::WerckmeisterIII));
+        assert!(close(
+            frequency_hz(Temperament::Equal, 440.0, 69),
+            440.0,
+            1e-9
+        ));
+        assert!(close(
+            frequency_hz(Temperament::Equal, 440.0, 60),
+            261.6256,
+            0.001
+        ));
+        assert!(close(
+            frequency_hz(Temperament::WerckmeisterIII, 415.0, 69),
+            415.0,
+            1e-9
+        ));
+        assert_eq!(
+            Temperament::from_name("Werckmeister III"),
+            Some(Temperament::WerckmeisterIII)
+        );
     }
 }

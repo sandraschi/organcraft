@@ -17,11 +17,26 @@ use std::f32::consts::TAU;
 /// Messages from the control thread to the audio thread (sent over a lock-free ring buffer).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AudioCommand {
-    NoteOn { note: u8, velocity: u8 },
-    NoteOff { note: u8 },
-    SetDrawbar { index: usize, position: u8 },
-    SetStop { index: usize, active: bool },
-    SetTremulant { active: bool, rate_hz: f32, depth: f32 },
+    NoteOn {
+        note: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        note: u8,
+    },
+    SetDrawbar {
+        index: usize,
+        position: u8,
+    },
+    SetStop {
+        index: usize,
+        active: bool,
+    },
+    SetTremulant {
+        active: bool,
+        rate_hz: f32,
+        depth: f32,
+    },
 }
 
 /// Wind supply: pressure sags with the number of sounding pipes and recovers smoothly;
@@ -97,7 +112,12 @@ impl TonewheelEngine {
             let hz = 440.0 * ((midi - 69.0) / 12.0).exp2();
             *inc = TAU * hz / sample_rate;
         }
-        Self { phases: [0.0; TONEWHEELS], increments, drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0], active_keys: [false; 128] }
+        Self {
+            phases: [0.0; TONEWHEELS],
+            increments,
+            drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
+            active_keys: [false; 128],
+        }
     }
 
     pub fn set_key(&mut self, note: u8, active: bool) {
@@ -138,7 +158,8 @@ impl TonewheelEngine {
             }
             for (bar, &level) in self.drawbars.iter().enumerate() {
                 if level > 0 {
-                    mix += self.phases[Self::wheel_for(note, bar)].sin() * f32::from(level) / 8.0 * 0.05;
+                    mix += self.phases[Self::wheel_for(note, bar)].sin() * f32::from(level) / 8.0
+                        * 0.05;
                 }
             }
         }
@@ -159,7 +180,14 @@ pub struct DualRotorCabinet {
 
 impl Default for DualRotorCabinet {
     fn default() -> Self {
-        Self { horn_phase: 0.0, horn_hz: 0.8, horn_target_hz: 0.8, drum_phase: 0.0, drum_hz: 0.7, drum_target_hz: 0.7 }
+        Self {
+            horn_phase: 0.0,
+            horn_hz: 0.8,
+            horn_target_hz: 0.8,
+            drum_phase: 0.0,
+            drum_hz: 0.7,
+            drum_target_hz: 0.7,
+        }
     }
 }
 
@@ -189,8 +217,10 @@ mod tests {
 
     #[test]
     fn windchest_sags_under_load_and_recovers() {
-        let mut w = WindchestModel::default();
-        w.active_pipe_count = 50;
+        let mut w = WindchestModel {
+            active_pipe_count: 50,
+            ..Default::default()
+        };
         let mut p = 1.0;
         for _ in 0..2_000 {
             p = w.process_frame(48_000.0);
@@ -208,7 +238,9 @@ mod tests {
         let mut t = TonewheelEngine::new(48_000.0);
         assert!((0..480).all(|_| t.process_sample() == 0.0));
         t.set_key(60, true);
-        let peak = (0..4_800).map(|_| t.process_sample().abs()).fold(0.0f32, f32::max);
+        let peak = (0..4_800)
+            .map(|_| t.process_sample().abs())
+            .fold(0.0f32, f32::max);
         assert!(peak > 0.01);
         t.set_key(60, false);
         assert_eq!(t.process_sample(), 0.0);

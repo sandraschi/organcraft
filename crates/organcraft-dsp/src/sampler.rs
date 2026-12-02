@@ -39,7 +39,10 @@ impl PipeSample {
         }
         let t = (pos - i as f64) as f32;
         let a = i * 2;
-        (self.data[a] + (self.data[a + 2] - self.data[a]) * t, self.data[a + 1] + (self.data[a + 3] - self.data[a + 1]) * t)
+        (
+            self.data[a] + (self.data[a + 2] - self.data[a]) * t,
+            self.data[a + 1] + (self.data[a + 3] - self.data[a + 1]) * t,
+        )
     }
 }
 
@@ -123,10 +126,29 @@ impl Sampler {
             .voices
             .iter()
             .position(|v| v.sample.is_none())
-            .or_else(|| self.voices.iter().enumerate().filter(|(_, v)| v.released).min_by_key(|(_, v)| v.age).map(|(i, _)| i))
-            .or_else(|| self.voices.iter().enumerate().min_by_key(|(_, v)| v.age).map(|(i, _)| i))
+            .or_else(|| {
+                self.voices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| v.released)
+                    .min_by_key(|(_, v)| v.age)
+                    .map(|(i, _)| i)
+            })
+            .or_else(|| {
+                self.voices
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, v)| v.age)
+                    .map(|(i, _)| i)
+            })
             .unwrap_or(0);
-        self.voices[slot] = Voice { sample: Some(sample), id, age: self.counter, sus_gain: 1.0, ..Voice::default() };
+        self.voices[slot] = Voice {
+            sample: Some(sample),
+            id,
+            age: self.counter,
+            sus_gain: 1.0,
+            ..Voice::default()
+        };
     }
 
     /// Release every sounding voice with this id.
@@ -165,9 +187,13 @@ impl Sampler {
         let start = self.group_gain;
         for g in 0..GROUPS {
             self.encl_now[g] += (self.encl_target[g] - self.encl_now[g]) * encl_coef;
-            self.trem_depth_now[g] += (self.trem_depth_target[g] - self.trem_depth_now[g]) * trem_coef;
-            self.trem_phase[g] = (self.trem_phase[g] + std::f32::consts::TAU * block_s / self.trem_period_s[g]) % std::f32::consts::TAU;
-            self.group_gain[g] = self.encl_now[g] * (1.0 - self.trem_depth_now[g] * (0.5 - 0.5 * self.trem_phase[g].cos()));
+            self.trem_depth_now[g] +=
+                (self.trem_depth_target[g] - self.trem_depth_now[g]) * trem_coef;
+            self.trem_phase[g] = (self.trem_phase[g]
+                + std::f32::consts::TAU * block_s / self.trem_period_s[g])
+                % std::f32::consts::TAU;
+            self.group_gain[g] = self.encl_now[g]
+                * (1.0 - self.trem_depth_now[g] * (0.5 - 0.5 * self.trem_phase[g].cos()));
         }
         let end = self.group_gain;
         let mut active = 0;
@@ -178,7 +204,7 @@ impl Sampler {
             let loop_len = (s.loop_end.saturating_sub(s.loop_start)) as f64;
             let grp = usize::from(s.group).min(GROUPS - 1);
             let (g0, slope) = (start[grp], (end[grp] - start[grp]) / frames);
-            for (i, frame) in out.chunks_exact_mut(2).enumerate() {
+            for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 let (mut l, mut r) = (0.0f32, 0.0f32);
                 if v.released {
                     v.sus_gain = (v.sus_gain - v.fade_step).max(0.0);
@@ -232,7 +258,11 @@ mod tests {
         let frames = 2_000;
         let mut data = Vec::with_capacity(frames * 2);
         for i in 0..frames {
-            let v = if i < 1_000 { 0.5 } else { 0.25 * (1.0 - (i - 1_000) as f32 / 1_000.0) };
+            let v = if i < 1_000 {
+                0.5
+            } else {
+                0.25 * (1.0 - (i - 1_000) as f32 / 1_000.0)
+            };
             data.extend_from_slice(&[v, v]);
         }
         Arc::new(PipeSample {
@@ -258,10 +288,16 @@ mod tests {
             run(&mut s, 480);
         }
         let (closed, _) = run(&mut s, 480);
-        assert!((closed - 0.1).abs() < 0.005, "closed swell should give 0.5 * 0.2, got {closed}");
+        assert!(
+            (closed - 0.1).abs() < 0.005,
+            "closed swell should give 0.5 * 0.2, got {closed}"
+        );
         s.note_on(2, pipe(true, true));
         let (with_open_group, _) = run(&mut s, 480);
-        assert!((with_open_group - 0.6).abs() < 0.01, "group 0 is not enclosed, got {with_open_group}");
+        assert!(
+            (with_open_group - 0.6).abs() < 0.01,
+            "group 0 is not enclosed, got {with_open_group}"
+        );
         s.note_off(2);
         s.set_group_gain(2, 1.0);
         s.set_group_tremulant(2, true, 0.175, 0.2);
@@ -269,8 +305,14 @@ mod tests {
             run(&mut s, 480);
         }
         let levels: Vec<f32> = (0..40).map(|_| run(&mut s, 480).0).collect();
-        let (lo, hi) = (levels.iter().copied().fold(1.0f32, f32::min), levels.iter().copied().fold(0.0f32, f32::max));
-        assert!((hi - 0.5).abs() < 0.01 && (lo - 0.4).abs() < 0.03, "tremulant should swing 0.4 to 0.5, got {lo} to {hi}");
+        let (lo, hi) = (
+            levels.iter().copied().fold(1.0f32, f32::min),
+            levels.iter().copied().fold(0.0f32, f32::max),
+        );
+        assert!(
+            (hi - 0.5).abs() < 0.01 && (lo - 0.4).abs() < 0.03,
+            "tremulant should swing 0.4 to 0.5, got {lo} to {hi}"
+        );
     }
 
     fn run(s: &mut Sampler, frames: usize) -> (f32, usize) {
@@ -287,7 +329,10 @@ mod tests {
         assert_eq!(active, 1);
         assert!((peak - 0.5).abs() < 1e-6);
         let (peak_later, _) = run(&mut s, 100);
-        assert!((peak_later - 0.5).abs() < 1e-6, "the loop never reaches the release part");
+        assert!(
+            (peak_later - 0.5).abs() < 1e-6,
+            "the loop never reaches the release part"
+        );
     }
 
     #[test]
@@ -298,7 +343,10 @@ mod tests {
         s.note_off(1);
         let (peak, active) = run(&mut s, 200);
         assert_eq!(active, 1);
-        assert!(peak > 0.2 && peak <= 0.5 + 1e-6, "no dropout and no overshoot at key-up, peak {peak}");
+        assert!(
+            peak > 0.2 && peak <= 0.5 + 1e-6,
+            "no dropout and no overshoot at key-up, peak {peak}"
+        );
         let (_, active) = run(&mut s, 3_000);
         assert_eq!(active, 0);
         assert_eq!(s.active_voices(), 0);

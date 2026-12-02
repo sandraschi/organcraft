@@ -62,7 +62,8 @@ const MAX_META_CHUNK: u32 = 1 << 20;
 pub fn read_sampler_meta<R: Read + Seek>(r: &mut R) -> Result<SamplerMeta, RiffError> {
     r.seek(SeekFrom::Start(0))?;
     let mut head = [0u8; 12];
-    r.read_exact(&mut head).map_err(|_| RiffError::NotRiffWave)?;
+    r.read_exact(&mut head)
+        .map_err(|_| RiffError::NotRiffWave)?;
     if &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
         return Err(RiffError::NotRiffWave);
     }
@@ -102,7 +103,8 @@ pub fn read_sampler_meta<R: Read + Seek>(r: &mut R) -> Result<SamplerMeta, RiffE
                 let mut b = vec![0u8; size as usize];
                 r.read_exact(&mut b)?;
                 meta.midi_unity_note = Some(u32le(&b, 12));
-                meta.pitch_fraction_cents = Some(f64::from(u32le(&b, 16)) / 4_294_967_296.0 * 100.0);
+                meta.pitch_fraction_cents =
+                    Some(f64::from(u32le(&b, 16)) / 4_294_967_296.0 * 100.0);
                 let n = u32le(&b, 28) as usize;
                 for i in 0..n {
                     let o = 36 + i * 24;
@@ -137,8 +139,11 @@ pub fn read_sampler_meta<R: Read + Seek>(r: &mut R) -> Result<SamplerMeta, RiffE
             }
             _ => {}
         }
-        meta.chunks.push((String::from_utf8_lossy(&id).into_owned(), size));
-        r.seek(SeekFrom::Start(body_start + u64::from(size) + u64::from(size & 1)))?;
+        meta.chunks
+            .push((String::from_utf8_lossy(&id).into_owned(), size));
+        r.seek(SeekFrom::Start(
+            body_start + u64::from(size) + u64::from(size & 1),
+        ))?;
     }
     if let (Some(fmt), Some(ds)) = (meta.format.as_mut(), data_size) {
         if block_align > 0 {
@@ -159,9 +164,16 @@ pub struct SamplerWriteSpec {
 
 /// Append a `smpl` chunk (and a `cue ` chunk if a release marker is given) to a WAV that has
 /// neither yet, then patch the RIFF size.
-pub fn write_sampler_meta<F: Read + Write + Seek>(f: &mut F, spec: &SamplerWriteSpec) -> Result<(), RiffError> {
+pub fn write_sampler_meta<F: Read + Write + Seek>(
+    f: &mut F,
+    spec: &SamplerWriteSpec,
+) -> Result<(), RiffError> {
     let existing = read_sampler_meta(f)?;
-    if existing.chunks.iter().any(|(id, _)| id == "smpl" || id == "cue ") {
+    if existing
+        .chunks
+        .iter()
+        .any(|(id, _)| id == "smpl" || id == "cue ")
+    {
         return Err(RiffError::Malformed("file already has a smpl or cue chunk"));
     }
     if let Some(l) = spec.sustain_loop {
@@ -185,7 +197,17 @@ pub fn write_sampler_meta<F: Read + Write + Seek>(f: &mut F, spec: &SamplerWrite
     let mut out: Vec<u8> = Vec::new();
     out.extend_from_slice(b"smpl");
     out.extend_from_slice(&(36 + 24 * n_loops).to_le_bytes());
-    for v in [0u32, 0, period, spec.midi_unity_note, fraction, 0, 0, n_loops, 0] {
+    for v in [
+        0u32,
+        0,
+        period,
+        spec.midi_unity_note,
+        fraction,
+        0,
+        0,
+        n_loops,
+        0,
+    ] {
         out.extend_from_slice(&v.to_le_bytes());
     }
     if let Some(l) = spec.sustain_loop {
@@ -206,7 +228,8 @@ pub fn write_sampler_meta<F: Read + Write + Seek>(f: &mut F, spec: &SamplerWrite
     }
     f.write_all(&out)?;
     let total = end + out.len() as u64;
-    let riff_size = u32::try_from(total - 8).map_err(|_| RiffError::Malformed("file too large for RIFF"))?;
+    let riff_size =
+        u32::try_from(total - 8).map_err(|_| RiffError::Malformed("file too large for RIFF"))?;
     f.seek(SeekFrom::Start(4))?;
     f.write_all(&riff_size.to_le_bytes())?;
     Ok(())
@@ -243,7 +266,10 @@ mod tests {
             sample_rate: 44_100,
             midi_unity_note: 60,
             pitch_fraction_cents: 14.25,
-            sustain_loop: Some(SampleLoop { start_frame: 4_410, end_frame: 44_100 }),
+            sustain_loop: Some(SampleLoop {
+                start_frame: 4_410,
+                end_frame: 44_100,
+            }),
             release_cue_frame: Some(48_000),
         }
     }
@@ -254,11 +280,25 @@ mod tests {
         write_sampler_meta(&mut c, &spec()).unwrap();
         let m = read_sampler_meta(&mut c).unwrap();
         assert_eq!(m.midi_unity_note, Some(60));
-        assert_eq!(m.loops, vec![SampleLoop { start_frame: 4_410, end_frame: 44_100 }]);
+        assert_eq!(
+            m.loops,
+            vec![SampleLoop {
+                start_frame: 4_410,
+                end_frame: 44_100
+            }]
+        );
         assert_eq!(m.cue_frames, vec![48_000]);
         assert!((m.pitch_fraction_cents.unwrap() - 14.25).abs() < 0.001);
         let fmt = m.format.unwrap();
-        assert_eq!((fmt.channels, fmt.sample_rate, fmt.bits_per_sample, fmt.data_frames), (1, 44_100, 16, 8));
+        assert_eq!(
+            (
+                fmt.channels,
+                fmt.sample_rate,
+                fmt.bits_per_sample,
+                fmt.data_frames
+            ),
+            (1, 44_100, 16, 8)
+        );
     }
 
     #[test]
@@ -275,7 +315,13 @@ mod tests {
         let m = read_sampler_meta(&mut c).unwrap();
         assert!(m.loops.is_empty());
         assert_eq!(m.midi_unity_note, None);
-        assert_eq!(m.chunks.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), vec!["fmt ", "data"]);
+        assert_eq!(
+            m.chunks
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["fmt ", "data"]
+        );
     }
 
     #[test]
@@ -284,6 +330,9 @@ mod tests {
         write_sampler_meta(&mut c, &spec()).unwrap();
         assert!(write_sampler_meta(&mut c, &spec()).is_err());
         let mut junk = Cursor::new(b"not a wav file at all".to_vec());
-        assert!(matches!(read_sampler_meta(&mut junk), Err(RiffError::NotRiffWave)));
+        assert!(matches!(
+            read_sampler_meta(&mut junk),
+            Err(RiffError::NotRiffWave)
+        ));
     }
 }

@@ -41,31 +41,46 @@ impl Ini {
             }
             if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
                 ini.sections.push((name.trim().to_owned(), BTreeMap::new()));
-            } else if let (Some((k, v)), Some(last)) = (line.split_once('='), ini.sections.last_mut()) {
-                last.1.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+            } else if let (Some((k, v)), Some(last)) =
+                (line.split_once('='), ini.sections.last_mut())
+            {
+                last.1
+                    .insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
             }
         }
         ini
     }
 
     pub fn section(&self, name: &str) -> Option<&BTreeMap<String, String>> {
-        self.sections.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, s)| s)
+        self.sections
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, s)| s)
     }
 
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
-        self.section(section)?.get(&key.to_ascii_lowercase()).map(String::as_str)
+        self.section(section)?
+            .get(&key.to_ascii_lowercase())
+            .map(String::as_str)
     }
 
     fn int(&self, section: &str, key: &str) -> u32 {
-        self.get(section, key).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+        self.get(section, key)
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
     }
 
     fn float(&self, section: &str, key: &str, default: f32) -> f32 {
-        self.get(section, key).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+        self.get(section, key)
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(default)
     }
 
     fn text(&self, section: &str, key: &str, default: &str) -> String {
-        self.get(section, key).filter(|v| !v.is_empty()).unwrap_or(default).to_owned()
+        self.get(section, key)
+            .filter(|v| !v.is_empty())
+            .unwrap_or(default)
+            .to_owned()
     }
 }
 
@@ -186,7 +201,8 @@ impl OrganDef {
             return None;
         }
         let key = i64::from(offset) + i64::from(manual.first_logical_key.max(1));
-        let pipe = key - i64::from(d.first_key_number.max(1)) + i64::from(d.first_pipe_number.max(1));
+        let pipe =
+            key - i64::from(d.first_key_number.max(1)) + i64::from(d.first_pipe_number.max(1));
         (pipe >= 1 && pipe as usize <= d.pipes.len()).then_some(pipe as u32)
     }
 
@@ -201,10 +217,17 @@ impl OrganDef {
             gain *= d.amplitude_percent / 100.0 * p.amplitude_percent / 100.0;
             match &p.source {
                 PipeSource::File { path } => {
-                    return Some(ResolvedPipe { path: path.clone(), gain, pitch_correction_cents: d.pitch_correction_cents });
+                    return Some(ResolvedPipe {
+                        path: path.clone(),
+                        gain,
+                        pitch_correction_cents: d.pitch_correction_cents,
+                    });
                 }
                 PipeSource::Ref { manual, stop, pipe } => {
-                    let m = self.manuals.iter().find(|m| m.group.eq_ignore_ascii_case(&format!("Manual{manual:03}")))?;
+                    let m = self
+                        .manuals
+                        .iter()
+                        .find(|m| m.group.eq_ignore_ascii_case(&format!("Manual{manual:03}")))?;
                     group = m.stops.get(stop.checked_sub(1)? as usize)?.group.clone();
                     number = *pipe;
                 }
@@ -221,7 +244,10 @@ fn parse_pipe_source(value: &str) -> PipeSource {
         return PipeSource::Dummy;
     }
     if v.len() > 4 && v[..4].eq_ignore_ascii_case("REF:") {
-        let n: Vec<u32> = v[4..].split(':').filter_map(|x| x.trim().parse().ok()).collect();
+        let n: Vec<u32> = v[4..]
+            .split(':')
+            .filter_map(|x| x.trim().parse().ok())
+            .collect();
         if let [manual, stop, pipe] = n[..] {
             return PipeSource::Ref { manual, stop, pipe };
         }
@@ -232,12 +258,16 @@ fn parse_pipe_source(value: &str) -> PipeSource {
 fn stop_detail(ini: &Ini, group: &str) -> StopDetail {
     let pipes = (1..=ini.int(group, "NumberOfLogicalPipes"))
         .map(|i| PipeDef {
-            source: ini.get(group, &format!("Pipe{i:03}")).map_or(PipeSource::Dummy, parse_pipe_source),
+            source: ini
+                .get(group, &format!("Pipe{i:03}"))
+                .map_or(PipeSource::Dummy, parse_pipe_source),
             amplitude_percent: ini.float(group, &format!("Pipe{i:03}AmplitudeLevel"), 100.0),
         })
         .collect();
     StopDetail {
-        first_pipe_number: ini.int(group, "FirstAccessiblePipeLogicalPipeNumber").max(1),
+        first_pipe_number: ini
+            .int(group, "FirstAccessiblePipeLogicalPipeNumber")
+            .max(1),
         first_key_number: ini.int(group, "FirstAccessiblePipeLogicalKeyNumber").max(1),
         amplitude_percent: ini.float(group, "AmplitudeLevel", 100.0),
         pitch_correction_cents: ini.float(group, "PitchCorrection", 0.0),
@@ -261,7 +291,10 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
     if ini.section("Organ").is_none() {
         return Err(OdfError::NoOrganSection);
     }
-    let has_pedals = ini.text("Organ", "HasPedals", "N").to_ascii_uppercase().starts_with('Y');
+    let has_pedals = ini
+        .text("Organ", "HasPedals", "N")
+        .to_ascii_uppercase()
+        .starts_with('Y');
     let first = if has_pedals { 0 } else { 1 };
     let mut manuals = Vec::new();
     for idx in first..=ini.int("Organ", "NumberOfManuals") {
@@ -273,7 +306,10 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             .map(|i| {
                 let sgroup = format!("Stop{:03}", ini.int(&group, &format!("Stop{i:03}")));
                 let name = ini.text(&sgroup, "Name", &sgroup);
-                Control { group: sgroup, name }
+                Control {
+                    group: sgroup,
+                    name,
+                }
             })
             .collect();
         manuals.push(Manual {
@@ -299,18 +335,27 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             rank_sections += 1;
         }
         if rank || is_numbered(name, "Stop") {
-            logical_pipes += keys.get("numberoflogicalpipes").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            logical_pipes += keys
+                .get("numberoflogicalpipes")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(0);
         }
     }
     let refs = |group: &str, count_key: &str, prefix: &str| -> Vec<u32> {
-        (1..=ini.int(group, count_key)).map(|k| ini.int(group, &format!("{prefix}{k:03}"))).filter(|n| *n > 0).collect()
+        (1..=ini.int(group, count_key))
+            .map(|k| ini.int(group, &format!("{prefix}{k:03}")))
+            .filter(|n| *n > 0)
+            .collect()
     };
     let mut windchests = BTreeMap::new();
     for i in 1..=ini.int("Organ", "NumberOfWindchestGroups") {
         let g = format!("WindchestGroup{i:03}");
         windchests.insert(
             i,
-            Windchest { enclosures: refs(&g, "NumberOfEnclosures", "Enclosure"), tremulants: refs(&g, "NumberOfTremulants", "Tremulant") },
+            Windchest {
+                enclosures: refs(&g, "NumberOfEnclosures", "Enclosure"),
+                tremulants: refs(&g, "NumberOfTremulants", "Tremulant"),
+            },
         );
     }
     let mut couplers = Vec::new();
@@ -324,18 +369,28 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
                 name: ini.text(&group, "Name", &group),
                 source_manual: mi,
                 destination_manual: ini.int(&group, "DestinationManual"),
-                keyshift: ini.get(&group, "DestinationKeyshift").and_then(|v| v.trim().parse().ok()).unwrap_or(0),
-                unison_off: ini.text(&group, "UnisonOff", "N").to_ascii_uppercase().starts_with('Y'),
+                keyshift: ini
+                    .get(&group, "DestinationKeyshift")
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0),
+                unison_off: ini
+                    .text(&group, "UnisonOff", "N")
+                    .to_ascii_uppercase()
+                    .starts_with('Y'),
                 group,
             });
         }
     }
-    let enclosure_min_percent =
-        (1..=ini.int("Organ", "NumberOfEnclosures")).map(|i| ini.float(&format!("Enclosure{i:03}"), "AmpMinimumLevel", 0.0)).collect();
+    let enclosure_min_percent = (1..=ini.int("Organ", "NumberOfEnclosures"))
+        .map(|i| ini.float(&format!("Enclosure{i:03}"), "AmpMinimumLevel", 0.0))
+        .collect();
     let tremulant_params = (1..=ini.int("Organ", "NumberOfTremulants"))
         .map(|i| {
             let g = format!("Tremulant{i:03}");
-            TremulantParams { period_ms: ini.float(&g, "Period", 160.0), amp_mod_depth_percent: ini.float(&g, "AmpModDepth", 15.0) }
+            TremulantParams {
+                period_ms: ini.float(&g, "Period", 160.0),
+                amp_mod_depth_percent: ini.float(&g, "AmpModDepth", 15.0),
+            }
         })
         .collect();
     let mut stop_details = BTreeMap::new();
@@ -379,10 +434,26 @@ mod tests {
     fn reads_real_stop_names_per_manual() {
         let org = parse_odf_text(ODF).unwrap();
         assert_eq!(org.church_name, "Test Kirche");
-        assert_eq!(org.manuals.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), vec!["Pedal", "Hauptwerk"]);
+        assert_eq!(
+            org.manuals
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Pedal", "Hauptwerk"]
+        );
         assert!(org.manuals[0].is_pedal);
-        assert_eq!(org.manuals[1].stops.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["Prinzipal 8", "Oktave 4"]);
-        assert_eq!((org.manuals[1].keys, org.manuals[1].first_midi_note), (56, 36));
+        assert_eq!(
+            org.manuals[1]
+                .stops
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Prinzipal 8", "Oktave 4"]
+        );
+        assert_eq!(
+            (org.manuals[1].keys, org.manuals[1].first_midi_note),
+            (56, 36)
+        );
         assert_eq!(org.stop_count(), 3);
         assert_eq!(org.logical_pipes, 142);
         assert_eq!(org.tremulants[0].name, "Tremulant");
@@ -408,7 +479,10 @@ mod tests {
         assert!((borrowed.gain - 0.5 * 2.0 * 0.5).abs() < 1e-6);
         assert_eq!(borrowed.pitch_correction_cents, 5.0);
         assert_eq!(org.resolve_pipe("Stop102", 2), None);
-        assert_eq!(org.resolve_pipe("Stop102", 1).unwrap().path, ".\\Sal\\060-C.wav");
+        assert_eq!(
+            org.resolve_pipe("Stop102", 1).unwrap().path,
+            ".\\Sal\\060-C.wav"
+        );
     }
 
     #[test]
@@ -421,11 +495,32 @@ mod tests {
 [Coupler001]\nName=Man/Ped\nUnisonOff=N\nDestinationManual=001\nDestinationKeyshift=-12\n";
         let org = parse_odf_text(odf).unwrap();
         assert_eq!(org.windchests[&1], Windchest::default());
-        assert_eq!(org.windchests[&2], Windchest { enclosures: vec![1], tremulants: vec![1] });
+        assert_eq!(
+            org.windchests[&2],
+            Windchest {
+                enclosures: vec![1],
+                tremulants: vec![1]
+            }
+        );
         assert_eq!(org.enclosure_min_percent, vec![20.0]);
-        assert_eq!(org.tremulant_params, vec![TremulantParams { period_ms: 175.0, amp_mod_depth_percent: 20.0 }]);
+        assert_eq!(
+            org.tremulant_params,
+            vec![TremulantParams {
+                period_ms: 175.0,
+                amp_mod_depth_percent: 20.0
+            }]
+        );
         let c = &org.couplers[0];
-        assert_eq!((c.name.as_str(), c.source_manual, c.destination_manual, c.keyshift, c.unison_off), ("Man/Ped", 0, 1, -12, false));
+        assert_eq!(
+            (
+                c.name.as_str(),
+                c.source_manual,
+                c.destination_manual,
+                c.keyshift,
+                c.unison_off
+            ),
+            ("Man/Ped", 0, 1, -12, false)
+        );
     }
 
     #[test]
@@ -436,7 +531,10 @@ mod tests {
 
     #[test]
     fn rejects_text_without_organ_section() {
-        assert!(matches!(parse_odf_text("[Stop001]\nName=x\n"), Err(OdfError::NoOrganSection)));
+        assert!(matches!(
+            parse_odf_text("[Stop001]\nName=x\n"),
+            Err(OdfError::NoOrganSection)
+        ));
     }
 
     #[test]

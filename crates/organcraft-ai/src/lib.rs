@@ -32,7 +32,12 @@ pub fn slice_by_rms(signal: &[f32], window_size: usize, threshold: f32) -> Vec<(
 
 /// Fundamental frequency by normalised autocorrelation, searched between `min_hz` and `max_hz`
 /// with parabolic refinement of the peak. Returns `None` for silence or an unpitched signal.
-pub fn estimate_f0_autocorr(samples: &[f32], sample_rate: f32, min_hz: f32, max_hz: f32) -> Option<f32> {
+pub fn estimate_f0_autocorr(
+    samples: &[f32],
+    sample_rate: f32,
+    min_hz: f32,
+    max_hz: f32,
+) -> Option<f32> {
     if samples.is_empty() || sample_rate <= 0.0 || min_hz <= 0.0 || max_hz <= min_hz {
         return None;
     }
@@ -47,7 +52,11 @@ pub fn estimate_f0_autocorr(samples: &[f32], sample_rate: f32, min_hz: f32, max_
     }
     let corr = |lag: usize| -> f32 {
         let n = samples.len() - lag;
-        let sum: f32 = samples[..n].iter().zip(&samples[lag..]).map(|(a, b)| a * b).sum();
+        let sum: f32 = samples[..n]
+            .iter()
+            .zip(&samples[lag..])
+            .map(|(a, b)| a * b)
+            .sum();
         sum / energy * samples.len() as f32 / n as f32
     };
     let values: Vec<f32> = (min_lag..=max_lag).map(corr).collect();
@@ -56,11 +65,16 @@ pub fn estimate_f0_autocorr(samples: &[f32], sample_rate: f32, min_hz: f32, max_
         return None;
     }
     // The first local maximum close to the best one is the fundamental; later ones are its multiples.
-    let idx = (1..values.len() - 1)
-        .find(|&i| values[i] >= 0.9 * best_value && values[i] >= values[i - 1] && values[i] >= values[i + 1])?;
+    let idx = (1..values.len() - 1).find(|&i| {
+        values[i] >= 0.9 * best_value && values[i] >= values[i - 1] && values[i] >= values[i + 1]
+    })?;
     let (a, b, c) = (values[idx - 1], values[idx], values[idx + 1]);
     let denom = a - 2.0 * b + c;
-    let shift = if denom.abs() > f32::EPSILON { 0.5 * (a - c) / denom } else { 0.0 };
+    let shift = if denom.abs() > f32::EPSILON {
+        0.5 * (a - c) / denom
+    } else {
+        0.0
+    };
     Some(sample_rate / ((min_lag + idx) as f32 + shift))
 }
 
@@ -70,7 +84,9 @@ mod tests {
     use std::f32::consts::TAU;
 
     fn sine(hz: f32, sr: f32, n: usize) -> Vec<f32> {
-        (0..n).map(|i| (TAU * hz * i as f32 / sr).sin() * 0.5).collect()
+        (0..n)
+            .map(|i| (TAU * hz * i as f32 / sr).sin() * 0.5)
+            .collect()
     }
 
     #[test]
@@ -87,15 +103,22 @@ mod tests {
     #[test]
     fn finds_the_pitch_of_a_sine_within_a_few_cents() {
         for hz in [65.41f32, 220.0, 440.0, 1_046.5] {
-            let f0 = estimate_f0_autocorr(&sine(hz, 48_000.0, 9_600), 48_000.0, 30.0, 2_000.0).unwrap();
+            let f0 =
+                estimate_f0_autocorr(&sine(hz, 48_000.0, 9_600), 48_000.0, 30.0, 2_000.0).unwrap();
             let cents = 1200.0 * (f0 / hz).log2();
-            assert!(cents.abs() < 5.0, "{hz} Hz estimated as {f0} Hz ({cents} cents off)");
+            assert!(
+                cents.abs() < 5.0,
+                "{hz} Hz estimated as {f0} Hz ({cents} cents off)"
+            );
         }
     }
 
     #[test]
     fn silence_has_no_pitch() {
-        assert_eq!(estimate_f0_autocorr(&[0.0; 4_800], 48_000.0, 30.0, 2_000.0), None);
+        assert_eq!(
+            estimate_f0_autocorr(&[0.0; 4_800], 48_000.0, 30.0, 2_000.0),
+            None
+        );
         assert_eq!(estimate_f0_autocorr(&[], 48_000.0, 30.0, 2_000.0), None);
     }
 }
