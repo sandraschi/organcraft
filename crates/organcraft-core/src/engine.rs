@@ -141,9 +141,37 @@ pub fn decode_sample(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), Co
 /// One sample file's decoding outcome, keyed by its lower-cased path.
 type DecodeOutcome = (String, Result<(Arc<[f32]>, riff::SamplerMeta), String>);
 
+/// How far a load has got, readable from another thread while it runs. Each sample file counts
+/// twice: once when it has been read, once when it has been decoded.
+#[derive(Debug, Default)]
+pub struct LoadProgress {
+    pub done: AtomicUsize,
+    pub total: AtomicUsize,
+}
+
+impl LoadProgress {
+    /// 0.0 to 1.0; 0.0 until the number of files is known.
+    pub fn fraction(&self) -> f32 {
+        let total = self.total.load(Ordering::Relaxed);
+        if total == 0 {
+            return 0.0;
+        }
+        (self.done.load(Ordering::Relaxed) as f32 / total as f32).min(1.0)
+    }
+}
+
 /// Read the definition and every pipe it uses into memory, tuned for `output_rate`.
 /// `path` is a `.organ` file, a `.orgue` package, or `package.orgue::member.organ`.
 pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreError> {
+    load_organ_with_progress(path, output_rate, &LoadProgress::default())
+}
+
+/// [`load_organ`], counting files into `progress` as it goes.
+pub fn load_organ_with_progress(
+    path: &Path,
+    output_rate: u32,
+    progress: &LoadProgress,
+) -> Result<LoadedOrgan, CoreError> {
     let started = Instant::now();
     let mut source = crate::source::OrganSource::open(path)?;
     let def = source.definition()?;
@@ -171,10 +199,12 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
         }
     }
     // Reading is sequential (one file handle); decoding is the slow part and runs on all cores.
+    progress.total.store(wanted.len() * 2, Ordering::Relaxed);
     let raw: Vec<(String, String, Result<Vec<u8>, CoreError>)> = wanted
         .into_iter()
         .map(|(key, rel)| {
             let bytes = source.read(&rel);
+            progress.done.fetch_add(1, Ordering::Relaxed);
             (key, rel, bytes)
         })
         .collect();
@@ -191,6 +221,7 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
                                 Ok(b) => decode_sample(b).map_err(|e| format!("{rel}: {e}")),
                                 Err(e) => Err(format!("{rel}: {e}")),
                             };
+                            progress.done.fetch_add(1, Ordering::Relaxed);
                             (key.clone(), result)
                         })
                         .collect::<Vec<_>>()
@@ -863,9 +894,15 @@ impl Engine {
     /// Load an organ and make it the playing instrument. All stops start pushed in.
     pub fn load(&mut self, path: &Path) -> Result<LoadReport, CoreError> {
         let organ = load_organ(path, self.sample_rate)?;
+        Ok(self.install(organ))
+    }
+
+    /// Make an organ loaded elsewhere (for example on a worker thread with
+    /// [`load_organ_with_progress`] at this engine's sample rate) the playing instrument.
+    pub fn install(&mut self, organ: LoadedOrgan) -> LoadReport {
         let report = organ.report.clone();
         lock(&self.control).install(organ);
-        Ok(report)
+        report
     }
 
     /// (label, manual index, drawn) for every stop of the loaded organ.

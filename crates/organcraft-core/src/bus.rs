@@ -267,6 +267,22 @@ impl Session {
         self.engine.as_ref()
     }
 
+    /// Install an organ the caller loaded itself, so a window can load on a worker thread and
+    /// show progress. Same end state as `organ.load`. Needs a running engine.
+    pub fn install_loaded(
+        &mut self,
+        path: PathBuf,
+        organ: crate::engine::LoadedOrgan,
+    ) -> Result<LoadReport, CoreError> {
+        let e = self
+            .engine
+            .as_mut()
+            .ok_or_else(|| CoreError::Audio("no audio engine is running".into()))?;
+        let report = e.install(organ);
+        self.last_load = Some((path, report.clone()));
+        Ok(report)
+    }
+
     /// Path and load report of the organ most recently loaded in this session.
     pub fn last_load(&self) -> Option<&(PathBuf, LoadReport)> {
         self.last_load.as_ref()
