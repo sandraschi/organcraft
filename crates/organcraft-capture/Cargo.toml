@@ -1,0 +1,14 @@
+[package]
+name = "organcraft-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Sampling capture: key actuators (human or robot) and keybed calibration"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
