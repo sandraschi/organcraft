@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>OrganCraft</title>
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a2e1c"/>
+      <stop offset="1" stop-color="#24150d"/>
+    </linearGradient>
+    <linearGradient id="pipe" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8f8a7c"/>
+      <stop offset="0.3" stop-color="#fbf6e6"/>
+      <stop offset="0.62" stop-color="#d9d2be"/>
+      <stop offset="1" stop-color="#7c776a"/>
+    </linearGradient>
+    <linearGradient id="gilt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1d27a"/>
+      <stop offset="0.5" stop-color="#d8ae3c"/>
+      <stop offset="1" stop-color="#a87a18"/>
+    </linearGradient>
+  </defs>
+
+  <!-- case -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#wood)"/>
+  <rect x="14" y="14" width="228" height="228" rx="42" fill="none" stroke="url(#gilt)" stroke-width="5"/>
+
+  <!-- pipe facade: tallest in the middle, feet on a common rail, mouths rising outward -->
+  <g stroke="#2a1a10" stroke-width="1.5">
+    <g id="p1">
+      <rect x="40" y="96" width="26" height="72" rx="3" fill="url(#pipe)"/>
+      <path d="M40 168 L66 168 L59 196 L47 196 Z" fill="url(#pipe)"/>
+      <path d="M45 166 L61 166 L61 158 Q53 150 45 158 Z" fill="#2a1a10"/>
+    </g>
+    <g id="p2">
+      <rect x="74" y="66" width="28" height="98" rx="3" fill="url(#pipe)"/>
+      <path d="M74 164 L102 164 L94 196 L82 196 Z" fill="url(#pipe)"/>
+      <path d="M79 162 L97 162 L97 153 Q88 144 79 153 Z" fill="#2a1a10"/>
+    </g>
+    <g id="p3">
+      <rect x="112" y="36" width="32" height="124" rx="3" fill="url(#pipe)"/>
+      <path d="M112 160 L144 160 L135 196 L121 196 Z" fill="url(#pipe)"/>
+      <path d="M118 158 L138 158 L138 148 Q128 138 118 148 Z" fill="#2a1a10"/>
+    </g>
+    <g id="p4">
+      <rect x="154" y="66" width="28" height="98" rx="3" fill="url(#pipe)"/>
+      <path d="M154 164 L182 164 L174 196 L162 196 Z" fill="url(#pipe)"/>
+      <path d="M159 162 L177 162 L177 153 Q168 144 159 153 Z" fill="#2a1a10"/>
+    </g>
+    <g id="p5">
+      <rect x="190" y="96" width="26" height="72" rx="3" fill="url(#pipe)"/>
+      <path d="M190 168 L216 168 L209 196 L197 196 Z" fill="url(#pipe)"/>
+      <path d="M195 166 L211 166 L211 158 Q203 150 195 158 Z" fill="#2a1a10"/>
+    </g>
+  </g>
+
+  <!-- gilt pipe shades above the side pipes -->
+  <path d="M40 92 Q53 70 70 62 L70 70 Q56 78 44 96 Z" fill="url(#gilt)"/>
+  <path d="M216 92 Q203 70 186 62 L186 70 Q200 78 212 96 Z" fill="url(#gilt)"/>
+
+  <!-- toe board -->
+  <rect x="32" y="194" width="192" height="8" rx="2" fill="url(#gilt)"/>
+
+  <!-- keyboard -->
+  <rect x="44" y="208" width="168" height="22" rx="3" fill="#150d08"/>
+  <g fill="#f6efdc">
+    <rect x="47" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="64" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="81" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="98" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="115" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="132" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="149" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="166" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="183" y="210" width="15" height="18" rx="1.5"/>
+    <rect x="200" y="210" width="9" height="18" rx="1.5"/>
+  </g>
+  <g fill="#150d08">
+    <rect x="58" y="210" width="9" height="11" rx="1"/>
+    <rect x="75" y="210" width="9" height="11" rx="1"/>
+    <rect x="109" y="210" width="9" height="11" rx="1"/>
+    <rect x="126" y="210" width="9" height="11" rx="1"/>
+    <rect x="143" y="210" width="9" height="11" rx="1"/>
+    <rect x="177" y="210" width="9" height="11" rx="1"/>
+    <rect x="194" y="210" width="9" height="11" rx="1"/>
+  </g>
+</svg>

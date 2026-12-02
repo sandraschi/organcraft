@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-02 App icon (`assets/icon.svg`, rendered to `assets/icon.png`, used as the window icon). Workspace is rustfmt and clippy clean. 37 tests.
+
 - 2026-12-02 Console window redesign: drawknobs, real keyboards and pedalboard with lit keys, organ library panel, three skins (Baroque Console default), settings remembered.
 
 - 2026-12-02 Swell enclosure per windchest (slider, MIDI controller 11 or 7), couplers, synthesised tremulant. 37 tests.
