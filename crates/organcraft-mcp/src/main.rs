@@ -1,8 +1,13 @@
-//! OrganCraft L2: command-line front end over `organcraft_core::dispatch`.
-//! Output is JSON on stdout; errors are JSON on stderr with a non-zero exit code.
+//! OrganCraft L2: command-line front end and MCP stdio server over the command catalog in
+//! `organcraft_core::bus`. Output is JSON on stdout; errors are JSON on stderr with a
+//! non-zero exit code (2 for not_implemented, 1 for everything else).
 #![forbid(unsafe_code)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+mod server;
 
 use clap::{Parser, Subcommand};
+use organcraft_core::bus::{self, Session};
 use organcraft_core::engine::Engine;
 use organcraft_core::{dispatch, Command, CoreError};
 use std::path::PathBuf;
@@ -12,7 +17,7 @@ use std::process::ExitCode;
 #[command(
     name = "organcraft-mcp",
     version,
-    about = "OrganCraft CLI: inspect sample sets and organ definitions"
+    about = "OrganCraft CLI and MCP server: every command in `commands` works here, in `run` and over MCP"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -58,8 +63,48 @@ enum Verb {
         #[arg(long)]
         enclosure: Option<f32>,
     },
-    /// Run as an MCP stdio server (not built yet).
+    /// List every command with its parameters. This catalog is the whole API.
+    Commands {
+        /// Machine-readable catalog with JSON Schemas.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one command and its parameter schema.
+    Describe { id: String },
+    /// Run commands in order in one session: --cmd 'organ.load={"path":"x.organ"}' --cmd stop.set_all={"on":true}
+    Run {
+        /// A command id, optionally followed by = and a JSON object of parameters.
+        #[arg(long = "cmd", required = true)]
+        cmd: Vec<String>,
+        /// Keep the session (and the sound) alive this long after the last command.
+        #[arg(long, default_value_t = 0)]
+        hold_seconds: u64,
+    },
+    /// Run as an MCP stdio server with an in-process engine (one tool per command).
     Mcp,
+}
+
+fn run_script(cmds: &[String], hold_seconds: u64) -> Result<serde_json::Value, CoreError> {
+    let mut session = Session::new();
+    let mut results = Vec::new();
+    for entry in cmds {
+        let (id, params) = match entry.split_once('=') {
+            Some((id, raw)) => (id.trim(), serde_json::from_str::<serde_json::Value>(raw)?),
+            None => (entry.trim(), serde_json::json!({})),
+        };
+        // Stop at the first failure so later commands never run against a wrong state.
+        let result = session.execute(id, &params)?;
+        results.push(serde_json::json!({ "command": id, "result": result }));
+    }
+    if hold_seconds > 0 {
+        std::thread::sleep(std::time::Duration::from_secs(hold_seconds));
+        results.push(serde_json::json!({
+            "command": "craft.status",
+            "result": session.execute("craft.status", &serde_json::json!({}))?,
+        }));
+    }
+    session.execute("engine.panic", &serde_json::json!({}))?;
+    Ok(serde_json::json!({ "success": true, "results": results }))
 }
 
 fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
@@ -69,7 +114,21 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
         Verb::Temperament { name, a4 } => dispatch(Command::Temperament { name, a4_hz: a4 }),
         Verb::Presets => dispatch(Command::Presets),
         Verb::Load { organ_file } => dispatch(Command::LoadOrgan { path: organ_file }),
-        Verb::Mcp => Err(CoreError::NotImplemented("MCP stdio server")),
+        Verb::Commands { .. } => Ok(serde_json::Value::Array(
+            bus::catalog()
+                .iter()
+                .map(bus::CommandSpec::to_json)
+                .collect(),
+        )),
+        Verb::Describe { id } => bus::find(&id)
+            .map(bus::CommandSpec::to_json)
+            .ok_or(CoreError::UnknownCommand(id)),
+        Verb::Run { cmd, hold_seconds } => run_script(&cmd, hold_seconds),
+        Verb::Mcp => {
+            let answered = server::serve(std::io::stdin().lock(), std::io::stdout().lock())?;
+            eprintln!("organcraft-mcp: stdin closed after {answered} replies");
+            Ok(serde_json::Value::Null)
+        }
         Verb::Play {
             organ_file,
             seconds,
@@ -176,7 +235,15 @@ fn play(
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    if matches!(cli.command, Verb::Commands { json: false }) {
+        for c in bus::catalog() {
+            println!("{:<20} {}", c.id, c.label);
+        }
+        return ExitCode::SUCCESS;
+    }
+    match run(cli) {
+        Ok(serde_json::Value::Null) => ExitCode::SUCCESS,
         Ok(v) => {
             println!(
                 "{}",

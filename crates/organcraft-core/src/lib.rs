@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod bus;
 pub mod engine;
 pub mod presets;
 
@@ -46,6 +47,12 @@ pub enum CoreError {
     Unsupported(String),
     #[error("serialisation: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("unknown command '{0}' (see the commands list)")]
+    UnknownCommand(String),
+    #[error("bad parameters: {0}")]
+    BadParams(String),
+    #[error(transparent)]
+    Capture(#[from] organcraft_capture::CaptureError),
 }
 
 pub fn dispatch(cmd: Command) -> Result<Value, CoreError> {
