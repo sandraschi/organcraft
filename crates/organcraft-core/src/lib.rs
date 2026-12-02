@@ -3,9 +3,17 @@
 //! Every verb goes through [`dispatch`]. A verb that is not built yet returns
 //! [`CoreError::NotImplemented`]; nothing reports success without doing the work.
 #![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented
+)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod bus;
+pub mod control;
 pub mod engine;
 pub mod presets;
 
@@ -51,6 +59,8 @@ pub enum CoreError {
     UnknownCommand(String),
     #[error("bad parameters: {0}")]
     BadParams(String),
+    #[error("{0}")]
+    Control(String),
     #[error(transparent)]
     Capture(#[from] organcraft_capture::CaptureError),
 }

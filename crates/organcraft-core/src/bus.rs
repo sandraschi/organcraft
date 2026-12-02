@@ -3,11 +3,11 @@
 //! server (`tools/list`, `tools/call`) and later the app's control port all go through
 //! [`Session::execute`], so a command that is not in [`catalog`] does not exist anywhere.
 //!
-//! This is the headless plane: the session owns an in-process engine that opens the default
-//! audio device and every MIDI input when the first organ is loaded. Attaching to a running
-//! app window (`--control PORT`) is Planned.
+//! Headless plane: a session owns an in-process engine that opens the default audio device
+//! and every MIDI input when the first organ is loaded. Live plane: the app window owns the
+//! session and runs commands that arrive on its control port (see `control`).
 
-use crate::engine::Engine;
+use crate::engine::{Engine, LoadReport};
 use crate::{dispatch, Command, CoreError};
 use organcraft_capture::CapturePlan;
 use serde_json::{json, Value};
@@ -229,11 +229,31 @@ fn capture_tiers() -> Value {
 #[derive(Default)]
 pub struct Session {
     engine: Option<Engine>,
+    last_load: Option<(PathBuf, LoadReport)>,
 }
 
 impl Session {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A session around an engine that is already running (the app starts its engine early so
+    /// the window can show audio and MIDI status before any organ is loaded).
+    pub fn with_engine(engine: Engine) -> Self {
+        Self {
+            engine: Some(engine),
+            last_load: None,
+        }
+    }
+
+    /// Read access for drawing. Changes go through [`Session::execute`].
+    pub fn engine(&self) -> Option<&Engine> {
+        self.engine.as_ref()
+    }
+
+    /// Path and load report of the organ most recently loaded in this session.
+    pub fn last_load(&self) -> Option<&(PathBuf, LoadReport)> {
+        self.last_load.as_ref()
     }
 
     fn start_engine(&mut self) -> Result<&mut Engine, CoreError> {
@@ -291,7 +311,9 @@ impl Session {
                 }
                 let e = self.start_engine()?;
                 let report = e.load(&path)?;
-                Ok(json!({ "loaded": report, "console": console(e), "status": e.status() }))
+                let out = json!({ "loaded": &report, "console": console(e), "status": e.status() });
+                self.last_load = Some((path, report));
+                Ok(out)
             }
             "organ.console" => Ok(console(self.organ()?)),
             "stop.set" => {

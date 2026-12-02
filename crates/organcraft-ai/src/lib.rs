@@ -2,6 +2,13 @@
 //! from Module 4 of the OrganCraft planning doc (2026-12-02). No machine learning anywhere:
 //! the crate name follows the doc, the contents are plain signal processing.
 #![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented
+)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 /// Split a recording into sounding regions: (start_frame, end_frame) of every stretch whose

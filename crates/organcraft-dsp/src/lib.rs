@@ -8,6 +8,13 @@
 //! and the rotary cabinet is amplitude-only (Doppler is Planned). The sampled pipe voices
 //! are in [`sampler`].
 #![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented
+)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod sampler;
