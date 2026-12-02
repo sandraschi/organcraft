@@ -1,9 +1,11 @@
-//! OrganCraft L3: the console window. Drawknobs, keyboards and pedalboard are drawn from the
-//! loaded organ; every lit key, level and MIDI count is read back from the engine.
+//! OrganCraft L3: the window. A craft workstation shell (menu bar, tab bar, status bar, command
+//! palette, Help Center, Settings) around the console. Drawknobs, keyboards and pedalboard are
+//! drawn from the loaded organ; every lit key, level and MIDI count is read back from the engine.
 //!
-//! Every change (stops, couplers, keys, loading) goes through `Session::execute`, the same
-//! command catalog the CLI and the MCP server use. With `--control PORT` the window also runs
-//! commands that arrive on that port, so an agent's actions show on the console.
+//! Every change (stops, couplers, keys) goes through `Session::execute`, the same command
+//! catalog the CLI and the MCP server use. With `--control PORT` the window also runs commands
+//! that arrive on that port, so an agent's actions show on the console. Organs load on a worker
+//! thread so the window stays responsive and shows progress.
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -14,14 +16,115 @@
 )]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+mod actions;
+mod console;
+mod help;
+mod library;
+mod pages;
+mod shell;
+mod skins;
+
+use actions::Action;
+use console::{Act, Snapshot};
+use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
+use library::LibraryEntry;
 use organcraft_core::bus::Session;
 use organcraft_core::control::{self, ControlRequest};
-use organcraft_core::engine::{Engine, EngineStatus, LoadReport};
+use organcraft_core::engine::{self, Engine, EngineStatus, LoadProgress, LoadReport, LoadedOrgan};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use skins::SKINS;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Page {
+    #[default]
+    Console,
+    Library,
+    Midi,
+    Settings,
+    Help,
+}
+
+impl Page {
+    pub(crate) const ALL: [(Page, &'static str, &'static str); 5] = [
+        (Page::Console, "Console", "F2"),
+        (Page::Library, "Library", "F3"),
+        (Page::Midi, "MIDI", "F4"),
+        (Page::Settings, "Settings", "Ctrl+,"),
+        (Page::Help, "Help Center", "Shift+F1"),
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub(crate) enum StatusBar {
+    #[default]
+    Bottom,
+    Top,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dialog {
+    Palette,
+    Shortcuts,
+    Licenses,
+    About,
+}
+
+/// Saved in `%LOCALAPPDATA%\organcraft\ui.json`. Missing fields take their defaults, so a file
+/// written by an older version still loads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Settings {
+    pub skin: usize,
+    /// Dark skin to return to from the light one.
+    pub last_dark_skin: usize,
+    pub follow_system_theme: bool,
+    pub master: f32,
+    pub zoom: f32,
+    pub status_bar: StatusBar,
+    pub tab_bar: bool,
+    pub last_organ: Option<PathBuf>,
+    pub recent: Vec<PathBuf>,
+    pub extra_folders: Vec<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            skin: 0,
+            last_dark_skin: 0,
+            follow_system_theme: false,
+            master: 0.25,
+            zoom: 1.0,
+            status_bar: StatusBar::Bottom,
+            tab_bar: true,
+            last_organ: None,
+            recent: Vec::new(),
+            extra_folders: Vec::new(),
+        }
+    }
+}
+
+fn settings_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("organcraft").join("ui.json"))
+}
+
+fn read_settings() -> Settings {
+    let mut s: Settings = settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    s.skin = s.skin.min(SKINS.len() - 1);
+    s.last_dark_skin = s.last_dark_skin.min(SKINS.len() - 1);
+    s.master = s.master.clamp(0.02, 1.0);
+    s.zoom = s.zoom.clamp(0.6, 2.5);
+    s
+}
 
 /// A `key.play` from the control port: the key is down now and comes up at `release_at`, so
 /// the window keeps drawing (and shows the lit key) while the note sounds.
@@ -33,318 +136,236 @@ struct HeldNote {
     request: ControlRequest,
 }
 
-#[derive(Clone, Copy)]
-struct Skin {
-    name: &'static str,
-    dark: bool,
-    bg: Color32,
-    band: Color32,
-    text: Color32,
-    muted: Color32,
-    accent: Color32,
-    knob_on: Color32,
-    knob_off: Color32,
-    knob_ring: Color32,
-    knob_text: Color32,
-    white: Color32,
-    black: Color32,
-    down: Color32,
-    pedal: Color32,
-    pedal_sharp: Color32,
-    bed: Color32,
-    grain: bool,
+/// An organ being read on a worker thread.
+pub(crate) struct Loading {
+    pub path: PathBuf,
+    pub progress: Arc<LoadProgress>,
+    rx: Receiver<Result<LoadedOrgan, String>>,
+    pub started: Instant,
 }
 
-const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
-    Color32::from_rgb(r, g, b)
-}
-
-const SKINS: [Skin; 3] = [
-    Skin {
-        name: "Baroque Console",
-        dark: true,
-        bg: rgb(52, 33, 21),
-        band: rgb(33, 21, 14),
-        text: rgb(243, 232, 205),
-        muted: rgb(196, 174, 138),
-        accent: rgb(218, 178, 62),
-        knob_on: rgb(252, 246, 228),
-        knob_off: rgb(170, 152, 122),
-        knob_ring: rgb(24, 15, 10),
-        knob_text: rgb(48, 28, 14),
-        white: rgb(246, 239, 220),
-        black: rgb(26, 18, 14),
-        down: rgb(226, 170, 48),
-        pedal: rgb(168, 124, 78),
-        pedal_sharp: rgb(58, 38, 24),
-        bed: rgb(20, 13, 9),
-        grain: true,
-    },
-    Skin {
-        name: "Dark",
-        dark: true,
-        bg: rgb(24, 26, 31),
-        band: rgb(16, 17, 21),
-        text: rgb(238, 240, 244),
-        muted: rgb(170, 176, 188),
-        accent: rgb(96, 176, 255),
-        knob_on: rgb(236, 240, 248),
-        knob_off: rgb(96, 102, 116),
-        knob_ring: rgb(8, 9, 12),
-        knob_text: rgb(14, 16, 22),
-        white: rgb(236, 238, 242),
-        black: rgb(18, 19, 23),
-        down: rgb(96, 176, 255),
-        pedal: rgb(150, 156, 170),
-        pedal_sharp: rgb(48, 52, 62),
-        bed: rgb(8, 9, 12),
-        grain: false,
-    },
-    Skin {
-        name: "Light",
-        dark: false,
-        bg: rgb(244, 242, 236),
-        band: rgb(228, 225, 216),
-        text: rgb(18, 18, 18),
-        muted: rgb(62, 58, 50),
-        accent: rgb(150, 84, 0),
-        knob_on: rgb(255, 255, 255),
-        knob_off: rgb(196, 192, 182),
-        knob_ring: rgb(40, 36, 30),
-        knob_text: rgb(10, 10, 10),
-        white: rgb(255, 255, 255),
-        black: rgb(24, 24, 24),
-        down: rgb(214, 132, 20),
-        pedal: rgb(186, 150, 104),
-        pedal_sharp: rgb(70, 50, 30),
-        bed: rgb(60, 56, 50),
-        grain: false,
-    },
-];
-
-/// Everything the console draws, read from the engine once per frame.
-#[derive(Default, Clone)]
-struct Snapshot {
-    stops: Vec<(String, usize, bool)>,
-    manuals: Vec<(String, bool, u8, u8)>,
-    couplers: Vec<(String, bool)>,
-    tremulants: Vec<(String, bool)>,
-    enclosures: Vec<(String, f32)>,
-    keys_down: Vec<Vec<u8>>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum Act {
-    Stop(usize, bool),
-    Coupler(usize, bool),
-    Tremulant(usize, bool),
-    Enclosure(usize, f32),
-    AllStops(bool),
-    Panic,
-    Load(PathBuf),
-}
-
-struct LibraryEntry {
-    path: PathBuf,
-    name: String,
-    stops: usize,
-}
-
-fn library_dirs() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-    else {
-        return Vec::new();
-    };
-    [
-        "GrandOrgue/organs",
-        "GrandOrgue/packages",
-        "OneDrive/Dokumente/GrandOrgue/Organs",
-        "OneDrive/Documents/GrandOrgue/Organs",
-        "Documents/GrandOrgue/Organs",
-        "OrganCraft/organs",
-    ]
-    .iter()
-    .map(|d| home.join(d))
-    .filter(|d| d.is_dir())
-    .collect()
-}
-
-fn scan(dir: &Path, depth: u8, out: &mut Vec<LibraryEntry>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let p = e.path();
-        if p.is_dir() && depth > 0 {
-            scan(&p, depth - 1, out);
-        } else if p
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("orgue"))
-        {
-            // A package can hold several organs; list each one.
-            for organ in organcraft_core::source::package_organs(&p).unwrap_or_default() {
-                out.push(LibraryEntry {
-                    name: if organ.church_name.is_empty() {
-                        organ.filename
-                    } else {
-                        organ.church_name
-                    },
-                    path: organ.path,
-                    stops: organ.stops,
-                });
-            }
-        } else if p
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("organ"))
-        {
-            if let Ok(def) = organcraft_odf::odf::parse_odf_file(&p) {
-                let name = if def.church_name.is_empty() {
-                    p.file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                } else {
-                    def.church_name.clone()
-                };
-                out.push(LibraryEntry {
-                    path: p,
-                    name,
-                    stops: def.stop_count(),
-                });
-            }
-        }
-    }
-}
-
-fn settings_path() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("organcraft").join("ui.json"))
-}
-
-struct OrganCraftApp {
-    session: Session,
-    control: Option<(u16, Receiver<ControlRequest>)>,
-    control_error: Option<String>,
+pub(crate) struct OrganCraftApp {
+    pub session: Session,
+    pub control: Option<(u16, Receiver<ControlRequest>)>,
+    pub control_error: Option<String>,
     held: Vec<HeldNote>,
-    engine_error: Option<String>,
-    report: Option<LoadReport>,
-    loaded_path: Option<PathBuf>,
-    error: Option<String>,
-    status: Option<EngineStatus>,
-    peak_hold: f32,
+    /// Keys pressed from the window that come up by themselves (test note).
+    timed: Vec<(Instant, usize, u8)>,
+    pub engine_error: Option<String>,
+    pub report: Option<LoadReport>,
+    pub loaded_path: Option<PathBuf>,
+    pub error: Option<String>,
+    pub status: Option<EngineStatus>,
+    pub peak_hold: f32,
     mouse_key: Option<(usize, u8)>,
-    skin: usize,
+    pub settings: Settings,
     applied_skin: Option<usize>,
-    master: f32,
-    library: Vec<LibraryEntry>,
-    path_input: String,
-    midi_seen: Vec<u64>,
-    midi_flash: Vec<f32>,
+    applied_zoom: Option<f32>,
+    pub library: Vec<LibraryEntry>,
+    pub library_filter: String,
+    pub path_input: String,
+    pub focus_path_input: bool,
+    pub folder_input: String,
+    pub midi_seen: Vec<u64>,
+    pub midi_flash: Vec<f32>,
+    pub page: Page,
+    pub help_tab: usize,
+    pub settings_section: usize,
+    pub dialog: Option<Dialog>,
+    pub palette_query: String,
+    pub palette_selected: usize,
+    pub loading: Option<Loading>,
+    pub inputs: Option<Result<Value, String>>,
+    all_stops_after_load: bool,
+    /// Path whose load should not be saved as "last organ" (tests, smoke).
+    persist: bool,
 }
 
 impl OrganCraftApp {
-    fn new() -> Self {
-        let (engine, engine_error) = match Engine::start() {
-            Ok(mut e) => {
-                e.open_midi();
-                (Some(e), None)
-            }
-            Err(e) => (None, Some(e.to_string())),
-        };
-        let mut library = Vec::new();
-        for d in library_dirs() {
-            scan(&d, 3, &mut library);
-        }
-        library.sort_by_key(|a| a.name.to_lowercase());
-        let saved: serde_json::Value = settings_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        let mut app = Self {
-            session: engine.map_or_else(Session::new, Session::with_engine),
+    /// A window with no engine, no library scan and default settings: for tests and `--smoke`.
+    fn headless(settings: Settings) -> Self {
+        Self {
+            session: Session::new(),
             control: None,
             control_error: None,
             held: Vec::new(),
-            engine_error,
+            timed: Vec::new(),
+            engine_error: None,
             report: None,
             loaded_path: None,
             error: None,
             status: None,
             peak_hold: 0.0,
             mouse_key: None,
-            skin: saved["skin"]
-                .as_u64()
-                .map_or(0, |s| (s as usize).min(SKINS.len() - 1)),
+            settings,
             applied_skin: None,
-            master: saved["master"]
-                .as_f64()
-                .map_or(0.25, |m| (m as f32).clamp(0.02, 1.0)),
-            library,
+            applied_zoom: None,
+            library: Vec::new(),
+            library_filter: String::new(),
             path_input: String::new(),
+            focus_path_input: false,
+            folder_input: String::new(),
             midi_seen: Vec::new(),
             midi_flash: Vec::new(),
-        };
-        if let Some(e) = app.session.engine() {
-            e.set_master_gain(app.master);
+            page: Page::Console,
+            help_tab: 0,
+            settings_section: 0,
+            dialog: None,
+            palette_query: String::new(),
+            palette_selected: 0,
+            loading: None,
+            inputs: None,
+            all_stops_after_load: false,
+            persist: false,
         }
-        if let Some(last) = saved["last_organ"]
-            .as_str()
-            .map(PathBuf::from)
-            .filter(|p| organcraft_core::source::exists(p))
-        {
-            app.load(&last);
+    }
+
+    fn new() -> Self {
+        let settings = read_settings();
+        let mut app = Self::headless(settings);
+        app.persist = true;
+        match Engine::start() {
+            Ok(mut e) => {
+                e.open_midi();
+                e.set_master_gain(app.settings.master);
+                app.session = Session::with_engine(e);
+            }
+            Err(e) => app.engine_error = Some(e.to_string()),
+        }
+        app.library = library::scan_all(&app.settings.extra_folders);
+        if app.library.is_empty() {
+            app.page = Page::Library;
         }
         app
     }
 
-    fn save_settings(&self) {
+    pub(crate) fn skin(&self) -> &'static skins::Skin {
+        &SKINS[self.settings.skin.min(SKINS.len() - 1)]
+    }
+
+    pub(crate) fn save_settings(&self) {
+        if !self.persist {
+            return;
+        }
         let Some(p) = settings_path() else { return };
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let v = serde_json::json!({ "skin": self.skin, "master": self.master, "last_organ": self.loaded_path });
-        let _ = std::fs::write(p, serde_json::to_string_pretty(&v).unwrap_or_default());
+        if let Ok(text) = serde_json::to_string_pretty(&self.settings) {
+            let _ = std::fs::write(p, text);
+        }
+    }
+
+    pub(crate) fn organ_loaded(&self) -> bool {
+        self.report.is_some()
     }
 
     /// Run one catalog command for the person at the window. Failures go to the error line.
-    fn exec(&mut self, id: &str, params: &Value) -> bool {
+    pub(crate) fn exec(&mut self, id: &str, params: &Value) -> Option<Value> {
         match self.session.execute(id, params) {
-            Ok(_) => true,
+            Ok(v) => Some(v),
             Err(e) => {
                 self.error = Some(e.to_string());
-                false
+                None
             }
         }
     }
 
     /// Take over what the session knows after an organ was loaded, by the person or an agent.
     fn adopt_loaded_organ(&mut self) {
-        if let Some((path, report)) = self.session.last_load() {
-            self.report = Some(report.clone());
-            self.loaded_path = Some(path.clone());
-            self.error = None;
-            // A freshly loaded organ starts at the engine's gain; keep the window's setting.
-            if let Some(e) = self.session.engine() {
-                e.set_master_gain(self.master);
-            }
-            self.save_settings();
+        let Some((path, report)) = self.session.last_load().cloned() else {
+            return;
+        };
+        self.report = Some(report);
+        self.loaded_path = Some(path.clone());
+        self.error = None;
+        // A freshly loaded organ starts at the engine's gain; keep the window's setting.
+        if let Some(e) = self.session.engine() {
+            e.set_master_gain(self.settings.master);
+        }
+        self.settings.recent.retain(|p| p != &path);
+        self.settings.recent.insert(0, path.clone());
+        self.settings.recent.truncate(8);
+        self.settings.last_organ = Some(path);
+        self.save_settings();
+        if std::mem::take(&mut self.all_stops_after_load) {
+            self.exec("stop.set_all", &json!({ "on": true }));
         }
     }
 
-    fn load(&mut self, path: &Path) {
-        if self.engine_error.is_some() && self.session.engine().is_none() {
-            self.error = Some("No audio engine, so nothing can be loaded.".to_owned());
+    /// Start loading an organ on a worker thread. The organ playing now keeps playing until the
+    /// new one is ready.
+    pub(crate) fn begin_load(&mut self, path: &Path) {
+        if self.loading.is_some() {
+            self.error = Some("An organ is already loading; wait for it to finish.".to_owned());
             return;
         }
-        match self.session.execute("organ.load", &json!({ "path": path })) {
-            Ok(_) => self.adopt_loaded_organ(),
-            Err(e) => self.error = Some(format!("{}: {e}", path.display())),
+        let Some(rate) = self.session.engine().map(Engine::sample_rate) else {
+            self.error = Some(match &self.engine_error {
+                Some(e) => format!("No audio engine ({e}), so nothing can be loaded."),
+                None => "No audio engine, so nothing can be loaded.".to_owned(),
+            });
+            return;
+        };
+        if !organcraft_core::source::exists(path) {
+            self.error = Some(format!("No such file: {}", path.display()));
+            return;
+        }
+        let progress = Arc::new(LoadProgress::default());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (p, worker_path) = (Arc::clone(&progress), path.to_owned());
+        let spawned = std::thread::Builder::new()
+            .name("organcraft-load".into())
+            .spawn(move || {
+                let result = engine::load_organ_with_progress(&worker_path, rate, &p)
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(result);
+            });
+        match spawned {
+            Ok(_) => {
+                self.error = None;
+                self.loading = Some(Loading {
+                    path: path.to_owned(),
+                    progress,
+                    rx,
+                    started: Instant::now(),
+                });
+            }
+            Err(e) => self.error = Some(format!("Could not start loading: {e}")),
         }
     }
 
-    fn start_control(&mut self, port: u16, ctx: egui::Context) {
+    fn poll_load(&mut self, ctx: &egui::Context) {
+        let Some(loading) = &self.loading else { return };
+        match loading.rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.loading = None;
+                self.error = Some("Loading stopped without a result.".to_owned());
+            }
+            Ok(result) => {
+                let path = loading.path.clone();
+                self.loading = None;
+                match result.and_then(|organ| {
+                    self.session
+                        .install_loaded(path.clone(), organ)
+                        .map_err(|e| e.to_string())
+                }) {
+                    Ok(_) => self.adopt_loaded_organ(),
+                    Err(e) => self.error = Some(format!("{}: {e}", path.display())),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn start_control(&mut self, port: u16, ctx: egui::Context) {
         match control::listen(port, move || ctx.request_repaint()) {
-            Ok((bound, queue)) => self.control = Some((bound, queue)),
+            Ok((bound, queue)) => {
+                self.control = Some((bound, queue));
+                self.control_error = None;
+            }
             Err(e) => self.control_error = Some(format!("Control port {port} not opened: {e}")),
         }
     }
@@ -382,7 +403,7 @@ impl OrganCraftApp {
                     "organ.load" => self.adopt_loaded_organ(),
                     "engine.gain" => {
                         if let Some(g) = request.params["gain"].as_f64() {
-                            self.master = g as f32;
+                            self.settings.master = g as f32;
                         }
                     }
                     _ => {}
@@ -410,12 +431,19 @@ impl OrganCraftApp {
             };
             h.request.answer(answer);
         }
-        if !self.held.is_empty() {
+        let (due, still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.timed)
+            .into_iter()
+            .partition(|t| t.0 <= now);
+        self.timed = still;
+        for (_, manual, note) in due {
+            self.exec("key.release", &json!({ "manual": manual, "note": note }));
+        }
+        if !self.held.is_empty() || !self.timed.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(20));
         }
     }
 
-    fn snapshot(&self) -> Snapshot {
+    pub(crate) fn snapshot(&self) -> Snapshot {
         self.session
             .engine()
             .map_or_else(Snapshot::default, |e| Snapshot {
@@ -428,565 +456,233 @@ impl OrganCraftApp {
             })
     }
 
-    fn apply_skin(&mut self, ctx: &egui::Context) {
-        if self.applied_skin == Some(self.skin) {
+    fn apply_appearance(&mut self, ctx: &egui::Context) {
+        if self.settings.follow_system_theme {
+            let want = match ctx.system_theme() {
+                Some(egui::Theme::Light) => skins::first_light(),
+                Some(egui::Theme::Dark) => self.settings.last_dark_skin,
+                None => self.settings.skin,
+            };
+            self.settings.skin = want;
+        }
+        if self.applied_skin != Some(self.settings.skin) {
+            let s = self.skin();
+            ctx.set_visuals(skins::visuals(s));
+            self.applied_skin = Some(self.settings.skin);
+        }
+        // Ctrl + mouse wheel zoom (craft fleet rule). Ctrl+plus/minus/0 are handled by egui.
+        let wheel = ctx.input(|i| i.zoom_delta());
+        if (wheel - 1.0).abs() > f32::EPSILON {
+            ctx.set_zoom_factor((ctx.zoom_factor() * wheel).clamp(0.6, 2.5));
+        }
+        if self.applied_zoom.is_none() {
+            ctx.set_zoom_factor(self.settings.zoom);
+        }
+        let zoom = ctx.zoom_factor();
+        if self.applied_zoom != Some(zoom) {
+            self.applied_zoom = Some(zoom);
+            if (self.settings.zoom - zoom).abs() > 0.001 {
+                self.settings.zoom = zoom;
+                self.save_settings();
+            }
+        }
+    }
+
+    fn refresh_status(&mut self) {
+        let Some(st) = self.session.engine().map(Engine::status) else {
+            return;
+        };
+        self.peak_hold = (self.peak_hold * 0.9).max(st.peak);
+        self.midi_seen.resize(st.midi_ports.len(), 0);
+        self.midi_flash.resize(st.midi_ports.len(), 0.0);
+        for (i, p) in st.midi_ports.iter().enumerate() {
+            self.midi_flash[i] = if p.messages != self.midi_seen[i] {
+                1.0
+            } else {
+                self.midi_flash[i] * 0.85
+            };
+            self.midi_seen[i] = p.messages;
+        }
+        self.status = Some(st);
+    }
+
+    pub(crate) fn set_master(&mut self, m: f32) {
+        self.settings.master = m.clamp(0.02, 1.0);
+        if let Some(e) = self.session.engine() {
+            e.set_master_gain(self.settings.master);
+        }
+    }
+
+    /// Do one action from the menu, the palette or a shortcut.
+    pub(crate) fn run(&mut self, action: Action, ctx: &egui::Context) {
+        if actions::info(action).is_some_and(|i| i.needs_organ) && !self.organ_loaded() {
+            self.error = Some("Load an organ first (Library, F3).".to_owned());
             return;
         }
-        let s = &SKINS[self.skin];
-        let mut v = if s.dark {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        };
-        v.panel_fill = s.band;
-        v.window_fill = s.band;
-        v.override_text_color = Some(s.text);
-        v.selection.bg_fill = s.accent.gamma_multiply(0.55);
-        v.hyperlink_color = s.accent;
-        ctx.set_visuals(v);
-        self.applied_skin = Some(self.skin);
-    }
-}
-
-/// "Salicional 8' (bass)" becomes the lines engraved on a drawknob.
-fn knob_lines(label: &str) -> Vec<String> {
-    let (head, tail) = match label.rfind(" (") {
-        Some(i) => (
-            &label[..i],
-            Some(
-                label[i + 1..]
-                    .trim_matches(|c| c == '(' || c == ')')
-                    .to_owned(),
-            ),
-        ),
-        None => (label, None),
-    };
-    let mut lines = match head.rfind(' ') {
-        Some(i) if head[i + 1..].starts_with(|c: char| c.is_ascii_digit()) => {
-            vec![head[..i].to_owned(), head[i + 1..].to_owned()]
-        }
-        _ => vec![head.to_owned()],
-    };
-    // A long two-word name ("Voix Celeste") does not fit across the knob face: break it.
-    if lines[0].chars().count() > 9 {
-        if let Some(i) = lines[0].find(' ') {
-            let rest = lines[0][i + 1..].to_owned();
-            lines[0].truncate(i);
-            lines.insert(1, rest);
-        }
-    }
-    lines.extend(tail);
-    lines
-}
-
-fn drawknob(ui: &mut egui::Ui, skin: &Skin, label: &str, on: bool) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(94.0), Sense::click());
-    // The knob is painted by hand, so tell screen readers (and tests) what it is.
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
-    let p = ui.painter();
-    let c = rect.center();
-    let r = if on { 41.0 } else { 36.0 };
-    p.circle_filled(
-        c + Vec2::new(2.0, if on { 5.0 } else { 2.0 }),
-        r + 3.0,
-        Color32::from_black_alpha(if on { 130 } else { 70 }),
-    );
-    p.circle_filled(c, r + 3.5, skin.knob_ring);
-    if on {
-        p.circle_stroke(c, r + 3.5, Stroke::new(2.2, skin.accent));
-    }
-    p.circle_filled(c, r, if on { skin.knob_on } else { skin.knob_off });
-    p.circle_stroke(
-        c,
-        r - 4.0,
-        Stroke::new(0.8, skin.knob_text.gamma_multiply(0.35)),
-    );
-    if resp.hovered() {
-        p.circle_stroke(c, r + 5.5, Stroke::new(1.2, skin.accent));
-    }
-    let lines = knob_lines(label);
-    let n = lines.len() as f32;
-    for (i, line) in lines.iter().enumerate() {
-        let (big, small, gap) = if n > 3.0 {
-            (11.5, 10.5, 12.5)
-        } else {
-            (13.0, 11.5, 14.5)
-        };
-        let size = if i == 0 { big } else { small };
-        let y = (i as f32 - (n - 1.0) / 2.0) * gap;
-        p.text(
-            c + Vec2::new(0.0, y),
-            Align2::CENTER_CENTER,
-            line,
-            FontId::proportional(size),
-            skin.knob_text,
-        );
-    }
-    resp.clicked()
-}
-
-fn is_black(note: u8) -> bool {
-    matches!(note % 12, 1 | 3 | 6 | 8 | 10)
-}
-
-/// Draw one keyboard and return the key under a pressed pointer, if any.
-fn keyboard(
-    ui: &mut egui::Ui,
-    skin: &Skin,
-    first: u8,
-    keys: u8,
-    pedal: bool,
-    down: &[u8],
-) -> Option<u8> {
-    let end = first.saturating_add(keys);
-    let whites: Vec<u8> = (first..end).filter(|n| !is_black(*n)).collect();
-    let (kw, kh) = if pedal { (27.0, 78.0) } else { (23.0, 116.0) };
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(whites.len() as f32 * kw + 10.0, kh + 10.0),
-        Sense::drag(),
-    );
-    let p = ui.painter();
-    p.rect_filled(rect, 5.0, skin.bed);
-    let (x0, y0) = (rect.left() + 5.0, rect.top() + 5.0);
-    let blacks: Vec<(u8, Rect)> = whites
-        .iter()
-        .enumerate()
-        .filter(|(_, w)| is_black(**w + 1) && **w + 1 < end)
-        .map(|(i, w)| {
-            (
-                *w + 1,
-                Rect::from_min_size(
-                    Pos2::new(x0 + (i as f32 + 1.0) * kw - kw * 0.3, y0),
-                    Vec2::new(kw * 0.6, kh * 0.62),
-                ),
-            )
-        })
-        .collect();
-    let pointer = if resp.is_pointer_button_down_on() {
-        resp.interact_pointer_pos()
-    } else {
-        None
-    };
-    let hit = pointer.and_then(|pos| {
-        blacks
-            .iter()
-            .find(|(_, r)| r.contains(pos))
-            .map(|(n, _)| *n)
-            .or_else(|| {
-                let i = ((pos.x - x0) / kw).floor();
-                (i >= 0.0 && (i as usize) < whites.len() && pos.y >= y0).then(|| whites[i as usize])
-            })
-    });
-    let lit = |n: u8| down.contains(&n) || hit == Some(n);
-    for (i, n) in whites.iter().enumerate() {
-        let r = Rect::from_min_size(
-            Pos2::new(x0 + i as f32 * kw + 1.0, y0),
-            Vec2::new(kw - 2.0, kh),
-        );
-        let base = if pedal { skin.pedal } else { skin.white };
-        p.rect_filled(r, 2.5, if lit(*n) { skin.down } else { base });
-        if !pedal && n % 12 == 0 {
-            p.text(
-                r.center_bottom() - Vec2::new(0.0, 9.0),
-                Align2::CENTER_CENTER,
-                format!("C{}", i32::from(*n) / 12 - 1),
-                FontId::proportional(9.0),
-                skin.knob_text.gamma_multiply(0.55),
-            );
-        }
-    }
-    for (n, r) in &blacks {
-        p.rect_filled(
-            *r,
-            2.0,
-            if lit(*n) {
-                skin.down
-            } else if pedal {
-                skin.pedal_sharp
-            } else {
-                skin.black
-            },
-        );
-    }
-    hit
-}
-
-fn console(
-    ui: &mut egui::Ui,
-    skin: &Skin,
-    snap: &Snapshot,
-    acts: &mut Vec<Act>,
-) -> Option<(usize, u8)> {
-    let mut pressed = None;
-    ui.horizontal_top(|ui| {
-        for (mi, (name, _, _, _)) in snap.manuals.iter().enumerate().rev() {
-            let mine: Vec<(usize, &(String, usize, bool))> = snap
-                .stops
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.1 == mi)
-                .collect();
-            if mine.is_empty() {
-                continue;
+        match action {
+            Action::OpenOrgan => {
+                self.page = Page::Library;
+                self.focus_path_input = true;
             }
-            ui.vertical(|ui| {
-                ui.label(
-                    egui::RichText::new(name.to_uppercase())
-                        .color(skin.accent)
-                        .size(13.0)
-                        .strong(),
-                );
-                for row in mine.chunks(5) {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        for (i, (label, _, drawn)) in row {
-                            if drawknob(ui, skin, label, *drawn) {
-                                acts.push(Act::Stop(*i, !*drawn));
-                            }
-                        }
-                    });
+            Action::Rescan => self.library = library::scan_all(&self.settings.extra_folders),
+            Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Action::Preferences => self.page = Page::Settings,
+            Action::ZoomIn => egui::gui_zoom::zoom_in(ctx),
+            Action::ZoomOut => egui::gui_zoom::zoom_out(ctx),
+            Action::ZoomReset => ctx.set_zoom_factor(1.0),
+            Action::ToggleTabBar => {
+                self.settings.tab_bar = !self.settings.tab_bar;
+                self.save_settings();
+            }
+            Action::ToggleTheme => {
+                if self.skin().dark {
+                    self.settings.last_dark_skin = self.settings.skin;
+                    self.settings.skin = skins::first_light();
+                } else {
+                    self.settings.skin = self.settings.last_dark_skin;
                 }
-            });
-            ui.add_space(18.0);
-        }
-        ui.vertical(|ui| {
-            ui.label(
-                egui::RichText::new("AIDS")
-                    .color(skin.accent)
-                    .size(13.0)
-                    .strong(),
-            );
-            for (i, (name, on)) in snap.couplers.iter().enumerate() {
-                let mut v = *on;
-                if ui.toggle_value(&mut v, format!("Coupler {name}")).changed() {
-                    acts.push(Act::Coupler(i, v));
+                self.settings.follow_system_theme = false;
+                self.save_settings();
+            }
+            Action::DrawAllStops => {
+                self.exec("stop.set_all", &json!({ "on": true }));
+            }
+            Action::RetireAllStops => {
+                self.exec("stop.set_all", &json!({ "on": false }));
+            }
+            Action::CouplersOff => {
+                for i in 0..self.snapshot().couplers.len() {
+                    self.exec("coupler.set", &json!({ "index": i, "on": false }));
                 }
             }
-            for (i, (name, on)) in snap.tremulants.iter().enumerate() {
-                let mut v = *on;
-                if ui.toggle_value(&mut v, name).changed() {
-                    acts.push(Act::Tremulant(i, v));
+            Action::TremulantsOff => {
+                for i in 0..self.snapshot().tremulants.len() {
+                    self.exec("tremulant.set", &json!({ "index": i, "on": false }));
                 }
             }
-            for (i, (name, pos)) in snap.enclosures.iter().enumerate() {
-                let mut v = *pos;
-                let caption = ui.label(
-                    egui::RichText::new(format!("Swell {name}"))
-                        .color(skin.muted)
-                        .size(12.0),
-                );
-                if ui
-                    .add(egui::Slider::new(&mut v, 0.0..=1.0).show_value(false))
-                    .labelled_by(caption.id)
-                    .changed()
+            Action::Panic => {
+                self.timed.clear();
+                self.exec("engine.panic", &json!({}));
+            }
+            Action::TestNote => {
+                let snap = self.snapshot();
+                let manual = snap.manuals.iter().position(|m| !m.1).unwrap_or(0);
+                if self
+                    .exec("key.press", &json!({ "manual": manual, "note": 60 }))
+                    .is_some()
                 {
-                    acts.push(Act::Enclosure(i, v));
+                    self.timed
+                        .push((Instant::now() + Duration::from_secs(1), manual, 60));
                 }
             }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button("All stops").clicked() {
-                    acts.push(Act::AllStops(true));
+            Action::VolumeUp => {
+                self.set_master(self.settings.master * 1.25);
+                self.save_settings();
+            }
+            Action::VolumeDown => {
+                self.set_master(self.settings.master * 0.8);
+                self.save_settings();
+            }
+            Action::AudioInputs => {
+                self.page = Page::Settings;
+                self.settings_section = pages::SECTION_AUDIO;
+                self.inputs = Some(
+                    self.session
+                        .execute("capture.inputs", &json!({}))
+                        .map_err(|e| e.to_string()),
+                );
+            }
+            Action::CaptureGuide | Action::Usage => self.show_help("Usage (GUI, CLI & MCP)"),
+            Action::ShowConsole => self.page = Page::Console,
+            Action::ShowLibrary => self.page = Page::Library,
+            Action::ShowMidi => self.page = Page::Midi,
+            Action::ShowHelpCenter => self.page = Page::Help,
+            Action::CommandPalette => {
+                self.palette_query.clear();
+                self.palette_selected = 0;
+                self.dialog = Some(Dialog::Palette);
+            }
+            Action::KeyboardShortcuts => self.dialog = Some(Dialog::Shortcuts),
+            Action::GettingStarted => self.show_help("Get Started"),
+            Action::Tips => self.show_help("Tips & Tricks"),
+            Action::Pitfalls => self.show_help("Pitfalls & Safety"),
+            Action::Planned => self.show_help("Planned Extensions"),
+            Action::OtherCrafts => self.show_help("Other Crafts"),
+            Action::Licenses => self.dialog = Some(Dialog::Licenses),
+            Action::About => self.dialog = Some(Dialog::About),
+        }
+    }
+
+    fn show_help(&mut self, tab: &str) {
+        self.page = Page::Help;
+        self.help_tab = help::tab_index(tab);
+    }
+
+    /// Shortcuts pressed this frame, in table order. Escape closes an open dialog first.
+    fn shortcuts(&mut self, ctx: &egui::Context) -> Vec<Action> {
+        let mut out = Vec::new();
+        if self.dialog.is_some() {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.dialog = None;
+            }
+            return out;
+        }
+        ctx.input_mut(|i| {
+            for a in actions::ACTIONS {
+                if let Some(s) = a.shortcut.filter(|_| !a.builtin_shortcut) {
+                    if i.consume_shortcut(&s) {
+                        out.push(a.action);
+                    }
                 }
-                if ui.button("Clear").clicked() {
-                    acts.push(Act::AllStops(false));
+            }
+            for (s, action) in actions::ALIASES {
+                if *action != Action::ZoomIn && i.consume_shortcut(s) {
+                    out.push(*action);
                 }
-            });
-            if ui.button("Panic").clicked() {
-                acts.push(Act::Panic);
             }
         });
-    });
-    ui.add_space(14.0);
-    let keyboards = snap.manuals.iter().filter(|m| !m.1).count();
-    for (mi, (name, is_pedal, first, keys)) in snap.manuals.iter().enumerate().rev() {
-        let channel = if *is_pedal {
-            4
-        } else {
-            snap.manuals.iter().take(mi).filter(|m| !m.1).count() + 1
-        };
-        let _ = keyboards;
-        ui.label(
-            egui::RichText::new(format!("{name}  -  MIDI channel {channel}"))
-                .color(skin.muted)
-                .size(12.0),
-        );
-        let empty = Vec::new();
-        let down = snap.keys_down.get(mi).unwrap_or(&empty);
-        if let Some(n) = keyboard(ui, skin, *first, *keys, *is_pedal, down) {
-            pressed = Some((mi, n));
-        }
-        ui.add_space(8.0);
+        out
     }
-    pressed
-}
 
-impl eframe::App for OrganCraftApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// The whole window, one frame. Separate from `eframe::App::ui` so tests can draw it.
+    pub(crate) fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        // Ctrl + mouse wheel zoom (craft fleet rule).
-        let zoom = ctx.input(|i| i.zoom_delta());
-        if (zoom - 1.0).abs() > f32::EPSILON {
-            ctx.set_zoom_factor((ctx.zoom_factor() * zoom).clamp(0.5, 3.0));
-        }
-        self.apply_skin(&ctx);
+        self.apply_appearance(&ctx);
         self.serve_control(&ctx);
-        let skin = SKINS[self.skin];
-        if let Some(e) = self.session.engine() {
-            let st = e.status();
-            self.peak_hold = (self.peak_hold * 0.9).max(st.peak);
-            self.midi_seen.resize(st.midi_ports.len(), 0);
-            self.midi_flash.resize(st.midi_ports.len(), 0.0);
-            for (i, p) in st.midi_ports.iter().enumerate() {
-                self.midi_flash[i] = if p.messages != self.midi_seen[i] {
-                    1.0
-                } else {
-                    self.midi_flash[i] * 0.85
-                };
-                self.midi_seen[i] = p.messages;
-            }
-            self.status = Some(st);
+        self.poll_load(&ctx);
+        self.refresh_status();
+        if self.session.engine().is_some() {
+            ctx.request_repaint_after(Duration::from_millis(33));
         }
-        ctx.request_repaint_after(Duration::from_millis(33));
+        let mut pending = self.shortcuts(&ctx);
+        let skin = *self.skin();
+
+        shell::menu_bar(ui, self, &mut pending);
+        shell::top_bar(ui, self, &mut pending);
+        match self.settings.status_bar {
+            StatusBar::Bottom => {
+                egui::Panel::bottom("status").show(ui, |ui| shell::status_bar(ui, self, &skin));
+            }
+            StatusBar::Top => {
+                egui::Panel::top("status").show(ui, |ui| shell::status_bar(ui, self, &skin));
+            }
+            StatusBar::Off => {}
+        }
+        if self.settings.tab_bar {
+            shell::tab_bar(ui, self);
+        }
+
         let snap = self.snapshot();
         let mut acts: Vec<Act> = Vec::new();
-
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("OrganCraft")
-                        .color(skin.accent)
-                        .size(24.0)
-                        .strong(),
-                );
-                ui.add_space(16.0);
-                ui.label(egui::RichText::new("Skin").color(skin.muted));
-                let before = self.skin;
-                egui::ComboBox::from_id_salt("skin")
-                    .selected_text(skin.name)
-                    .show_ui(ui, |ui| {
-                        for (i, s) in SKINS.iter().enumerate() {
-                            ui.selectable_value(&mut self.skin, i, s.name);
-                        }
-                    });
-                ui.add_space(16.0);
-                let volume = ui.label(egui::RichText::new("Volume").color(skin.muted));
-                let mut m = self.master;
-                if ui
-                    .add(egui::Slider::new(&mut m, 0.02..=1.0).show_value(false))
-                    .labelled_by(volume.id)
-                    .changed()
-                {
-                    self.master = m;
-                    if let Some(e) = self.session.engine() {
-                        e.set_master_gain(m);
-                    }
-                }
-                if before != self.skin || ui.input(|i| i.pointer.any_released()) {
-                    self.save_settings();
-                }
-            });
-            ui.add_space(4.0);
-        });
-
-        egui::Panel::bottom("status").show(ui, |ui| {
-            if let Some((port, _)) = &self.control {
-                ui.label(format!(
-                    "Control port {port} is open: agents on this computer can play this console."
-                ));
-            }
-            if let Some(err) = &self.control_error {
-                ui.colored_label(rgb(230, 70, 70), err);
-            }
-            if let Some(err) = &self.engine_error {
-                ui.colored_label(
-                    rgb(230, 70, 70),
-                    format!("Audio engine failed to start: {err}"),
-                );
-            }
-            if let Some(st) = &self.status {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} at {} Hz",
-                            st.audio_device, st.sample_rate
-                        ))
-                        .color(skin.muted)
-                        .size(12.0),
-                    );
-                    ui.separator();
-                    ui.label(egui::RichText::new(format!("{} voices", st.voices)).size(12.0));
-                    let (bar, _) = ui.allocate_exact_size(Vec2::new(170.0, 10.0), Sense::hover());
-                    ui.painter().rect_filled(bar, 3.0, skin.bed);
-                    let mut lit = bar;
-                    lit.set_width(bar.width() * self.peak_hold.clamp(0.0, 1.0));
-                    ui.painter().rect_filled(
-                        lit,
-                        3.0,
-                        if self.peak_hold > 0.9 {
-                            rgb(230, 70, 70)
-                        } else {
-                            skin.accent
-                        },
-                    );
-                    if st.dropped_messages > 0 {
-                        ui.colored_label(
-                            rgb(230, 70, 70),
-                            format!("{} dropped messages", st.dropped_messages),
-                        );
-                    }
-                    ui.separator();
-                    ui.label(egui::RichText::new("MIDI").color(skin.muted).size(12.0));
-                    if st.midi_ports.is_empty() {
-                        ui.label(egui::RichText::new("no inputs found").size(12.0));
-                    }
-                    for (i, p) in st.midi_ports.iter().enumerate() {
-                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                        let flash = self.midi_flash.get(i).copied().unwrap_or(0.0);
-                        let colour = if p.error.is_some() {
-                            rgb(230, 70, 70)
-                        } else {
-                            skin.bed.lerp_to_gamma(skin.accent, 0.25 + 0.75 * flash)
-                        };
-                        ui.painter().circle_filled(dot.center(), 4.5, colour);
-                        let text = match &p.error {
-                            None => format!("{} ({})", p.name, p.messages),
-                            Some(e) => format!("{}: {e}", p.name),
-                        };
-                        ui.label(egui::RichText::new(text).size(12.0));
-                    }
-                });
-            }
-        });
-
-        egui::Panel::left("library").show(ui, |ui| {
-            ui.set_width(250.0);
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new("LIBRARY")
-                    .color(skin.accent)
-                    .size(13.0)
-                    .strong(),
-            );
-            ui.add_space(4.0);
-            if self.library.is_empty() {
-                ui.label(
-                    egui::RichText::new(
-                        "No organs found in the GrandOrgue or OrganCraft organ folders.",
-                    )
-                    .color(skin.muted)
-                    .size(12.0),
-                );
-            }
-            egui::ScrollArea::vertical()
-                .max_height(ui.available_height() - 70.0)
-                .show(ui, |ui| {
-                    for entry in &self.library {
-                        let current = self.loaded_path.as_deref() == Some(entry.path.as_path());
-                        let title = egui::RichText::new(&entry.name)
-                            .size(14.0)
-                            .color(if current { skin.accent } else { skin.text });
-                        if ui
-                            .add(
-                                egui::Button::new(title)
-                                    .wrap()
-                                    .min_size(Vec2::new(236.0, 30.0))
-                                    .selected(current),
-                            )
-                            .clicked()
-                        {
-                            acts.push(Act::Load(entry.path.clone()));
-                        }
-                        ui.label(
-                            egui::RichText::new(format!("{} stops", entry.stops))
-                                .color(skin.muted)
-                                .size(11.0),
-                        );
-                        ui.add_space(6.0);
-                    }
-                });
-            ui.separator();
-            ui.label(
-                egui::RichText::new("Open another .organ file")
-                    .color(skin.muted)
-                    .size(11.0),
-            );
-            ui.horizontal(|ui| {
-                let edit =
-                    ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(170.0));
-                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.button("Load").clicked() || enter {
-                    acts.push(Act::Load(PathBuf::from(
-                        self.path_input.trim().trim_matches('"'),
-                    )));
-                }
-            });
-        });
-
         let mut pressed = None;
-        egui::CentralPanel::default().show(ui, |ui| {
-            let area = ui.max_rect().expand(8.0);
-            ui.painter().rect_filled(area, 0.0, skin.bg);
-            if skin.grain {
-                let mut y = area.top();
-                let mut k = 0u32;
-                while y < area.bottom() {
-                    let alpha = 10 + ((k * 37) % 23) as u8;
-                    ui.painter().line_segment(
-                        [Pos2::new(area.left(), y), Pos2::new(area.right(), y)],
-                        Stroke::new(1.0, Color32::from_black_alpha(alpha)),
-                    );
-                    y += 5.0 + ((k * 13) % 7) as f32;
-                    k += 1;
-                }
-            }
-            ui.add_space(6.0);
-            if let Some(err) = &self.error {
-                ui.colored_label(rgb(240, 90, 90), err);
-            }
-            let Some(r) = self.report.clone() else {
-                ui.add_space(40.0);
-                ui.label(
-                    egui::RichText::new("Choose an organ from the library.")
-                        .color(skin.text)
-                        .size(20.0),
-                );
-                return;
-            };
-            ui.label(
-                egui::RichText::new(&r.church_name)
-                    .color(skin.text)
-                    .size(30.0),
-            );
-            ui.label(
-                egui::RichText::new(format!(
-                    "{} stops  -  {} pipes  -  {:.0} MB of samples  -  loaded in {:.1} s",
-                    r.stops, r.pipes_loaded, r.sample_megabytes, r.seconds
-                ))
-                .color(skin.muted)
-                .size(12.5),
-            );
-            let line = ui.cursor().min;
-            ui.painter().line_segment(
-                [
-                    line + Vec2::new(0.0, 3.0),
-                    line + Vec2::new(ui.available_width(), 3.0),
-                ],
-                Stroke::new(1.5, skin.accent),
-            );
-            ui.add_space(10.0);
-            for note in r.problems.iter().chain(r.not_applied.iter()) {
-                ui.label(
-                    egui::RichText::new(format!("Note: {note}"))
-                        .color(skin.muted)
-                        .italics()
-                        .size(11.5),
-                );
-            }
-            ui.add_space(8.0);
-            egui::ScrollArea::both().show(ui, |ui| pressed = console(ui, &skin, &snap, &mut acts));
+        egui::CentralPanel::default().show(ui, |ui| match self.page {
+            Page::Console => pressed = self.console_page(ui, &skin, &snap, &mut acts),
+            Page::Library => pages::library(ui, self, &skin, &mut acts),
+            Page::Midi => pages::midi(ui, self, &skin),
+            Page::Settings => pages::settings(ui, self, &skin, &mut pending),
+            Page::Help => help::help_center(ui, &skin, &mut self.help_tab),
         });
+        shell::dialogs(&ctx, self, &skin, &mut pending, &mut acts);
 
         if pressed != self.mouse_key {
             if let Some((m, n)) = self.mouse_key {
@@ -999,7 +695,7 @@ impl eframe::App for OrganCraftApp {
         }
         for act in acts {
             match act {
-                Act::Load(path) => self.load(&path),
+                Act::Load(path) => self.begin_load(&path),
                 Act::Stop(i, on) => {
                     self.exec("stop.set", &json!({ "index": i, "on": on }));
                 }
@@ -1018,11 +714,104 @@ impl eframe::App for OrganCraftApp {
                 Act::AllStops(on) => {
                     self.exec("stop.set_all", &json!({ "on": on }));
                 }
-                Act::Panic => {
-                    self.exec("engine.panic", &json!({}));
-                }
+                Act::Panic => self.run(Action::Panic, &ctx),
             }
         }
+        for action in pending {
+            self.run(action, &ctx);
+        }
+    }
+
+    fn console_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        skin: &skins::Skin,
+        snap: &Snapshot,
+        acts: &mut Vec<Act>,
+    ) -> Option<(usize, u8)> {
+        let area = ui.max_rect().expand(8.0);
+        ui.painter().rect_filled(area, 0.0, skin.bg);
+        if skin.grain {
+            let mut y = area.top();
+            let mut k = 0u32;
+            while y < area.bottom() {
+                let alpha = 10 + ((k * 37) % 23) as u8;
+                ui.painter().line_segment(
+                    [Pos2::new(area.left(), y), Pos2::new(area.right(), y)],
+                    Stroke::new(1.0, Color32::from_black_alpha(alpha)),
+                );
+                y += 5.0 + ((k * 13) % 7) as f32;
+                k += 1;
+            }
+        }
+        ui.add_space(6.0);
+        shell::loading_line(ui, self, skin);
+        if let Some(err) = &self.error {
+            ui.colored_label(shell::ERROR, err);
+        }
+        let Some(r) = self.report.clone() else {
+            ui.add_space(40.0);
+            ui.label(
+                egui::RichText::new("No organ is loaded.")
+                    .color(skin.text)
+                    .size(22.0),
+            );
+            ui.add_space(8.0);
+            if ui.button("Open the Library (F3)").clicked() {
+                self.page = Page::Library;
+            }
+            return None;
+        };
+        ui.label(
+            egui::RichText::new(&r.church_name)
+                .color(skin.text)
+                .size(30.0),
+        );
+        ui.label(
+            egui::RichText::new(format!(
+                "{} stops  -  {} pipes  -  {:.0} MB of samples in memory  -  loaded in {:.1} s",
+                r.stops, r.pipes_loaded, r.sample_megabytes, r.seconds
+            ))
+            .color(skin.muted)
+            .size(13.5),
+        );
+        let line = ui.cursor().min;
+        ui.painter().line_segment(
+            [
+                line + Vec2::new(0.0, 3.0),
+                line + Vec2::new(ui.available_width(), 3.0),
+            ],
+            Stroke::new(1.5, skin.accent),
+        );
+        ui.add_space(10.0);
+        if !r.problems.is_empty() || !r.not_applied.is_empty() {
+            egui::CollapsingHeader::new(
+                egui::RichText::new(format!(
+                    "{} notes about this organ",
+                    r.problems.len() + r.not_applied.len()
+                ))
+                .color(skin.muted)
+                .size(13.5),
+            )
+            .id_salt("organ-notes")
+            .show(ui, |ui| {
+                for note in r.problems.iter().chain(r.not_applied.iter()) {
+                    ui.label(egui::RichText::new(note).color(skin.muted).size(13.0));
+                }
+            });
+        }
+        ui.add_space(8.0);
+        let mut pressed = None;
+        egui::ScrollArea::vertical()
+            .id_salt("console")
+            .show(ui, |ui| pressed = console::console(ui, skin, snap, acts));
+        pressed
+    }
+}
+
+impl eframe::App for OrganCraftApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
     }
 }
 
@@ -1032,7 +821,14 @@ fn smoke() -> bool {
     let health = Session::new().execute("craft.health", &json!({}));
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon.png"));
     let commands = organcraft_core::bus::catalog().len();
-    let ok = health.is_ok() && icon.is_ok() && commands > 0;
+    let unknown: Vec<&str> = actions::ACTIONS
+        .iter()
+        .filter_map(|a| a.command)
+        .filter(|id| organcraft_core::bus::find(id).is_none())
+        .collect();
+    let tabs: Vec<&str> = help::sections(help::HELP_MD).iter().map(|s| s.0).collect();
+    let help_ok = tabs == help::REQUIRED_TABS;
+    let ok = health.is_ok() && icon.is_ok() && commands > 0 && unknown.is_empty() && help_ok;
     println!(
         "{}",
         json!({
@@ -1040,6 +836,11 @@ fn smoke() -> bool {
             "health": health.map_err(|e| e.to_string()).ok(),
             "icon_decodes": icon.is_ok(),
             "commands": commands,
+            "menus": actions::MENUS,
+            "actions": actions::ACTIONS.len(),
+            "actions_through_catalog": actions::ACTIONS.iter().filter(|a| a.command.is_some()).count(),
+            "actions_naming_unknown_commands": unknown,
+            "help_tabs": tabs,
             "skins": SKINS.len(),
             "window_opened": false,
         })
@@ -1048,9 +849,10 @@ fn smoke() -> bool {
 }
 
 fn main() -> eframe::Result<()> {
-    // Arguments: [organ file] [--all-stops] [--control PORT] [--smoke]
+    // Arguments: [organ file] [--all-stops] [--control PORT] [--page NAME] [--smoke]
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut organ, mut all_stops, mut control_port, mut i) = (None, false, None, 0);
+    let mut page = None;
     while i < args.len() {
         match args[i].as_str() {
             "--smoke" => std::process::exit(i32::from(!smoke())),
@@ -1068,30 +870,44 @@ fn main() -> eframe::Result<()> {
                     }
                 }
             }
+            "--page" => {
+                i += 1;
+                let wanted = args.get(i).map(|s| s.to_ascii_lowercase());
+                page = Page::ALL
+                    .iter()
+                    .find(|(_, label, _)| {
+                        wanted
+                            .as_deref()
+                            .is_some_and(|w| label.to_ascii_lowercase().starts_with(w))
+                    })
+                    .map(|p| p.0);
+                if page.is_none() {
+                    eprintln!("--page needs one of: console, library, midi, settings, help");
+                    std::process::exit(2);
+                }
+            }
             other if other.starts_with("--") => {
                 eprintln!("unknown option {other}");
                 std::process::exit(2);
             }
-            path => organ = Some(path.trim_matches('"').to_owned()),
+            path => organ = Some(PathBuf::from(path.trim_matches('"'))),
         }
         i += 1;
     }
     let mut app = OrganCraftApp::new();
-    if let Some(path) = organ {
-        app.load(Path::new(&path));
+    app.all_stops_after_load = all_stops;
+    if let Some(p) = page {
+        app.page = p;
     }
-    // `--all-stops` starts with every stop drawn.
-    if all_stops
-        && app
-            .session
-            .engine()
-            .is_some_and(|e| e.status().organ.is_some())
-    {
-        app.exec("stop.set_all", &json!({ "on": true }));
+    if let Some(path) = organ.or_else(|| app.settings.last_organ.clone()) {
+        if organcraft_core::source::exists(&path) {
+            app.begin_load(&path);
+        }
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1360.0, 820.0])
+            .with_inner_size([1360.0, 860.0])
+            .with_min_inner_size([760.0, 480.0])
             .with_title("OrganCraft")
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon.png"))
@@ -1115,6 +931,7 @@ fn main() -> eframe::Result<()> {
                 }
                 cc.egui_ctx.set_fonts(fonts);
             }
+            shell::bump_type(&cc.egui_ctx);
             let mut app = app;
             if let Some(port) = control_port {
                 app.start_control(port, cc.egui_ctx.clone());
@@ -1125,97 +942,4 @@ fn main() -> eframe::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui_kittest::kittest::Queryable;
-    use egui_kittest::Harness;
-
-    /// A small two-manual organ with pedal, one coupler, one tremulant and one enclosure.
-    fn demo() -> Snapshot {
-        Snapshot {
-            stops: vec![
-                ("Subbas 16".into(), 0, false),
-                ("Principal 8".into(), 1, true),
-                ("Voix Celeste 8 (treble)".into(), 2, false),
-            ],
-            manuals: vec![
-                ("Pedal".into(), true, 36, 30),
-                ("Great".into(), false, 36, 56),
-                ("Swell".into(), false, 36, 56),
-            ],
-            couplers: vec![("II/I".into(), false)],
-            tremulants: vec![("Tremulant".into(), false)],
-            enclosures: vec![("Swell".into(), 1.0)],
-            keys_down: vec![vec![36], vec![60, 64], vec![]],
-        }
-    }
-
-    fn console_harness(skin: usize) -> Harness<'static, Vec<Act>> {
-        let snap = demo();
-        Harness::builder()
-            .with_size(Vec2::new(1500.0, 900.0))
-            .build_ui_state(
-                move |ui, acts: &mut Vec<Act>| {
-                    console(ui, &SKINS[skin], &snap, acts);
-                },
-                Vec::new(),
-            )
-    }
-
-    #[test]
-    fn console_draws_in_every_skin_with_named_knobs_and_keyboards() {
-        for skin in 0..SKINS.len() {
-            let mut h = console_harness(skin);
-            h.run();
-            for label in ["Subbas 16", "Principal 8", "Voix Celeste 8 (treble)"] {
-                h.get_by_label(label);
-            }
-            h.get_by_label("GREAT");
-            h.get_by_label("Pedal  -  MIDI channel 4");
-            h.get_by_label("Great  -  MIDI channel 1");
-            h.get_by_label("Swell  -  MIDI channel 2");
-            assert!(h.state().is_empty(), "drawing alone must not act");
-        }
-    }
-
-    #[test]
-    fn clicking_knobs_and_buttons_asks_for_the_matching_action() {
-        let mut h = console_harness(0);
-        h.run();
-        h.get_by_label("Subbas 16").click();
-        h.run();
-        h.get_by_label("Principal 8").click();
-        h.run();
-        h.get_by_label("Coupler II/I").click();
-        h.run();
-        h.get_by_label("Clear").click();
-        h.run();
-        h.get_by_label("Panic").click();
-        h.run();
-        assert_eq!(
-            h.state(),
-            &vec![
-                Act::Stop(0, true),
-                Act::Stop(1, false),
-                Act::Coupler(0, true),
-                Act::AllStops(false),
-                Act::Panic,
-            ]
-        );
-    }
-
-    #[test]
-    fn knob_faces_split_long_names_and_footages() {
-        assert_eq!(knob_lines("Principal 8"), ["Principal", "8"]);
-        assert_eq!(
-            knob_lines("Voix Celeste 8 (treble)"),
-            ["Voix", "Celeste", "8", "treble"]
-        );
-        assert_eq!(knob_lines("Tutti"), ["Tutti"]);
-    }
-
-    #[test]
-    fn smoke_check_passes() {
-        assert!(smoke());
-    }
-}
+mod tests;
