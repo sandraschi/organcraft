@@ -222,7 +222,7 @@ mod tests {
         assert!(init["result"]["capabilities"]["resources"].is_object());
         let list = rpc(&mut s, "resources/list", json!({}));
         let res = list["result"]["resources"].as_array().unwrap();
-        assert_eq!(res.len(), 8);
+        assert_eq!(res.len(), organcraft_core::skills::all().len());
         assert!(res
             .iter()
             .all(|r| r["uri"].as_str().unwrap().starts_with("skill://")));

@@ -54,6 +54,9 @@ carry the room; dry samples need a convolution reverb.
 
 ## Building your own
 
+The full how-to (pedalboard, swell shoe, practice console, positive and table organs, Vienna
+makerspaces, MakerCraft) is in organcraft-diy-building. In short:
+
 - A practice organ: MIDI pedalboard and two keyboards driving OrganCraft, with headphones. The
   cheapest path to playing Bach with feet.
 - A small real organ: a few ranks of wooden stopped flutes are within reach of a woodworker; wind

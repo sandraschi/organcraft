@@ -30,6 +30,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../skills/organcraft-organ-building/SKILL.md"),
     ),
     (
+        "organcraft-diy-building",
+        include_str!("../../../skills/organcraft-diy-building/SKILL.md"),
+    ),
+    (
         "organcraft-recording",
         include_str!("../../../skills/organcraft-recording/SKILL.md"),
     ),
@@ -98,7 +102,7 @@ mod tests {
     #[test]
     fn skills_meet_the_fleet_limits_and_name_themselves() {
         let skills = all();
-        assert_eq!(skills.len(), 8);
+        assert_eq!(skills.len(), 9);
         let mut total = 0;
         for s in &skills {
             assert!(
