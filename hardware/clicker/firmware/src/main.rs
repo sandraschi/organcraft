@@ -46,19 +46,30 @@ const X_ACCEL_STEPS: u32 = 1500;
 const X_HOME_FAST: u32 = 600;
 const X_HOME_SLOW: u32 = 4000;
 /// Crank: 3200 microsteps per turn. A press is half a turn plus the 6 degree over-centre plus
-/// 2 degrees into the stop; a release turns back half a turn plus 6 degrees, to top dead centre.
+/// 2 degrees into the stop. The rotor stops on the boss while the driver's count runs on by those
+/// 2 degrees; the release turns back by the same count, so the count and the top dead centre stay
+/// together press after press.
 const STEPS_PER_TURN: u32 = 3200;
 const CRANK_PRESS: u32 = STEPS_PER_TURN * (180 + 6 + 2) / 360;
-const CRANK_RELEASE: u32 = STEPS_PER_TURN * (180 + 6) / 360;
-/// From the index switch (the magnet at the side, 90 degrees after top dead centre) back to top
-/// dead centre. Fine-tune on the bench: home the module and look at the pin.
-const CRANK_INDEX_TO_TDC: u32 = STEPS_PER_TURN / 4;
+const CRANK_RELEASE: u32 = CRANK_PRESS;
+/// From the index edge forward to top dead centre. The magnet faces the Hall switch with the pin
+/// 33.75 degrees before the top (300 microsteps); homing finds the edge of the switch's zone
+/// that it meets turning forward, which is a few degrees earlier, so fine-tune this on the bench:
+/// home the module and look at the pin.
+const CRANK_INDEX_TO_TDC: u32 = 300;
+/// The longest forward turn from the index to the top that still counts as plausible.
+const CRANK_INDEX_MAX: u32 = STEPS_PER_TURN / 6;
+
+/// Microsteps for a crank angle.
+const fn degrees(d: u32) -> u32 {
+    STEPS_PER_TURN * d / 360
+}
 const CRANK_C0: u32 = 600;
 const CRANK_CMIN: u32 = 55;
 const CRANK_ACCEL_STEPS: u32 = 300;
 const CRANK_HOME_INTERVAL: u32 = 500;
 /// Bench test: set both to false to run one natural plunger module on its own, without the
-/// carriage and without the sharp module (see ELECTRONICS.md, section 6).
+/// carriage and without the sharp module (see ELECTRONICS.md, section 7).
 const CARRIAGE_FITTED: bool = true;
 const SHARP_FITTED: bool = true;
 /// Pulse width for STEP (the TMC2209 needs about 100 ns; at 125 MHz this is 0.4 us).
@@ -159,10 +170,13 @@ impl Crank<'_> {
         }
     }
 
-    /// Find the index (magnet at the side), always approaching it forwards, then turn back to
-    /// top dead centre. The crank can only move between its stop and the switch block, so a
-    /// forward search finds the index unless the crank was already past it; then it stalls
-    /// gently on the stop and a backward search finds it.
+    /// Find the index and go to top dead centre. The index lies 33.75 degrees before the top,
+    /// so the search turns backwards first: from key-up that lifts the plunger slightly and never
+    /// lowers it onto the key, and from a key held over centre it lifts the key on the way. The
+    /// crank can only move between its stop (pin 186 degrees) and the Hall block (pin about
+    /// -59 degrees), so a crank that started beyond the index stalls gently on the block and is
+    /// then found turning forwards. The final approach is always forwards, onto the same edge of
+    /// the switch's zone, whatever its width.
     async fn home(&mut self) -> bool {
         if !self.fitted {
             self.homed = false;
@@ -170,36 +184,11 @@ impl Crank<'_> {
         }
         self.axis.enable(true);
         Timer::after(Duration::from_millis(2)).await;
-        let index = &self.index;
-        let quarter = STEPS_PER_TURN / 4;
-        let mut found = None;
-        if index.is_high() {
-            found = self
-                .axis
-                .seek(true, CRANK_HOME_INTERVAL, 3 * quarter, || index.is_low())
-                .await;
-        }
-        if found.is_none() {
-            // Past the index (or sitting on it): go back beyond it, then approach forwards.
-            let back = self
-                .axis
-                .seek(false, CRANK_HOME_INTERVAL, 3 * quarter, || index.is_low())
-                .await;
-            if back.is_some() {
-                let _ = self
-                    .axis
-                    .seek(false, CRANK_HOME_INTERVAL, quarter / 3, || false)
-                    .await;
-                found = self
-                    .axis
-                    .seek(true, CRANK_HOME_INTERVAL, quarter, || index.is_low())
-                    .await;
-            }
-        }
-        if found.is_some() {
+        let found = self.find_index().await;
+        if found {
             self.axis
                 .run(
-                    false,
+                    true,
                     Ramp::new(
                         CRANK_INDEX_TO_TDC,
                         CRANK_HOME_INTERVAL,
@@ -210,9 +199,50 @@ impl Crank<'_> {
                 .await;
         }
         self.axis.enable(false);
-        self.homed = found.is_some();
+        self.homed = found;
         self.down = false;
         self.homed
+    }
+
+    /// Leaves the crank just inside the index zone, entered turning forwards.
+    async fn find_index(&mut self) -> bool {
+        let index = &self.index;
+        if index.is_high() {
+            // Backwards to the zone (at most 186 + 34 degrees from the stop) ...
+            let back = self
+                .axis
+                .seek(false, CRANK_HOME_INTERVAL, degrees(240), || index.is_low())
+                .await;
+            // ... or, if the crank started beyond it and stalled on the Hall block, forwards.
+            if back.is_none()
+                && self
+                    .axis
+                    .seek(true, CRANK_HOME_INTERVAL, degrees(60), || index.is_low())
+                    .await
+                    .is_none()
+            {
+                return false;
+            }
+        }
+        // In the zone: leave it backwards, a few degrees more, then enter it forwards.
+        if self
+            .axis
+            .seek(false, CRANK_HOME_INTERVAL, degrees(45), || index.is_high())
+            .await
+            .is_none()
+        {
+            return false;
+        }
+        let _ = self
+            .axis
+            .seek(false, CRANK_HOME_INTERVAL, degrees(3), || false)
+            .await;
+        self.axis
+            .seek(true, CRANK_HOME_INTERVAL, CRANK_INDEX_MAX, || {
+                index.is_low()
+            })
+            .await
+            .is_some()
     }
 }
 

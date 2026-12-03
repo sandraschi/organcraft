@@ -55,8 +55,9 @@ hardware yet.**
   label these pins differently: check your board's table before you power it.
 - **EN pull-ups**: a 10 k resistor from each EN pin to 3.3 V keeps every driver off while the Pico
   boots or is being flashed, so no motor twitches.
-- **Hall switches**: DRV5023 TO-92, branded face towards the crank rim, at the block beside the
-  disc (a quarter turn after the top); legs: 1 VCC (3.3 V), 2 GND, 3 OUT. The south pole of the
+- **Hall switches**: DRV5023 TO-92, branded face towards the crank rim, in the block at the side
+  of the disc (3 o'clock seen from the front); the magnet passes it when the pin is about 34
+  degrees before the top. Legs: 1 VCC (3.3 V), 2 GND, 3 OUT. The south pole of the
   magnet faces the sensor.
 - **Never plug or unplug a motor while the 12 V supply is on**: it destroys stepper drivers.
 
@@ -90,7 +91,7 @@ of a millimetre from the end-stop, from 0 to 100000 (1000 mm).
 
 | Command | Does |
 |---|---|
-| `H` | home: release any key, both cranks to the top (index found with the Hall switch), then the carriage to the end-stop |
+| `H` | home: release any key, both cranks to the top (index found with the Hall switch, searching backwards so no plunger goes down), then the carriage to the end-stop |
 | `O <x0> <octave> [pc]` | key layout: key 0 at `x0`, octave width (for example `16400` = 164 mm, at most `30000`), pitch class of key 0 (0 = C, default) |
 | `X<n> <x>` | set key n's position after checking it by eye |
 | `G <x>` | move the carriage to `x` without pressing (for teaching) |
@@ -139,8 +140,9 @@ keyboard key, or a key strip on a hinge):
 1. In `src/main.rs`, set `CARRIAGE_FITTED` and `SHARP_FITTED` to `false`, flash, and wire the
    natural crank driver and its Hall switch only.
 2. Send `H`: the natural crank finds its index and answers `ok H`. Check that the pin then sits
-   straight above the shaft. If not, adjust `CRANK_INDEX_TO_TDC` (microsteps from the index back
-   to the top, 3200 per turn, nominally 800) and flash again.
+   straight above the shaft. If not, adjust `CRANK_INDEX_TO_TDC` (microsteps forward from the
+   index to the top, 3200 per turn, nominally 300 minus half the switch's zone) and flash again.
+   The plunger must not touch the key during `H`.
 3. Hold the module over the key so that the tip rests 6 mm above it, send `P0` and `R0`. The key
    goes down and comes up; nothing moves sideways because there is no carriage.
 4. With the key down, check that the lug rests on the stop boss and that the crank does not creep

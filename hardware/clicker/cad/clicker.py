@@ -56,6 +56,10 @@ class P:
     carriage_w: float = 70.0
     carriage_h: float = 80.0
     over_centre_deg: float = 6.0  # the crank stops this far past bottom dead centre
+    # Crank angle (clockwise from top dead centre) at which the index magnet faces the Hall
+    # switch. Before the top, so homing from key-up turns the plunger up-and-back, never onto
+    # the key (1.6 mm of drop against a 6 mm rest gap). 300 microsteps of 3200.
+    index_deg: float = -33.75
     clearance: float = 0.25
     # Module stack-up, in module coordinates (z = 0 at the bottom of the module plate).
     yoke_slot_from_bottom: float = 70.0
@@ -188,6 +192,19 @@ class P:
             out.append(f"the sharp module (back edge {module_back:.0f}) is too close to the belt ({self.belt_y:.0f})")
         if self.natural_press_y - 21 < -10:
             out.append("the natural module overhangs the front of the keys by more than 10 mm")
+        # Over-centre stop: the boss must meet the lug's side face, not miss it or hit the disc.
+        stop_r = self.disc_r + 3.5
+        reach = stop_r * math.cos(math.asin((LUG_W / 2 + STOP_D / 2) / stop_r))
+        if not self.disc_r <= reach <= self.disc_r + 4.5:
+            out.append(f"the stop boss meets the lug at radius {reach:.1f}, off the lug ({self.disc_r:g} to {self.disc_r + 4.5:g})")
+        if not 2.0 <= self.over_centre_deg <= 15.0:
+            out.append(f"over_centre_deg {self.over_centre_deg:g} is outside 2 to 15: the hold is too weak or the release too slow")
+        # Homing turns the crank back to the index: the tip must stay off the key.
+        drop = self.crank_r * (1 - math.cos(math.radians(self.index_deg)))
+        if drop >= self.rest_gap - 1.0:
+            out.append(f"homing lowers the tip {drop:.1f} mm, too close to the {self.rest_gap:g} mm rest gap")
+        if not -55.0 <= self.index_deg <= -10.0:
+            out.append(f"index_deg {self.index_deg:g} is outside -55 to -10 (the Hall block stops the lug near -59)")
         return out
 
 
@@ -327,6 +344,22 @@ def carriage(p: P):
     return diff(union(plate, *clamps, arm), *cuts)
 
 
+LUG_W = 6.0  # crank lug width
+STOP_D = 6.0  # stop boss diameter
+
+
+def stop_boss_deg(p: P) -> float:
+    """Angle of the stop boss centre (clockwise from the top) at which the lug's side face touches
+    the boss exactly when the pin is over_centre_deg past bottom dead centre."""
+    stop_r = p.disc_r + 3.5
+    return p.over_centre_deg + math.degrees(math.asin((LUG_W / 2 + STOP_D / 2) / stop_r))
+
+
+def magnet_offset_deg(p: P) -> float:
+    """Where the magnet sits on the disc, clockwise from the pin: the Hall switch is at 90 deg."""
+    return 90.0 - p.index_deg
+
+
 def module_plate(p: P):
     """Plunger module body. The motor bolts to the back (+y) of the plate; in front of it come the
     hub and crank disc (y -1 to -15) and then the yoke (y -16 to -26) in one tall guide at the
@@ -340,9 +373,9 @@ def module_plate(p: P):
     guide = box(24, 30 + 0.01, 20, (-12, -30, 0))
     flange = box(42, 30, 5, (-21, -25 + 0.01, H - 0.01))
     hall = box(3.5, 17, 14, (p.disc_r + 1.5, -16.5, cz - 7))
-    ang = math.radians(25)
     stop_r = p.disc_r + 3.5  # boss edge 0.5 mm outside the rim; the lug (to r + 4) still lands on it
-    stop = cyl(6, 15.0 + 0.01, (stop_r * math.sin(ang), 0.01, cz + stop_r * math.cos(ang)), axis="y")
+    ang = math.radians(stop_boss_deg(p))
+    stop = cyl(STOP_D, 15.0 + 0.01, (stop_r * math.sin(ang), 0.01, cz + stop_r * math.cos(ang)), axis="y")
     stop.apply_translation((0, -15.0, 0))
     part = union(plate, guide, flange, hall, stop)
     cuts = [box(10.6, 10.6, 22, (-5.3, -26.3, -1))]
@@ -361,18 +394,21 @@ def module_spacer(p: P):
 
 def crank_disc(p: P):
     """Crank on the motor shaft (5 mm D-shaft, M3 grub screw in the hub). The pin is an M3
-    shoulder screw with a 4 mm shoulder at crank_r; the index magnet (4 x 2 mm) sits in the rim at
-    the pin's angle; the lug opposite the pin lands on the plate's stop boss just past bottom dead
+    shoulder screw with a 4 mm shoulder at crank_r; the index magnet (4 x 2 mm) sits in the rim,
+    placed so that it faces the Hall switch when the pin is at index_deg; the lug opposite the pin lands on the plate's stop boss just past bottom dead
     centre. Printed face down; mounted hub towards the motor."""
     d, t = 2 * p.disc_r, 6.0
     disc = cyl(d, t, (0, 0, 0))
     hub = cyl(12, 8, (0, 0, t - 0.01))
-    lug = box(6, 4.5, t, (-3, -p.disc_r - 4.0, 0))
+    lug = box(LUG_W, 4.5, t, (-LUG_W / 2, -p.disc_r - 4.0, 0))
     part = union(disc, hub, lug)
     shaft = diff(cyl(5.2, 30, (0, 0, -1)), box(10, 10, 30, (-5, 2.0, -1)))
     grub = cyl(2.8, 10, (0, 0, t + 4), axis="y")
     pin = cyl(2.6, 20, (0, p.crank_r, -1))
     magnet = cyl(4.3, 3.0, (0, p.disc_r - 2.6, t / 2), axis="y")
+    # Seen from the disc side (hub towards the motor), clockwise on the module is anticlockwise
+    # about the disc's own +z, so a positive rotation puts the magnet clockwise from the pin.
+    magnet.apply_transform(trimesh.transformations.rotation_matrix(math.radians(magnet_offset_deg(p)), (0, 0, 1)))
     return diff(part, shaft, grub, pin, magnet)
 
 
@@ -566,7 +602,7 @@ def sheet_module(p: P):
     # Three states: key up (pin at top), key down (pin just past the bottom, lug on the stop),
     # and the index position (pin at the side, magnet passing the Hall switch).
     states = ((90.0, "key up: top dead centre"), (-90.0 - oc, f"key down: {oc:g} deg past bottom,\nlug resting on the stop"),
-              (0.0, "index: magnet at the Hall switch,\n90 deg after top dead centre"))
+              (90.0 - p.index_deg, f"index: magnet at the Hall switch,\npin {-p.index_deg:g} deg before top dead centre"))
     for i, (ang, name) in enumerate(states):
         ox = i * 150
         ax.add_patch(plt.Rectangle((ox - 21, 0), 42, H, fc=PRINT, ec=INK, lw=0.7, alpha=0.4))
@@ -576,12 +612,13 @@ def sheet_module(p: P):
         a = math.radians(ang)
         px, pz = ox + p.crank_r * math.cos(a), cz + p.crank_r * math.sin(a)
         ax.add_patch(plt.Circle((px, pz), p.pin_d / 2, fc=STEEL, ec=INK, lw=0.4))
-        # magnet at the pin's angle on the rim, lug opposite
-        ax.add_patch(plt.Circle((ox + (p.disc_r - 1.5) * math.cos(a), cz + (p.disc_r - 1.5) * math.sin(a)), 1.6, fc="#c62828", ec="none"))
+        # magnet on the rim (clockwise from the pin by the index offset), lug opposite the pin
+        ma = a - math.radians(magnet_offset_deg(p))
+        ax.add_patch(plt.Circle((ox + (p.disc_r - 1.5) * math.cos(ma), cz + (p.disc_r - 1.5) * math.sin(ma)), 1.6, fc="#c62828", ec="none"))
         la = a + math.pi
         ax.add_patch(plt.Circle((ox + (p.disc_r + 2) * math.cos(la), cz + (p.disc_r + 2) * math.sin(la)), 2.5, fc="#555555", ec=INK, lw=0.4))
-        # stop boss, 25 deg clockwise from the top
-        sa = math.radians(90 - 25)
+        # stop boss, clockwise from the top
+        sa = math.radians(90 - stop_boss_deg(p))
         ax.add_patch(plt.Circle((ox + (p.disc_r + 3.5) * math.cos(sa), cz + (p.disc_r + 3.5) * math.sin(sa)), 3, fc="#7a7a7a", ec=INK, lw=0.4))
         # Hall switch at the side (3 o'clock)
         ax.add_patch(plt.Rectangle((ox + p.disc_r + 1.5, cz - 2.7), 1.6, 5.4, fc="black"))
