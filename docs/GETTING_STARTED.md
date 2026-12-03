@@ -21,6 +21,10 @@ From source (Rust stable): `.\start.ps1` starts the window; `just ci` runs all c
 
 ## 2. Get an organ
 
+The first time OrganCraft starts, a short welcome takes you through this page in the app:
+your organs, a sound check, the assistant and a tour. Skip leaves it; Help > Welcome and Setup
+brings it back.
+
 OrganCraft plays sample sets in the GrandOrgue format (`.organ` files, or `.orgue` packages).
 None is included. Open **Find Organs (F7)**: free sets come first. Lars Palo's Piteå School of
 Music and Bureå sets are free (CC BY-SA), small enough to try and well made. Download a set from

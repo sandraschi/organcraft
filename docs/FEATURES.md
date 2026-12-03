@@ -76,6 +76,7 @@ level the engine reports.
 | Divisions wrap into rows to fit the window; long stop names shrink to fit the knob | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light, or follow the system; painted sun and moon switch; serif face; all settings saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
 | Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 576 crates), About | organcraft-app | Implemented |
+| First-run welcome in five steps (organs, sound check with a test note, MIDI inputs, assistant and voices, tour); Skip at any step; Help > Welcome and Setup reopens it | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
 | Edit > Undo and Redo of stop changes | organcraft-app | Planned (shown disabled) |

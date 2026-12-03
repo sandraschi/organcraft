@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-03 First-run welcome: five short steps (welcome, your organs with Load and the free Piteå and Bureå sets, sound check with a test note and the MIDI inputs, the assistant and its voices, a tour of the pages and keys). Shown once; Skip at any step; again from Help > Welcome and Setup. README split into a hub and pages under `docs/` (about, getting started, features by area, CLI and MCP, architecture, other organ apps, so you want to be an organist, glossary).
+
 - 2026-12-03 Organ page (F10): photographs from the sample set (those on its info page first, thumbnails to switch), the `[Organ]` facts (builder, year, place, recording, licence), the stop list by division with pitch and family, and the history from the set's info page as plain paragraphs. New read-only command `organ.info` (56 commands). The chat's context meter no longer draws a round blob over its text. README screenshots (console with pedalboard, score with cursor, organ, music, demo). 108 tests.
 
 ## [0.1.0] - 2026-12-03

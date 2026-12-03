@@ -281,3 +281,48 @@ fn shots() {
             .expect("save");
     }
 }
+
+#[test]
+fn the_welcome_walks_through_its_steps_and_finishes_once() {
+    let mut app = OrganCraftApp::headless(Settings::default());
+    app.onboard.start();
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1400.0, 900.0))
+        .build_ui_state(
+            |ui, app: &mut OrganCraftApp| {
+                let skin = *app.skin();
+                let mut acts = Vec::new();
+                crate::onboard::wizard(ui, app, &skin, &mut acts);
+            },
+            app,
+        );
+    h.run();
+    h.get_by_label("Welcome to OrganCraft");
+    h.get_by_label("Set up OrganCraft").click();
+    h.run();
+    h.get_by_label("Your organs");
+    h.get_by_label("Next").click();
+    h.run();
+    h.get_by_label("Sound and keyboards");
+    h.get_by_label("Next").click();
+    h.run();
+    h.get_by_label("The assistant");
+    h.get_by_label("Back").click();
+    h.run();
+    h.get_by_label("Sound and keyboards");
+    h.get_by_label("Next").click();
+    h.run();
+    h.get_by_label("Next").click();
+    h.run();
+    h.get_by_label("A quick tour");
+    assert!(!h.state().settings.onboarded);
+    h.get_by_label("Start playing").click();
+    h.run();
+    assert!(!h.state().onboard.open);
+    assert!(h.state().settings.onboarded);
+    assert_eq!(
+        h.state().page,
+        Page::Library,
+        "no organ loaded: the Library comes next"
+    );
+}

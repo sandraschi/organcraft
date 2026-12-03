@@ -42,6 +42,7 @@ pub(crate) enum Action {
     ShowHelpCenter,
     CommandPalette,
     KeyboardShortcuts,
+    Welcome,
     GettingStarted,
     Usage,
     Tips,
@@ -286,7 +287,8 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Keyboard Shortcuts...",
         sc(NONE, Key::F1),
     ),
-    a(Action::GettingStarted, "Help", "Getting Started...", None).sep(),
+    a(Action::Welcome, "Help", "Welcome and Setup...", None).sep(),
+    a(Action::GettingStarted, "Help", "Getting Started...", None),
     a(Action::Usage, "Help", "Usage (GUI, CLI & MCP)...", None),
     a(Action::Tips, "Help", "Tips & Tricks...", None),
     a(

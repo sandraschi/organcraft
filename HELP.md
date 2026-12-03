@@ -6,8 +6,9 @@ section below is one tab there.
 
 ## Get Started
 
-1. Start `organcraft`. It reopens the organ you used last. The first time, the Console is empty
-   and the Library lists the organs it found.
+1. Start `organcraft`. It reopens the organ you used last. The first time, a short welcome walks
+   you through your organs, a sound check, the assistant and the pages; Skip leaves it at any
+   step, and Help > Welcome and Setup brings it back.
 2. Pick an organ in the Library (F3) and press Load. A progress bar shows while the samples are
    read; a large organ takes a few seconds and several GB of memory.
 3. Draw stops on the Console (F2): click a drawknob to pull it out (lit) or push it in.

@@ -23,6 +23,7 @@ mod help;
 mod library;
 mod llm_page;
 mod music;
+mod onboard;
 mod organ_page;
 mod pages;
 mod score;
@@ -109,6 +110,8 @@ pub(crate) struct Settings {
     pub last_organ: Option<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub extra_folders: Vec<PathBuf>,
+    /// The first-run welcome has been finished or skipped.
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +127,7 @@ impl Default for Settings {
             last_organ: None,
             recent: Vec::new(),
             extra_folders: Vec::new(),
+            onboarded: false,
         }
     }
 }
@@ -200,6 +204,7 @@ pub(crate) struct OrganCraftApp {
     pub music: music::MusicState,
     pub score: score::ScoreState,
     pub organ_page: organ_page::OrganPageState,
+    pub onboard: onboard::Onboard,
     pub llm: llm_page::LlmState,
     pub chat: chat_dock::ChatDock,
 }
@@ -247,6 +252,7 @@ impl OrganCraftApp {
             music: music::MusicState::default(),
             score: score::ScoreState::default(),
             organ_page: organ_page::OrganPageState::default(),
+            onboard: onboard::Onboard::default(),
             llm: llm_page::LlmState::default(),
             chat: chat_dock::ChatDock::default(),
         }
@@ -271,6 +277,7 @@ impl OrganCraftApp {
         if app.library.is_empty() {
             app.page = Page::Library;
         }
+        app.onboard.open = !app.settings.onboarded;
         app
     }
 
@@ -660,6 +667,7 @@ impl OrganCraftApp {
             }
             Action::KeyboardShortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::GettingStarted => self.show_help("Get Started"),
+            Action::Welcome => self.onboard.start(),
             Action::Tips => self.show_help("Tips & Tricks"),
             Action::Pitfalls => self.show_help("Pitfalls & Safety"),
             Action::Planned => self.show_help("Planned Extensions"),
@@ -887,6 +895,7 @@ impl OrganCraftApp {
         music::poll(self);
         self.llm.poll();
         self.chat_step(&ctx);
+        onboard::tick(self, &ctx);
         if self.music.download.is_some()
             || self.llm.models_task.is_some()
             || self.llm.test_task.is_some()
@@ -922,6 +931,7 @@ impl OrganCraftApp {
         let mut acts: Vec<Act> = Vec::new();
         let mut pressed = None;
         egui::CentralPanel::default().show(ui, |ui| match self.page {
+            _ if self.onboard.open => onboard::wizard(ui, self, &skin, &mut acts),
             Page::Console => pressed = self.console_page(ui, &skin, &snap, &mut acts),
             Page::Library => pages::library(ui, self, &skin, &mut acts),
             Page::Midi => pages::midi(ui, self, &skin),
@@ -1149,7 +1159,9 @@ fn main() -> eframe::Result<()> {
     let mut app = OrganCraftApp::new();
     app.all_stops_after_load = all_stops;
     if let Some(p) = page {
+        // Asking for a page skips the welcome this time (scripts, screenshots).
         app.page = p;
+        app.onboard.open = false;
     }
     if let Some(path) = organ.or_else(|| app.settings.last_organ.clone()) {
         if organcraft_core::source::exists(&path) {
