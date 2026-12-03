@@ -1,0 +1,253 @@
+{
+  "manifest_version": "0.2",
+  "name": "organcraft",
+  "display_name": "OrganCraft",
+  "version": "__VERSION__",
+  "description": "OrganCraft MCP server: play GrandOrgue sample sets, registration, MIDI library and player, sheet music, organ skills (55 tools).",
+  "author": {
+    "name": "Sandra Schipal",
+    "url": "https://github.com/sandraschi"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sandraschi/organcraft"
+  },
+  "license": "MIT OR Apache-2.0",
+  "server": {
+    "type": "binary",
+    "entry_point": "organcraft-mcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/organcraft-mcp.exe",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ]
+  },
+  "tools": [
+    {
+      "name": "craft_health",
+      "description": "Is the server alive, and which version."
+    },
+    {
+      "name": "craft_status",
+      "description": "Engine status: audio device, loaded organ, voices, peak level, MIDI ports."
+    },
+    {
+      "name": "sample_inspect",
+      "description": "Format, loop points and cue points of one WAV sample."
+    },
+    {
+      "name": "odf_summary",
+      "description": "Console of a .organ definition file, without loading samples."
+    },
+    {
+      "name": "temperament_table",
+      "description": "Cent table of a temperament (equal, pythagorean, meantone, werckmeister, vallotti, just)."
+    },
+    {
+      "name": "preset_list",
+      "description": "Built-in instrument presets."
+    },
+    {
+      "name": "organ_check",
+      "description": "Read every pipe of an organ into memory and report problems, without sounding it."
+    },
+    {
+      "name": "organ_load",
+      "description": "Load an organ into the live engine. Opens the audio device and all MIDI inputs on first use."
+    },
+    {
+      "name": "package_organs",
+      "description": "Organs inside a GrandOrgue package (.orgue), each with the path that loads it."
+    },
+    {
+      "name": "organ_console",
+      "description": "Manuals, stops, couplers, tremulants and enclosures of the loaded organ, with their state."
+    },
+    {
+      "name": "stop_set",
+      "description": "Draw or retire one stop."
+    },
+    {
+      "name": "stop_set_all",
+      "description": "Draw or retire every stop."
+    },
+    {
+      "name": "coupler_set",
+      "description": "Switch one coupler."
+    },
+    {
+      "name": "tremulant_set",
+      "description": "Switch one tremulant."
+    },
+    {
+      "name": "enclosure_set",
+      "description": "Move one swell enclosure."
+    },
+    {
+      "name": "key_press",
+      "description": "Hold a key down until key.release or engine.panic."
+    },
+    {
+      "name": "key_release",
+      "description": "Release a held key."
+    },
+    {
+      "name": "key_play",
+      "description": "Press a key, hold it, release it, and report the level heard while it was held."
+    },
+    {
+      "name": "engine_panic",
+      "description": "Release every key at once."
+    },
+    {
+      "name": "engine_gain",
+      "description": "Set the master gain."
+    },
+    {
+      "name": "capture_tiers",
+      "description": "Ways to press keys when sampling a real organ, and what is built for each."
+    },
+    {
+      "name": "capture_plan",
+      "description": "Timed press and release schedule for sampling one stop across a key range."
+    },
+    {
+      "name": "capture_inputs",
+      "description": "Audio inputs (microphones, interfaces) and the format each would record in."
+    },
+    {
+      "name": "capture_record_start",
+      "description": "Start recording an audio input to a 32-bit float WAV file. One take at a time."
+    },
+    {
+      "name": "capture_record_status",
+      "description": "Length, peak level and dropped samples of the take being recorded."
+    },
+    {
+      "name": "capture_record_stop",
+      "description": "Stop the take, finish the file and report what was recorded."
+    },
+    {
+      "name": "midi_list",
+      "description": "MIDI files in the library, with title, composer, source and licence."
+    },
+    {
+      "name": "midi_info",
+      "description": "Voices, ranges and length of one MIDI file, and which manual each voice goes to on the loaded organ."
+    },
+    {
+      "name": "midi_import",
+      "description": "Add a .mid file, or every .mid in a folder, to the library. Files that do not parse are skipped and listed."
+    },
+    {
+      "name": "midi_update",
+      "description": "Change the title, composer, licence or notes of a library entry."
+    },
+    {
+      "name": "midi_delete",
+      "description": "Remove an entry and its file from the library."
+    },
+    {
+      "name": "midi_play",
+      "description": "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal."
+    },
+    {
+      "name": "player_stop",
+      "description": "Stop playback and release the keys the player holds."
+    },
+    {
+      "name": "player_pause",
+      "description": "Pause or resume playback."
+    },
+    {
+      "name": "player_tempo",
+      "description": "Change the playback speed while playing."
+    },
+    {
+      "name": "player_status",
+      "description": "What is playing, position, length, tempo and keys held."
+    },
+    {
+      "name": "music_catalogue",
+      "description": "Free organ music from the Mutopia Project (Public Domain or Creative Commons), searchable."
+    },
+    {
+      "name": "music_refresh",
+      "description": "Fetch the current organ catalogue from mutopiaproject.org (about 19 pages)."
+    },
+    {
+      "name": "music_download",
+      "description": "Download a Mutopia piece into the MIDI library (a zipped set becomes one entry per movement)."
+    },
+    {
+      "name": "organs_catalogue",
+      "description": "Sample sets and where their makers offer them: free, demo, or commercial ODFs. Opens nothing, downloads nothing."
+    },
+    {
+      "name": "registration_presets",
+      "description": "Registration presets and what each draws."
+    },
+    {
+      "name": "registration_preview",
+      "description": "The stops and couplers a preset would draw on the loaded organ, without drawing them."
+    },
+    {
+      "name": "registration_apply",
+      "description": "Set the loaded organ to a preset: retire all, then draw the preset's stops and couplers."
+    },
+    {
+      "name": "organcraft_skill_list",
+      "description": "Bundled skills: how to use OrganCraft and know-how about organs, registration, repertoire, MIDI, sample sets, building, recording, theatre organ and Hammond."
+    },
+    {
+      "name": "organcraft_skill_read",
+      "description": "Read one bundled skill (also served as MCP resource skill://<name>/SKILL.md)."
+    },
+    {
+      "name": "llm_status",
+      "description": "Chosen LLM provider and model, every provider with where its key would come from (never the key), and whether chat can send."
+    },
+    {
+      "name": "llm_models",
+      "description": "Models the chosen (or named) provider offers. Local providers must answer within 2 s."
+    },
+    {
+      "name": "llm_select",
+      "description": "Choose the chat provider and model. Keys are set in the app only."
+    },
+    {
+      "name": "llm_test",
+      "description": "Send one short message to the chosen model and report the reply and the time it took."
+    },
+    {
+      "name": "speech_status",
+      "description": "Which voice service answers (SpeechCraft first, speech-mcp as fallback; both Gemini 3.8 Flash TTS) and the persona's voice and delivery style."
+    },
+    {
+      "name": "speech_say",
+      "description": "Say a text aloud on this computer's speakers, in a persona's voice and delivery style (SpeechCraft) or voice only (speech-mcp). Returns when it has been spoken."
+    },
+    {
+      "name": "speech_stop",
+      "description": "Stop speaking."
+    },
+    {
+      "name": "sheet_export",
+      "description": "Engrave a library entry or a MIDI file as organ sheet music (right hand, left hand, pedal) and write it as SVG."
+    },
+    {
+      "name": "demo_list",
+      "description": "The demo programme: famous organ pieces with a registration for each."
+    },
+    {
+      "name": "demo_play",
+      "description": "Play a demo piece on the loaded organ (downloads it from Mutopia the first time)."
+    }
+  ]
+}
