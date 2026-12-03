@@ -21,7 +21,7 @@ of real organs, and model instruments that were never sampled. It subsumes `gran
 - **Knows the organ**: the set's photographs, stop list and history; nine skills on
   registration, repertoire, building and theatre organs; an assistant with personas, Johann
   Sebastian in Baroque German among them, that can also read its answers aloud.
-- **Works with agents**: 56 commands for the CLI, MCP clients and the assistant, in a headless
+- **Works with agents**: 64 commands for the CLI, MCP clients and the assistant, in a headless
   session or in the open window.
 - **Will record organs**: a capture workflow for making new sample sets is under way.
 

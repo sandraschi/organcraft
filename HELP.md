@@ -77,6 +77,11 @@ Settings > Library.
 - **Organ (F10).** The loaded organ as its sample set describes it: photographs (click a
   thumbnail), builder, year, place, recording and licence, the stop list by division with pitch
   and family (drawn stops in gold), and the history from the set's own info page.
+- **Sample Set (F11).** For making your own sample set: the ledger as a board, a column per
+  stage (Planned, Recorded, Needs retake, Edited, Reviewed, In the ODF) and a card per block (a
+  rank over a range of notes). Drag a card to move it; a move that skips a stage is refused and
+  says why. Click a card to accept or reject its takes and log a new one. The Needs retake column
+  and the Next visit list are what the next session at the organ has to record.
 - **LLM & AI (F8).** Choose the model: Ollama or LM Studio on this computer, or OpenAI,
   DeepSeek, OpenRouter, Anthropic, Gemini. Keys go to Windows Credential Manager.
 - **Skills.** Nine bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
@@ -90,7 +95,7 @@ Settings > Library.
 - Menus: File, Edit, View, Registration, Play, Capture, Window, Help. Every menu item is also in
   the Command Palette (Ctrl+K): type a few letters, press Enter.
 - Pages: Console (F2), Library (F3), MIDI (F4), Music (F5), Demo (F6), Find Organs (F7),
-  LLM & AI (F8), Score (F9), Organ (F10), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides
+  LLM & AI (F8), Score (F9), Organ (F10), Sample Set (F11), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides
   the chat.
 - Playback: Ctrl+P pauses or resumes, Ctrl+. stops, Escape stops and releases every key.
   The tab bar on the left can be hidden with Ctrl+B; the Window menu still reaches every page.

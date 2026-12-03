@@ -5,7 +5,7 @@ they say: **Implemented** works and is tested; **Partial** works with the limits
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
 Measured on 2026-12-03: `cargo test --workspace` = 108 tests, all passing; MCP stdio probe sees
-56 tools. Played end to end on Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops,
+64 tools. Played end to end on Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops,
 295 pipes) and Piteå School of Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB
 in memory, loads in 8.4 s): MIDI notes arriving on a system MIDI port sound the manual
 (channel 1) and the pedal (channel 4), and the Windows audio meter for the process shows the same
@@ -78,7 +78,7 @@ level the engine reports.
 | Organs load on a worker thread with a progress bar; the window stays responsive | organcraft-app | Implemented |
 | Divisions wrap into rows to fit the window; long stop names shrink to fit the knob | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light, or follow the system; painted sun and moon switch; serif face; all settings saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
-| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 576 crates), About | organcraft-app | Implemented |
+| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 584 crates), About | organcraft-app | Implemented |
 | First-run welcome in five steps (organs, sound check with a test note, MIDI inputs, assistant and voices, tour); Skip at any step; Help > Welcome and Setup reopens it | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
@@ -128,6 +128,8 @@ level the engine reports.
 | Plunger hat actuator (DIY keyboard hat, line protocol `P<n>`, `R<n>`, `A`) | organcraft-capture | Partial (protocol tested in memory; not yet connected to a serial port) |
 | Key clicker: carriage with two scotch-yoke plungers, drawings, printed parts, RP2040 firmware speaking the plunger protocol ([hardware/clicker](../hardware/clicker/README.md)) | hardware | Designed (firmware compiles and its logic is tested; nothing built yet) |
 | Robot arm actuator over MCP (Nori A3, saschirob) | organcraft-capture | Planned (returns `not_implemented`) |
+| Sample set ledger: blocks (rank over a note range) through Planned, Recorded, Needs retake, Edited, Reviewed, In the ODF; takes with verdicts and reasons; one workflow rule; the next visit's capture plans; `sampleset.*` commands; `capture --ledger --block` logs the take | organcraft-capture, -core, -mcp | Implemented (tested on temporary files; not yet used on a real sampling project) |
+| Sample Set page (F11): the ledger as a board (craft-biz-ui kanban), drag to move, refused moves say why, takes accepted or marked for a retake, blocks planned, next visit listed | organcraft-app | Implemented (drawn and driven in tests; not yet looked at on screen) |
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
 | Cutting a take into per-pipe files, several microphone perspectives at once | - | Planned |

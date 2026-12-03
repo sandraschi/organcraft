@@ -28,7 +28,7 @@
 - [x] Vendored `xtask` (`ci`, `assets`, `layers`, `wasm`, `deny`, `version`, `ico`); `rust-toolchain.toml`.
 - [x] Zero sibling path dependencies: every `path =` dependency points inside the workspace.
 - [x] Crate layering: odf, dsp, capture and ai have no UI dependencies; only `organcraft-app` uses egui.
-- [x] One command bus (56 commands) behind GUI, CLI, live control port and MCP.
+- [x] One command bus (64 commands) behind GUI, CLI, live control port and MCP.
 - [x] Release v0.1.0: `organcraft.exe`, `organcraft-mcp.exe`, the setup exe, the mcpb bundle, a portable zip as an extra, and `SHA256SUMS.txt`.
 - [x] Screenshots in the README (console, score, organ, music, demo).
 - [x] First-run welcome, Help Center from `HELP.md`, keyboard shortcut sheet (F1), command palette (Ctrl+K), Ctrl+wheel zoom.
