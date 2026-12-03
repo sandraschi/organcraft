@@ -78,6 +78,7 @@ const READ_ONLY: &[&str] = &[
     "organ.check",
     "package.organs",
     "organ.console",
+    "combo.list",
     "capture.tiers",
     "capture.plan",
     "capture.inputs",
@@ -180,6 +181,23 @@ const CATALOG: &[CommandSpec] = &[
         ("a4_hz", "number", false, "Concert pitch for A4 in Hz (350 to 520, default unchanged)."),
         ("transpose", "integer", false, "Semitone transposition (-12 to 12, default unchanged)."),
     ] },
+    CommandSpec { id: "combo.list", label: "Saved generals, divisionals, stepper cues, and undo/redo state for the loaded organ.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.store", label: "Store the current registration into a general, divisional, or stepper slot and save to disk.", needs_organ: true, params: &[
+        ("kind", "string", true, "general, divisional, or stepper."),
+        ("slot", "integer", false, "0-based slot (required for general/divisional; omit to append to stepper)."),
+        ("manual", "integer", false, "0-based manual index (required when kind is divisional)."),
+    ] },
+    CommandSpec { id: "combo.recall", label: "Recall a saved general or divisional piston.", needs_organ: true, params: &[
+        ("kind", "string", true, "general or divisional."),
+        ("slot", "integer", true, "0-based piston slot."),
+        ("manual", "integer", false, "0-based manual index (required when kind is divisional)."),
+    ] },
+    CommandSpec { id: "combo.stepper_next", label: "Advance to the next stepper registration cue.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.stepper_prev", label: "Step back to the previous stepper registration cue.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.general_cancel", label: "Clear every drawn stop, coupler, and tremulant (General Cancel).", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.undo", label: "Undo the last registration change.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.redo", label: "Redo a previously undone registration change.", needs_organ: true, params: &[] },
+    CommandSpec { id: "midi.rescan", label: "Re-open all system MIDI inputs (hot-plug rescan).", needs_organ: false, params: &[] },
     CommandSpec { id: "key.press", label: "Hold a key down until key.release or engine.panic.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.release", label: "Release a held key.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.play", label: "Press a key, hold it, release it, and report the level heard while it was held.", needs_organ: true, params: &[
@@ -537,6 +555,10 @@ pub struct Session {
     voice: Option<crate::voice::VoiceSession>,
     /// SpeechCraft base URL override (tests); None: the setting, then the default.
     speechcraft_base: Option<String>,
+    /// Saved combinations (generals, divisionals, stepper) for the loaded organ.
+    combos: Option<crate::combinations::CombinationBank>,
+    /// Registration undo/redo history for the loaded organ.
+    undo: crate::combinations::UndoStack,
 }
 
 impl Session {
@@ -692,6 +714,17 @@ impl Session {
             .as_mut()
             .ok_or_else(|| CoreError::Audio("no audio engine is running".into()))?;
         let report = e.install(organ);
+        let organ_id = if report.church_name.is_empty() {
+            path.display().to_string()
+        } else {
+            report.church_name.clone()
+        };
+        let combo_path = crate::combinations::CombinationBank::default_path(&organ_id);
+        self.combos = Some(crate::combinations::CombinationBank::load_or_new(
+            &combo_path,
+            &organ_id,
+        ));
+        self.undo.clear();
         self.last_load = Some((path, report.clone()));
         Ok(report)
     }
@@ -756,7 +789,18 @@ impl Session {
                 }
                 let e = self.start_engine()?;
                 let report = e.load(&path)?;
+                let organ_id = if report.church_name.is_empty() {
+                    path.display().to_string()
+                } else {
+                    report.church_name.clone()
+                };
+                let combo_path = crate::combinations::CombinationBank::default_path(&organ_id);
                 let out = json!({ "loaded": &report, "console": console(e), "status": e.status() });
+                self.combos = Some(crate::combinations::CombinationBank::load_or_new(
+                    &combo_path,
+                    &organ_id,
+                ));
+                self.undo.clear();
                 self.last_load = Some((path, report));
                 Ok(out)
             }
@@ -804,30 +848,50 @@ impl Session {
                 Ok(v)
             }
             "stop.set" => {
-                let e = self.organ()?;
-                let i = p_index(p, "index", e.stops().len(), "stop")?;
-                let on = p_bool(p, "on")?;
-                e.set_stop(i, on);
-                Ok(json!({ "stop": i, "label": e.stops().get(i).map(|s| s.0.clone()), "on": on }))
+                let (before, i, on, label) = {
+                    let e = self.organ()?;
+                    let i = p_index(p, "index", e.stops().len(), "stop")?;
+                    let on = p_bool(p, "on")?;
+                    let before = e.registration();
+                    e.set_stop(i, on);
+                    (before, i, on, e.stops().get(i).map(|s| s.0.clone()))
+                };
+                self.undo.push(before);
+                Ok(json!({ "stop": i, "label": label, "on": on }))
             }
             "stop.set_all" => {
-                let e = self.organ()?;
-                let on = p_bool(p, "on")?;
-                e.set_all_stops(on);
-                Ok(json!({ "stops": e.stops().len(), "on": on }))
+                let (before, count, on) = {
+                    let e = self.organ()?;
+                    let on = p_bool(p, "on")?;
+                    let before = e.registration();
+                    e.set_all_stops(on);
+                    (before, e.stops().len(), on)
+                };
+                self.undo.push(before);
+                Ok(json!({ "stops": count, "on": on }))
             }
             "coupler.set" => {
-                let e = self.organ()?;
-                let i = p_index(p, "index", e.couplers().len(), "coupler")?;
-                let on = p_bool(p, "on")?;
-                e.set_coupler(i, on);
+                let (before, i, on) = {
+                    let e = self.organ()?;
+                    let i = p_index(p, "index", e.couplers().len(), "coupler")?;
+                    let on = p_bool(p, "on")?;
+                    let before = e.registration();
+                    e.set_coupler(i, on);
+                    (before, i, on)
+                };
+                self.undo.push(before);
                 Ok(json!({ "coupler": i, "on": on }))
             }
             "tremulant.set" => {
-                let e = self.organ()?;
-                let i = p_index(p, "index", e.tremulants().len(), "tremulant")?;
-                let on = p_bool(p, "on")?;
-                e.set_tremulant(i, on);
+                let (before, i, on) = {
+                    let e = self.organ()?;
+                    let i = p_index(p, "index", e.tremulants().len(), "tremulant")?;
+                    let on = p_bool(p, "on")?;
+                    let before = e.registration();
+                    e.set_tremulant(i, on);
+                    (before, i, on)
+                };
+                self.undo.push(before);
                 Ok(json!({ "tremulant": i, "on": on }))
             }
             "enclosure.set" => {
@@ -864,6 +928,137 @@ impl Session {
                     "transpose": transpose,
                 }))
             }
+            "combo.list" => {
+                let _ = self.organ()?;
+                let bank = self
+                    .combos
+                    .as_ref()
+                    .ok_or_else(|| bad("no combination bank loaded"))?;
+                Ok(json!({
+                    "organ_id": bank.organ_id,
+                    "generals_set": bank.generals.iter().enumerate().filter_map(|(i, r)| r.as_ref().map(|_| i)).collect::<Vec<_>>(),
+                    "generals_capacity": bank.generals.len(),
+                    "divisionals": bank.divisionals.iter().map(|(m, v)| (m.to_string(), json!(v.iter().enumerate().filter_map(|(i, r)| r.as_ref().map(|_| i)).collect::<Vec<_>>()))).collect::<serde_json::Map<String, Value>>(),
+                    "stepper_count": bank.stepper.len(),
+                    "stepper_index": bank.stepper_index,
+                    "can_undo": self.undo.can_undo(),
+                    "can_redo": self.undo.can_redo(),
+                }))
+            }
+            "combo.store" => {
+                let reg = self.organ()?.registration();
+                let kind = p_str(p, "kind")?;
+                let slot = p.get("slot").and_then(Value::as_u64).map(|v| v as usize);
+                let manual = p.get("manual").and_then(Value::as_u64).map(|v| v as usize);
+                let bank = self
+                    .combos
+                    .as_mut()
+                    .ok_or_else(|| bad("no combination bank loaded"))?;
+                let stored_slot = match kind {
+                    "general" => {
+                        let s = slot.ok_or_else(|| bad("'slot' is required for general"))?;
+                        bank.store_general(s, reg).map_err(bad)?;
+                        s
+                    }
+                    "divisional" => {
+                        let s = slot.ok_or_else(|| bad("'slot' is required for divisional"))?;
+                        let m = manual.ok_or_else(|| bad("'manual' is required for divisional"))?;
+                        bank.store_divisional(m, s, reg).map_err(bad)?;
+                        s
+                    }
+                    "stepper" => bank.store_stepper(slot, reg),
+                    _ => return Err(bad("'kind' must be general, divisional, or stepper")),
+                };
+                let save_path = crate::combinations::CombinationBank::default_path(&bank.organ_id);
+                let _ = bank.save(&save_path);
+                Ok(json!({ "kind": kind, "slot": stored_slot, "saved": save_path }))
+            }
+            "combo.recall" => {
+                let kind = p_str(p, "kind")?;
+                let slot = p
+                    .get("slot")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| bad("'slot' is required"))? as usize;
+                let manual = p.get("manual").and_then(Value::as_u64).map(|v| v as usize);
+                let reg = {
+                    let bank = self
+                        .combos
+                        .as_ref()
+                        .ok_or_else(|| bad("no combination bank loaded"))?;
+                    match kind {
+                        "general" => bank
+                            .recall_general(slot)
+                            .cloned()
+                            .ok_or_else(|| bad(format!("general slot {slot} is empty")))?,
+                        "divisional" => {
+                            let m = manual
+                                .ok_or_else(|| bad("'manual' is required for divisional"))?;
+                            bank.recall_divisional(m, slot).cloned().ok_or_else(|| {
+                                bad(format!("divisional slot {slot} on manual {m} is empty"))
+                            })?
+                        }
+                        _ => return Err(bad("'kind' must be general or divisional")),
+                    }
+                };
+                let before = self.organ()?.registration();
+                self.undo.push(before);
+                let e = self.organ()?;
+                match (kind, manual) {
+                    ("divisional", Some(m)) => e.apply_manual_registration(m, &reg),
+                    _ => e.apply_registration(&reg),
+                }
+                Ok(json!({ "kind": kind, "slot": slot, "stops_drawn": reg.stops.len() }))
+            }
+            "combo.stepper_next" | "combo.stepper_prev" => {
+                let (idx, reg) = {
+                    let bank = self
+                        .combos
+                        .as_mut()
+                        .ok_or_else(|| bad("no combination bank loaded"))?;
+                    let res = if id == "combo.stepper_next" {
+                        bank.stepper_next()
+                    } else {
+                        bank.stepper_prev()
+                    };
+                    let (i, r) = res.ok_or_else(|| bad("stepper is empty"))?;
+                    (i, r.clone())
+                };
+                let before = self.organ()?.registration();
+                self.undo.push(before);
+                self.organ()?.apply_registration(&reg);
+                Ok(json!({ "stepper_index": idx, "stops_drawn": reg.stops.len() }))
+            }
+            "combo.general_cancel" => {
+                let before = self.organ()?.registration();
+                self.undo.push(before);
+                self.organ()?.general_cancel();
+                Ok(json!({ "cleared": true }))
+            }
+            "combo.undo" => {
+                let current = self.organ()?.registration();
+                let prev = self
+                    .undo
+                    .undo(current)
+                    .ok_or_else(|| bad("nothing to undo"))?;
+                self.organ()?.apply_registration(&prev);
+                Ok(json!({ "undone": true, "stops_drawn": prev.stops.len(), "can_undo": self.undo.can_undo(), "can_redo": self.undo.can_redo() }))
+            }
+            "combo.redo" => {
+                let current = self.organ()?.registration();
+                let next = self
+                    .undo
+                    .redo(current)
+                    .ok_or_else(|| bad("nothing to redo"))?;
+                self.organ()?.apply_registration(&next);
+                Ok(json!({ "redone": true, "stops_drawn": next.stops.len(), "can_undo": self.undo.can_undo(), "can_redo": self.undo.can_redo() }))
+            }
+            "midi.rescan" => match &mut self.engine {
+                Some(e) => {
+                    let ports = e.rescan_midi();
+                    Ok(json!({ "engine_started": true, "midi_ports": ports }))
+                }
+                None => Ok(json!({ "engine_started": false, "midi_ports": [] })),
+            },
             "key.press" | "key.release" => {
                 let e = self.organ()?;
                 let m = p_index(p, "manual", e.manuals().len(), "manual")?;

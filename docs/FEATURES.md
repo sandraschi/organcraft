@@ -68,7 +68,9 @@ level the engine reports.
 | MIDI page: inputs with activity lights and the channel plan | organcraft-app | Implemented (monitor and MIDI learn planned) |
 | Per-input channel mapping; inputs plugged in after start | organcraft-core | Planned (today: set each device's transmit channel; restart to pick up a new device) |
 | Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
-| MIDI learn, hot-plug, stop control by MIDI | organcraft-core | Planned |
+| MIDI learn, stop control by MIDI | organcraft-core | Planned |
+| MIDI hot-plug rescan (`midi.rescan`) | organcraft-core | Implemented |
+| Combinations (generals, divisionals, stepper, General Cancel, per-organ JSON persistence) and registration Undo/Redo (`combo.*`) | organcraft-core | Implemented (console piston rail UI planned) |
 
 ## 4. Console and window
 

@@ -16,6 +16,7 @@ pub mod arrange;
 pub mod bus;
 pub mod catalogue;
 pub mod chat;
+pub mod combinations;
 pub mod control;
 pub mod engine;
 pub mod llm;

@@ -1188,6 +1188,116 @@ impl Engine {
         (c.temperament, c.a4_hz, c.transpose)
     }
 
+    /// Snapshot the current registration (drawn stops, couplers, tremulants) by ODF group id.
+    pub fn registration(&self) -> crate::combinations::Registration {
+        let c = lock(&self.control);
+        let Some(org) = &c.organ else {
+            return crate::combinations::Registration::default();
+        };
+        let stops = org
+            .stops
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| c.drawn.get(i).copied().unwrap_or(false))
+            .map(|(_, s)| s.group.clone())
+            .collect();
+        let couplers = org
+            .def
+            .couplers
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| c.couplers_on.get(i).copied().unwrap_or(false))
+            .map(|(_, k)| k.group.clone())
+            .collect();
+        let tremulants = org
+            .def
+            .tremulants
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| c.tremulants_on.get(i).copied().unwrap_or(false))
+            .map(|(_, t)| t.group.clone())
+            .collect();
+        crate::combinations::Registration {
+            stops,
+            couplers,
+            tremulants,
+        }
+    }
+
+    /// Apply a full registration snapshot (generals, stepper, undo/redo).
+    pub fn apply_registration(&self, reg: &crate::combinations::Registration) {
+        let mut c = lock(&self.control);
+        let (stop_groups, coupler_groups, trem_groups) = match &c.organ {
+            Some(org) => (
+                org.stops
+                    .iter()
+                    .map(|s| s.group.clone())
+                    .collect::<Vec<_>>(),
+                org.def
+                    .couplers
+                    .iter()
+                    .map(|k| k.group.clone())
+                    .collect::<Vec<_>>(),
+                org.def
+                    .tremulants
+                    .iter()
+                    .map(|t| t.group.clone())
+                    .collect::<Vec<_>>(),
+            ),
+            None => return,
+        };
+        for (i, g) in stop_groups.iter().enumerate() {
+            c.stop(i, reg.stops.iter().any(|x| x.eq_ignore_ascii_case(g)));
+        }
+        for (i, g) in coupler_groups.iter().enumerate() {
+            c.coupler(i, reg.couplers.iter().any(|x| x.eq_ignore_ascii_case(g)));
+        }
+        for (i, g) in trem_groups.iter().enumerate() {
+            c.tremulant(i, reg.tremulants.iter().any(|x| x.eq_ignore_ascii_case(g)));
+        }
+    }
+
+    /// Apply only the stops belonging to `manual` (for divisional pistons).
+    pub fn apply_manual_registration(
+        &self,
+        manual: usize,
+        reg: &crate::combinations::Registration,
+    ) {
+        let mut c = lock(&self.control);
+        let targets: Vec<(usize, String)> = match &c.organ {
+            Some(org) => org
+                .stops
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.manual == manual)
+                .map(|(i, s)| (i, s.group.clone()))
+                .collect(),
+            None => return,
+        };
+        for (i, g) in targets {
+            c.stop(i, reg.stops.iter().any(|x| x.eq_ignore_ascii_case(&g)));
+        }
+    }
+
+    /// Clear every stop, coupler, and tremulant (General Cancel).
+    pub fn general_cancel(&self) {
+        self.apply_registration(&crate::combinations::Registration::default());
+    }
+
+    /// Re-open all system MIDI inputs (hot-plug rescan) and return the new port list.
+    pub fn rescan_midi(&mut self) -> Vec<MidiPortStatus> {
+        self.open_midi();
+        self.midi
+            .iter()
+            .map(|p| MidiPortStatus {
+                name: p.name.clone(),
+                open: p.error.is_none(),
+                error: p.error.clone(),
+                messages: p.messages.load(Ordering::Relaxed),
+            })
+            .collect()
+    }
+
     /// Measured state. Reading it resets the peak meter.
     pub fn status(&self) -> EngineStatus {
         let mut c = lock(&self.control);
