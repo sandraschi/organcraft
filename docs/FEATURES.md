@@ -57,6 +57,7 @@ level the engine reports.
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |
 | Audio device choice, buffer size, measured latency | organcraft-core | Planned (default device only) |
+| CLAP 1.2.2 DAW instrument plug-in (`OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, CC 7/11 swell, CC 1 rotary), 15 automatable params, JSON state save/load, zero-config tonewheel + optional `ORGANCRAFT_ORGAN` GrandOrgue sample-set loading | organcraft-clap | Implemented (headless params/state; embedded `CLAP_EXT_GUI` window Planned) |
 
 ## 3. MIDI input
 

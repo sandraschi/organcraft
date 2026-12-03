@@ -23,6 +23,7 @@ of real organs, and model instruments that were never sampled. It subsumes `gran
   Sebastian in Baroque German among them, that can also read its answers aloud.
 - **Works with agents**: 64 commands for the CLI, MCP clients and the assistant, in a headless
   session or in the open window.
+- **Runs in a DAW (CLAP 1.2.2)**: `organcraft-clap` builds `OrganCraft.clap` (`dev.sandraschi.organcraft`) with stereo output, CLAP + MIDI notes, 15 automatable parameters, JSON state save/load, zero-config tonewheel audio, and `ORGANCRAFT_ORGAN` GrandOrgue sample-set loading (compatible with SoundCraft, REAPER, Bitwig).
 - **Will record organs**: a capture workflow for making new sample sets is under way.
 
 ## Install
