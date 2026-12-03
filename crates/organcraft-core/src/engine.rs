@@ -64,6 +64,21 @@ pub struct LoadedStop {
     by_note: Vec<Option<Arc<PipeSample>>>,
 }
 
+/// The manual a MIDI channel (0-based) plays under the zero-config plan: channels 1 to 3 the
+/// keyboards in order, channel 4 the pedal, wherever the organ definition lists them. Shared by
+/// the engine and the CLAP plug-in so both map the same way. None: the organ has no such manual.
+pub fn manual_for_channel(def: &odf::OrganDef, channel: u8) -> Option<usize> {
+    if channel == 3 {
+        return def.manuals.iter().position(|m| m.is_pedal);
+    }
+    def.manuals
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.is_pedal)
+        .map(|(i, _)| i)
+        .nth(usize::from(channel))
+}
+
 impl LoadedStop {
     /// Return the loaded pipe sample for a MIDI note, if this stop has one.
     pub fn pipe(&self, note: u8) -> Option<&Arc<PipeSample>> {
@@ -669,17 +684,7 @@ impl Control {
 
     /// Zero-config MIDI plan: channels 1 to 3 play the keyboards in order, channel 4 the pedal.
     fn manual_for_channel(&self, channel: u8) -> Option<usize> {
-        let org = self.organ.as_ref()?;
-        if channel == 3 {
-            return org.def.manuals.iter().position(|m| m.is_pedal);
-        }
-        org.def
-            .manuals
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.is_pedal)
-            .map(|(i, _)| i)
-            .nth(usize::from(channel))
+        manual_for_channel(&self.organ.as_ref()?.def, channel)
     }
 
     /// Notes play keys; controller 11 (expression) or 7 (volume) on any channel moves every

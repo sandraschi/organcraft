@@ -10,7 +10,7 @@ use crate::params::{
     param_def, PluginState, N_PARAMS, PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
     PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH, PARAM_TREMULANT_RATE,
 };
-use organcraft_core::engine::{load_organ, LoadedOrgan};
+use organcraft_core::engine::{load_organ, manual_for_channel, LoadedOrgan};
 use organcraft_dsp::sampler::{Sampler, GROUPS};
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, WindchestModel, DRAWBARS};
 use std::path::Path;
@@ -178,7 +178,10 @@ impl ClapOrganEngine {
             return;
         }
         if let Some(organ) = &self.organ {
-            let target_manual = map_channel_to_manual(channel, organ.def.manuals.len());
+            // A channel the organ has no manual for (an organ without pedal, channel 4) is silent.
+            let Some(target_manual) = manual_for_channel(&organ.def, channel) else {
+                return;
+            };
             let voice_id = voice_key(channel, note);
             for (idx, stop) in organ.stops.iter().enumerate() {
                 if !self.drawn_stops.get(idx).copied().unwrap_or(false) {
@@ -264,15 +267,4 @@ impl ClapOrganEngine {
 
 fn voice_key(channel: u8, note: u8) -> u64 {
     (u64::from(channel) << 8) | u64::from(note)
-}
-
-fn map_channel_to_manual(channel: u8, manual_count: usize) -> usize {
-    if manual_count == 0 {
-        return 0;
-    }
-    // OrganCraft MIDI plan: ch 1..3 (0..2) = manuals, ch 4 (3) = pedal (manual 0 in ODF).
-    match channel {
-        3 => 0,
-        c => (usize::from(c) + 1).min(manual_count - 1),
-    }
 }

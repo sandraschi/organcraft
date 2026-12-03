@@ -7,7 +7,7 @@ only to macOS or Linux builds, some only to tests). Shown in the app under Help 
 Sample sets are not part of OrganCraft. Each keeps its own licence; the Burea and Piteå sets
 by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike 2.5.
 
-584 crates.
+585 crates.
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -93,6 +93,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |
 | clap_derive | 4.6.9 | MIT OR Apache-2.0 |
 | clap_lex | 1.1.2 | MIT OR Apache-2.0 |
+| clap-sys | 0.5.0 | MIT/Apache-2.0 |
 | clipboard-win | 5.4.3 | BSL-1.0 |
 | codespan-reporting | 0.13.1 | Apache-2.0 |
 | color | 0.3.3 | Apache-2.0 OR MIT |

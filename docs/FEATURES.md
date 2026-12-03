@@ -57,7 +57,7 @@ level the engine reports.
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |
 | Audio device choice, buffer size, measured latency | organcraft-core | Planned (default device only) |
-| CLAP 1.2.2 DAW instrument plug-in (`OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, CC 7/11 swell, CC 1 rotary), 15 automatable params, JSON state save/load, zero-config tonewheel + optional `ORGANCRAFT_ORGAN` GrandOrgue sample-set loading | organcraft-clap | Implemented (headless params/state; embedded `CLAP_EXT_GUI` window Planned) |
+| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary), 15 automatable params, JSON state save/load, zero-config tonewheel + optional `ORGANCRAFT_ORGAN` GrandOrgue sample-set loading (first three stops drawn) | organcraft-clap | Partial (builds, passes its own 3 tests; not yet loaded in a DAW or run through clap-validator; no couplers; no stop selection beyond saved state; embedded `CLAP_EXT_GUI` window Planned) |
 
 ## 3. MIDI input
 
@@ -79,7 +79,7 @@ level the engine reports.
 | Organs load on a worker thread with a progress bar; the window stays responsive | organcraft-app | Implemented |
 | Divisions wrap into rows to fit the window; long stop names shrink to fit the knob | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light, or follow the system; painted sun and moon switch; serif face; all settings saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
-| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 584 crates), About | organcraft-app | Implemented |
+| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 585 crates), About | organcraft-app | Implemented |
 | First-run welcome in five steps (organs, sound check with a test note, MIDI inputs, assistant and voices, tour); Skip at any step; Help > Welcome and Setup reopens it | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
