@@ -1,0 +1,6 @@
+[build]
+target = "thumbv6m-none-eabi"
+
+[target.thumbv6m-none-eabi]
+# Hold BOOTSEL, plug the Pico in, then `cargo run --release` copies the firmware onto it.
+runner = "elf2uf2-rs -d"

@@ -1,0 +1,25 @@
+[package]
+name = "organcraft-pedalboard"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "USB MIDI firmware for the OrganCraft DIY pedalboard: 32 Hall switches through 74HC165 shift registers, a swell pot, toe studs."
+publish = false
+
+# Its own workspace: this crate builds for the RP2040, not with the OrganCraft workspace.
+[workspace]
+
+[dependencies]
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5"
+embassy-rp = { version = "0.10", features = ["rp2040", "time-driver", "critical-section-impl", "unstable-pac"] }
+embassy-usb = "0.6"
+embassy-futures = "0.1"
+cortex-m = { version = "0.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7"
+panic-halt = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+debug = 2
