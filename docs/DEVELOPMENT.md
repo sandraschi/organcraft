@@ -122,6 +122,12 @@ minutes and prompts a person.
   for one where the counts agree, spread evenly where they do not. `Engraving::cursor(tick)`
   glides between columns. The app (`score.rs`) rasterises the SVG with `resvg`, one line per
   texture, only lines near the view; paper stays cream in every skin.
+- `organ_info` reads what a set says about its organ: `[Organ]` keys, the info page
+  (`InfoFilename`, else an `*info*` HTML) turned into paragraphs by a small tag scanner (style,
+  script, title and tables skipped; `<head>` is often never closed, so it is not skipped), and
+  pictures: those the page shows (20 KB and up, full size before thumbnails), then other JPEGs of
+  50 KB and up, at most 12. `OrganSource::files_with` lists files in a package or up to three
+  folder levels. The app decodes pictures with `image` (JPEG, PNG) on a worker, scaled to 1600 px.
 - `skills` embeds `skills/*/SKILL.md`; a test enforces the fleet limits (12 KB each, 40 KB in
   all, description at most 200 characters, LF, no em dash).
 

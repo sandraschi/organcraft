@@ -73,6 +73,9 @@ Settings > Library.
   shows here. Play, Pause, Stop and Speed are on the page; Size sets the staff size. The score
   is read from the MIDI file, so it is the engraver's reading of a performance, not the
   composer's manuscript: ornaments come out as fast notes and some bars are spelled oddly.
+- **Organ (F10).** The loaded organ as its sample set describes it: photographs (click a
+  thumbnail), builder, year, place, recording and licence, the stop list by division with pitch
+  and family (drawn stops in gold), and the history from the set's own info page.
 - **LLM & AI (F8).** Choose the model: Ollama or LM Studio on this computer, or OpenAI,
   DeepSeek, OpenRouter, Anthropic, Gemini. Keys go to Windows Credential Manager.
 - **Skills.** Nine bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
@@ -86,7 +89,7 @@ Settings > Library.
 - Menus: File, Edit, View, Registration, Play, Capture, Window, Help. Every menu item is also in
   the Command Palette (Ctrl+K): type a few letters, press Enter.
 - Pages: Console (F2), Library (F3), MIDI (F4), Music (F5), Demo (F6), Find Organs (F7),
-  LLM & AI (F8), Score (F9), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides
+  LLM & AI (F8), Score (F9), Organ (F10), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides
   the chat.
 - Playback: Ctrl+P pauses or resumes, Ctrl+. stops, Escape stops and releases every key.
   The tab bar on the left can be hidden with Ctrl+B; the Window menu still reaches every page.

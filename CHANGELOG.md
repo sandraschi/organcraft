@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-03 Organ page (F10): photographs from the sample set (those on its info page first, thumbnails to switch), the `[Organ]` facts (builder, year, place, recording, licence), the stop list by division with pitch and family, and the history from the set's info page as plain paragraphs. New read-only command `organ.info` (56 commands). The chat's context meter no longer draws a round blob over its text. README screenshots (console with pedalboard, score with cursor, organ, music, demo). 108 tests.
+
 ## [0.1.0] - 2026-12-03
 
 First release. Windows x64: the window `organcraft.exe`, the CLI and MCP server `organcraft-mcp.exe`, a per-user installer, an MCP bundle (`.mcpb`) and SHA256SUMS.

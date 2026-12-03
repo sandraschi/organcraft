@@ -18,12 +18,40 @@ from Find Organs (F7), for example Lars Palo's free Piteå or Burea sets.
 
 From source: `.\start.ps1` (window), `just ci`, `just release-dry`.
 
+## Screenshots
+
+Taken on Goliath with Lars Palo's free sets (Bureå Gravkapell and Piteå Extended), 2026-12-03.
+
+**Console**: drawknobs per division, the manual, and the pedal drawn as a radiating pedalboard;
+keys light while BWV 565 plays.
+
+![Console with keyboard and pedalboard](docs/screenshots/console.png)
+
+**Score (F9)**: the playing piece as sheet music on right hand, left hand and pedal staves; the
+amber cursor follows the music and marks the notes sounding.
+
+![Score page with the cursor in BWV 565](docs/screenshots/score.png)
+
+**Organ (F10)**: photographs, facts, stop list and history, all read from the sample set.
+
+![Organ page for Piteå Extended](docs/screenshots/organ.jpg)
+
+*Organ photograph from the Piteå School of Music sample set by Lars Palo, Graham Goode and
+Panos Ghekas, CC BY-SA 2.5 Sweden; this screenshot is under the same licence.*
+
+**Music** (library with Play and Score on every piece) and **Demo** (famous pieces, each with a
+registration):
+
+![Music library](docs/screenshots/music.png)
+
+![Demo programme](docs/screenshots/demo.png)
+
 Spec: `mcp-central-docs/projects/organcraft/PRD.md`. Origin: Sandra's planning doc of 2026-12-02;
 the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-03: `cargo test --workspace` = 105 tests, all passing; MCP stdio probe sees 55 tools. Played end to end on
+Measured on 2026-12-03: `cargo test --workspace` = 108 tests, all passing; MCP stdio probe sees 56 tools. Played end to end on
 Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops, 295 pipes) and Piteå School of
 Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB in memory, loads in 8.4 s):
 MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
@@ -69,7 +97,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
-| Command catalog: 55 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
+| Command catalog: 56 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | CLI: `commands [--json]`, `describe <id>`, `run --cmd id={json}` | organcraft-mcp | Implemented |
 | MCP stdio server (`mcp`): one tool per command, in-process engine | organcraft-mcp | Implemented (headless plane) |
 | Live plane: app `--control PORT`; `mcp --connect PORT` and `run --connect PORT` drive the open window | organcraft-core, -app, -mcp | Implemented (127.0.0.1 only, off unless asked for; port 14134 registered) |
@@ -103,7 +131,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | CLI `ask` (streams, asks before changing tools, `--persona`) | organcraft-mcp | Implemented |
 | Score page (F9): MIDI read onto right hand, left hand and pedal staves, engraved by `acorde` (crates.io), drawn with `resvg` line by line; cursor follows the player and lights the sounding notes, page follows; Play, Pause, Stop, Speed, Size | organcraft-core, -app | Implemented (notation is a reading of a performance; about 60 % of bars line up note for note, the rest move evenly through the bar) |
 | CLI/MCP `sheet.export`: a library entry or MIDI file to SVG | organcraft-core | Implemented |
-| Organ page: photo, stop list, history | - | Planned |
+| Organ page (F10): the set's photographs (info page first), facts from `[Organ]`, stop list with pitch and family, history from the set's info page; CLI/MCP `organ.info` | organcraft-core, -app | Implemented (seen on Piteå Extended; sets without an info page show facts and stops only) |
 | Hammond tonewheel voice, theatre organ second touch and traps | - | Planned |
 | MIDI page: inputs with activity lights and the channel plan | organcraft-app | Implemented (monitor and MIDI learn planned) |
 | Tablet/web panel | - | Planned |
