@@ -22,6 +22,7 @@ pub mod llm;
 pub mod midifile;
 pub mod midilib;
 pub mod net;
+pub mod organ_info;
 pub mod player;
 pub mod presets;
 pub mod recorder;

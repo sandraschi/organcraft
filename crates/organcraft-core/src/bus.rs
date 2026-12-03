@@ -68,6 +68,7 @@ impl CommandSpec {
 /// Commands that change nothing: no sound, no files, no settings, no network writes.
 const READ_ONLY: &[&str] = &[
     "craft.health",
+    "organ.info",
     "craft.status",
     "sample.inspect",
     "odf.summary",
@@ -255,6 +256,9 @@ const CATALOG: &[CommandSpec] = &[
         ("voice", "string", false, "Gemini voice name (Algenib, Charon, Kore, Puck...) overriding the persona's voice; then no delivery style is sent."),
     ] },
     CommandSpec { id: "speech.stop", label: "Stop speaking.", needs_organ: false, params: &[] },
+    CommandSpec { id: "organ.info", label: "About an organ: church, builder, year, recording, licence, the history from its info page, its pictures, and (when loaded) its stops with family and pitch.", needs_organ: false, params: &[
+        ("path", "string", false, "Organ file or package spec; default: the loaded organ."),
+    ] },
     CommandSpec { id: "sheet.export", label: "Engrave a library entry or a MIDI file as organ sheet music (right hand, left hand, pedal) and write it as SVG.", needs_organ: false, params: &[
         ("id", "integer", false, "Library entry id from midi.list."),
         ("path", "string", false, "A MIDI file instead of a library entry."),
@@ -623,6 +627,41 @@ impl Session {
                 &p_path(p)?,
             )?)?),
             "organ.console" => Ok(console(self.organ()?)),
+            "organ.info" => {
+                let path = match p.get("path").and_then(Value::as_str) {
+                    Some(s) => PathBuf::from(s),
+                    None => self
+                        .last_load
+                        .as_ref()
+                        .map(|l| l.0.clone())
+                        .ok_or_else(|| bad("no organ is loaded; give 'path'"))?,
+                };
+                let info = crate::organ_info::read(&path)?;
+                let loaded = self.last_load.as_ref().is_some_and(|l| l.0 == path);
+                let stops = if loaded {
+                    self.organ().ok().map(|e| {
+                        let view = arrange::view(e);
+                        view.stops
+                            .iter()
+                            .map(|(label, m, on)| {
+                                json!({
+                                    "division": view.manuals.get(*m).map(|x| x.0.clone()),
+                                    "stop": label,
+                                    "family": arrange::family(label),
+                                    "feet": arrange::footage(label),
+                                    "drawn": on,
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                } else {
+                    None
+                };
+                let mut v = serde_json::to_value(info)?;
+                v["path"] = json!(path);
+                v["stops"] = json!(stops);
+                Ok(v)
+            }
             "stop.set" => {
                 let e = self.organ()?;
                 let i = p_index(p, "index", e.stops().len(), "stop")?;

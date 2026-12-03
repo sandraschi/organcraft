@@ -61,18 +61,28 @@ struct Package {
     archive: zip::ZipArchive<File>,
     /// Lower-cased, forward-slashed entry name to its index in the archive.
     index: HashMap<String, usize>,
+    /// Every file entry with its own spelling and uncompressed size.
+    files: Vec<(String, u64)>,
 }
 
 impl Package {
     fn open(path: &Path) -> Result<Self, CoreError> {
         let mut archive = zip::ZipArchive::new(File::open(path)?).map_err(zip_error)?;
         let mut index = HashMap::with_capacity(archive.len());
+        let mut files = Vec::with_capacity(archive.len());
         for i in 0..archive.len() {
             let entry = archive.by_index(i).map_err(zip_error)?;
             let name = entry.name().map_err(zip_error)?;
+            if !entry.is_dir() {
+                files.push((name.replace('\\', "/"), entry.size()));
+            }
             index.insert(key(&name), i);
         }
-        Ok(Self { archive, index })
+        Ok(Self {
+            archive,
+            index,
+            files,
+        })
     }
 
     fn read(&mut self, name: &str) -> Result<Vec<u8>, CoreError> {
@@ -183,6 +193,62 @@ impl OrganSource {
 
     pub fn definition(&self) -> Result<OrganDef, CoreError> {
         Ok(odf::parse_odf_text(&self.definition)?)
+    }
+
+    /// The definition as text (decoded from its own character set).
+    pub fn definition_text(&self) -> &str {
+        &self.definition
+    }
+
+    /// Files beside the definition whose names end with one of `extensions` (lower case,
+    /// with the dot), relative and forward-slashed, with their sizes. A folder is searched
+    /// three levels deep and at most 20 000 entries, so a sample tree is not walked in full.
+    pub fn files_with(&self, extensions: &[&str]) -> Vec<(String, u64)> {
+        let wanted = |name: &str| {
+            let lower = name.to_ascii_lowercase();
+            extensions.iter().any(|x| lower.ends_with(x))
+        };
+        match &self.files {
+            Files::Package(pkg) => pkg
+                .files
+                .iter()
+                .filter(|(n, _)| wanted(n))
+                .cloned()
+                .collect(),
+            Files::Folder(base) => {
+                let mut out = Vec::new();
+                let mut seen = 0usize;
+                let mut stack = vec![(base.clone(), 0usize)];
+                while let Some((dir, depth)) = stack.pop() {
+                    let Ok(rd) = std::fs::read_dir(&dir) else {
+                        continue;
+                    };
+                    for e in rd.flatten() {
+                        seen += 1;
+                        if seen > 20_000 {
+                            return out;
+                        }
+                        let p = e.path();
+                        match e.file_type() {
+                            Ok(t) if t.is_dir() && depth < 3 => stack.push((p, depth + 1)),
+                            Ok(t) if t.is_file() => {
+                                let rel = p
+                                    .strip_prefix(base)
+                                    .unwrap_or(&p)
+                                    .to_string_lossy()
+                                    .replace('\\', "/");
+                                if wanted(&rel) {
+                                    let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                                    out.push((rel, size));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                out
+            }
+        }
     }
 
     /// Bytes of one file named relative to the definition (either slash direction).
