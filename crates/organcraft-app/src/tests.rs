@@ -254,3 +254,30 @@ fn no_glyphs_outside_the_safe_set() {
         }
     }
 }
+
+/// Renders views to PNG files for looking at them by eye. Run with
+/// `ORGANCRAFT_SHOT_DIR=<folder> cargo test -p organcraft-app shots -- --ignored`.
+#[test]
+#[ignore = "writes PNG files; needs a GPU adapter"]
+fn shots() {
+    let Some(dir) = std::env::var_os("ORGANCRAFT_SHOT_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    for (n, skin) in SKINS.iter().enumerate() {
+        let snap = demo();
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1500.0, 760.0))
+            .wgpu()
+            .build_ui_state(
+                move |ui, acts: &mut Vec<Act>| {
+                    console(ui, skin, &snap, acts);
+                },
+                Vec::new(),
+            );
+        h.run();
+        let img = h.render().expect("render");
+        img.save(dir.join(format!("console_skin{n}.png")))
+            .expect("save");
+    }
+}

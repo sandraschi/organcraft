@@ -72,7 +72,7 @@ fn heading(ui: &mut egui::Ui, skin: &Skin, text: &str) {
     ui.add_space(4.0);
 }
 
-fn note(ui: &mut egui::Ui, skin: &Skin, text: &str) {
+pub(crate) fn note(ui: &mut egui::Ui, skin: &Skin, text: &str) {
     ui.label(RichText::new(text).color(skin.muted).size(14.0));
 }
 
@@ -165,7 +165,7 @@ pub(crate) fn poll(app: &mut OrganCraftApp) {
     }
 }
 
-fn play_entry(app: &mut OrganCraftApp, id: u64) {
+pub(crate) fn play_entry(app: &mut OrganCraftApp, id: u64) {
     if !app.organ_loaded() {
         app.error = Some("Load an organ first (Library, F3).".into());
         return;
@@ -362,6 +362,7 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     }
     let organ = app.organ_loaded();
     let mut play = None;
+    let mut score = None;
     let mut save = None;
     let mut delete = None;
     egui::ScrollArea::vertical()
@@ -449,6 +450,13 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                                 ));
                             }
                             if ui
+                                .button("Score")
+                                .on_hover_text("Show it as sheet music (F9)")
+                                .clicked()
+                            {
+                                score = Some(e.id);
+                            }
+                            if ui
                                 .add_enabled(
                                     organ,
                                     egui::Button::new(RichText::new("Play").strong()),
@@ -478,6 +486,9 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     }
     if let Some(id) = play {
         play_entry(app, id);
+    }
+    if let Some(id) = score {
+        crate::score::open_entry(app, id);
     }
 }
 

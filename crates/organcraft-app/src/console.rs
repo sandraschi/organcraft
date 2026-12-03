@@ -122,9 +122,12 @@ pub(crate) fn keyboard(
     pedal: bool,
     down: &[u8],
 ) -> Option<u8> {
+    if pedal {
+        return pedalboard(ui, skin, first, keys, down);
+    }
     let end = first.saturating_add(keys);
     let whites: Vec<u8> = (first..end).filter(|n| !is_black(*n)).collect();
-    let (kw, kh) = if pedal { (27.0, 78.0) } else { (23.0, 116.0) };
+    let (kw, kh) = (MANUAL_KEY, 116.0);
     let (rect, resp) = ui.allocate_exact_size(
         Vec2::new(whites.len() as f32 * kw + 10.0, kh + 10.0),
         Sense::drag(),
@@ -167,9 +170,8 @@ pub(crate) fn keyboard(
             Pos2::new(x0 + i as f32 * kw + 1.0, y0),
             Vec2::new(kw - 2.0, kh),
         );
-        let base = if pedal { skin.pedal } else { skin.white };
-        p.rect_filled(r, 2.5, if lit(*n) { skin.down } else { base });
-        if !pedal && n % 12 == 0 {
+        p.rect_filled(r, 2.5, if lit(*n) { skin.down } else { skin.white });
+        if n % 12 == 0 {
             p.text(
                 r.center_bottom() - Vec2::new(0.0, 9.0),
                 Align2::CENTER_CENTER,
@@ -180,17 +182,183 @@ pub(crate) fn keyboard(
         }
     }
     for (n, r) in &blacks {
-        p.rect_filled(
-            *r,
-            2.0,
-            if lit(*n) {
-                skin.down
-            } else if pedal {
-                skin.pedal_sharp
-            } else {
-                skin.black
-            },
-        );
+        p.rect_filled(*r, 2.0, if lit(*n) { skin.down } else { skin.black });
+    }
+    hit
+}
+
+/// `a` moved a fraction `t` of the way towards `b`.
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Width of a manual's white key, in points.
+const MANUAL_KEY: f32 = 23.0;
+/// Pedalboard: spacing of the naturals at the far end, how much closer they sit at the bench
+/// (a radiating board), and the depth of the board.
+const PEDAL_PITCH: f32 = 31.0;
+const PEDAL_RADIATE: f32 = 0.93;
+const PEDAL_DEPTH: f32 = 168.0;
+/// How far up the board the sharps reach (they sit at the far end, raised above the naturals).
+const PEDAL_SHARP_DEPTH: f32 = 0.46;
+/// Half widths, as fractions of the spacing: naturals about 40 % of it, the sharps a little
+/// narrower, sitting in the gaps.
+const PEDAL_NATURAL: f32 = 0.2;
+const PEDAL_SHARP: f32 = 0.18;
+
+pub(crate) fn manual_width(first: u8, keys: u8) -> f32 {
+    let end = first.saturating_add(keys);
+    (first..end).filter(|n| !is_black(*n)).count() as f32 * MANUAL_KEY + 10.0
+}
+
+pub(crate) fn pedal_width(first: u8, keys: u8) -> f32 {
+    let end = first.saturating_add(keys);
+    (first..end).filter(|n| !is_black(*n)).count() as f32 * PEDAL_PITCH + 24.0
+}
+
+/// Where a key of the pedalboard lies, seen from the bench: the far end of the board is at the
+/// top. `t` runs from 0 at the far end to 1 at the bench.
+struct PedalGeometry {
+    centre: f32,
+    top: f32,
+    naturals: usize,
+}
+
+impl PedalGeometry {
+    fn pitch(&self, t: f32) -> f32 {
+        PEDAL_PITCH * (1.0 - (1.0 - PEDAL_RADIATE) * t)
+    }
+    /// Centre line of natural `i` (or of the gap after it, for `i + 0.5`) at depth `t`.
+    fn x(&self, i: f32, t: f32) -> f32 {
+        self.centre + (i - (self.naturals as f32 - 1.0) / 2.0) * self.pitch(t)
+    }
+    fn y(&self, t: f32) -> f32 {
+        self.top + t * PEDAL_DEPTH
+    }
+    /// A key as a four-cornered shape between depths `t0` and `t1`, `half` of a pitch wide.
+    fn quad(&self, i: f32, t0: f32, t1: f32, half: f32) -> Vec<Pos2> {
+        let (w0, w1) = (self.pitch(t0) * half, self.pitch(t1) * half);
+        vec![
+            Pos2::new(self.x(i, t0) - w0, self.y(t0)),
+            Pos2::new(self.x(i, t0) + w0, self.y(t0)),
+            Pos2::new(self.x(i, t1) + w1, self.y(t1)),
+            Pos2::new(self.x(i, t1) - w1, self.y(t1)),
+        ]
+    }
+    /// Natural index under `pos`, from the nearest centre line at that depth.
+    fn natural_at(&self, pos: Pos2) -> Option<(usize, f32)> {
+        let t = (pos.y - self.top) / PEDAL_DEPTH;
+        if !(0.0..=1.0).contains(&t) {
+            return None;
+        }
+        let i = (pos.x - self.centre) / self.pitch(t) + (self.naturals as f32 - 1.0) / 2.0;
+        let n = i.round();
+        (n >= 0.0 && (n as usize) < self.naturals && (i - n).abs() <= 0.5)
+            .then_some((n as usize, t))
+    }
+}
+
+/// A concave radiating pedalboard as the organist sees it from the bench: long wooden naturals
+/// with gaps between them, and short raised sharps at the far end, sitting over the gaps.
+fn pedalboard(ui: &mut egui::Ui, skin: &Skin, first: u8, keys: u8, down: &[u8]) -> Option<u8> {
+    let end = first.saturating_add(keys);
+    let whites: Vec<u8> = (first..end).filter(|n| !is_black(*n)).collect();
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(pedal_width(first, keys), PEDAL_DEPTH + 22.0),
+        Sense::drag(),
+    );
+    let g = PedalGeometry {
+        centre: rect.center().x,
+        top: rect.top() + 8.0,
+        naturals: whites.len(),
+    };
+    // Sharps: (key, natural index it follows).
+    let sharps: Vec<(u8, usize)> = whites
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| is_black(**w + 1) && **w + 1 < end)
+        .map(|(i, w)| (*w + 1, i))
+        .collect();
+    let pointer = if resp.is_pointer_button_down_on() {
+        resp.interact_pointer_pos()
+    } else {
+        None
+    };
+    let hit = pointer.and_then(|pos| {
+        let t = (pos.y - g.top) / PEDAL_DEPTH;
+        let sharp = (0.0..=PEDAL_SHARP_DEPTH).contains(&t).then(|| {
+            sharps
+                .iter()
+                .find(|(_, i)| (pos.x - g.x(*i as f32 + 0.5, t)).abs() <= g.pitch(t) * 0.3)
+                .map(|(k, _)| *k)
+        });
+        sharp
+            .flatten()
+            .or_else(|| g.natural_at(pos).map(|(i, _)| whites[i]))
+    });
+    let lit = |n: u8| down.contains(&n) || hit == Some(n);
+    let p = ui.painter();
+    // The frame of the board, the bench rail at the bottom.
+    p.rect_filled(rect, 6.0, skin.bed);
+    let rail = Rect::from_min_max(
+        Pos2::new(rect.left() + 4.0, g.y(1.0) + 3.0),
+        Pos2::new(rect.right() - 4.0, rect.bottom() - 4.0),
+    );
+    p.rect_filled(rail, 3.0, skin.pedal_sharp);
+    let edge = Stroke::new(1.0, skin.pedal_sharp);
+    for (i, n) in whites.iter().enumerate() {
+        let fill = if lit(*n) { skin.down } else { skin.pedal };
+        p.add(egui::Shape::convex_polygon(
+            g.quad(i as f32, 0.0, 1.0, PEDAL_NATURAL),
+            fill,
+            edge,
+        ));
+        // A lighter strip down the middle: the rounded top of the wooden key.
+        p.add(egui::Shape::convex_polygon(
+            g.quad(i as f32, 0.01, 0.99, PEDAL_NATURAL * 0.3),
+            mix(fill, Color32::WHITE, 0.16),
+            Stroke::NONE,
+        ));
+        if n % 12 == 0 {
+            p.text(
+                Pos2::new(g.x(i as f32, 0.9), g.y(0.9)),
+                Align2::CENTER_CENTER,
+                format!("C{}", i32::from(*n) / 12 - 1),
+                FontId::proportional(10.0),
+                skin.pedal_sharp,
+            );
+        }
+    }
+    for (n, i) in &sharps {
+        let mid = *i as f32 + 0.5;
+        // Shadow cast towards the bench, then the raised block and its lighter top face.
+        let shadow: Vec<Pos2> = g
+            .quad(mid, 0.02, PEDAL_SHARP_DEPTH, PEDAL_SHARP)
+            .into_iter()
+            .map(|q| q + Vec2::new(0.0, 5.0))
+            .collect();
+        p.add(egui::Shape::convex_polygon(
+            shadow,
+            Color32::from_black_alpha(90),
+            Stroke::NONE,
+        ));
+        let body = if lit(*n) {
+            skin.down
+        } else {
+            mix(skin.pedal_sharp, Color32::BLACK, 0.35)
+        };
+        let cap = mix(body, skin.pedal, 0.3);
+        p.add(egui::Shape::convex_polygon(
+            g.quad(mid, 0.02, PEDAL_SHARP_DEPTH, PEDAL_SHARP),
+            body,
+            Stroke::new(1.5, mix(body, skin.pedal, 0.7)),
+        ));
+        p.add(egui::Shape::convex_polygon(
+            g.quad(mid, 0.05, PEDAL_SHARP_DEPTH - 0.08, PEDAL_SHARP * 0.6),
+            cap,
+            Stroke::NONE,
+        ));
     }
     hit
 }
@@ -274,7 +442,22 @@ pub(crate) fn console(
         );
         let empty = Vec::new();
         let down = snap.keys_down.get(mi).unwrap_or(&empty);
-        if let Some(n) = keyboard(ui, skin, *first, *keys, *is_pedal, down) {
+        // The pedalboard sits centred under the manuals, as on a real console.
+        let widest = snap
+            .manuals
+            .iter()
+            .filter(|m| !m.1)
+            .map(|m| manual_width(m.2, m.3))
+            .fold(0.0, f32::max);
+        let pressed_here = ui
+            .horizontal(|ui| {
+                if *is_pedal {
+                    ui.add_space(((widest - pedal_width(*first, *keys)) / 2.0).max(0.0));
+                }
+                keyboard(ui, skin, *first, *keys, *is_pedal, down)
+            })
+            .inner;
+        if let Some(n) = pressed_here {
             pressed = Some((mi, n));
         }
         ui.add_space(8.0);
@@ -358,4 +541,35 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
             acts.push(Act::Panic);
         }
     });
+}
+
+#[cfg(test)]
+mod pedal_tests {
+    use super::*;
+
+    #[test]
+    fn pedalboard_radiates_and_finds_every_natural() {
+        let g = PedalGeometry {
+            centre: 300.0,
+            top: 10.0,
+            naturals: 19,
+        };
+        // Narrower at the bench than at the far end.
+        assert!(g.pitch(1.0) < g.pitch(0.0));
+        for i in 0..19 {
+            for t in [0.6, 0.95] {
+                let pos = Pos2::new(g.x(i as f32, t), g.y(t));
+                assert_eq!(
+                    g.natural_at(pos).map(|h| h.0),
+                    Some(i),
+                    "natural {i} at {t}"
+                );
+            }
+        }
+        assert_eq!(g.natural_at(Pos2::new(300.0, 5.0)), None);
+        // A 32-note board (C to G) has 19 naturals and is wider than its manual counterpart
+        // per key, as real pedal keys are.
+        assert_eq!((36..68u8).filter(|n| !is_black(*n)).count(), 19);
+        assert!(pedal_width(36, 32) / 19.0 > MANUAL_KEY);
+    }
 }

@@ -33,6 +33,7 @@ pub(crate) enum Action {
     ShowDemo,
     ShowOrgans,
     ShowLlm,
+    ShowScore,
     ToggleChat,
     PlayPause,
     StopPlayback,
@@ -257,6 +258,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         sc(NONE, Key::F7),
     ),
     a(Action::ShowLlm, "Window", "LLM & AI", sc(NONE, Key::F8)),
+    a(Action::ShowScore, "Window", "Score", sc(NONE, Key::F9)),
     a(
         Action::ToggleChat,
         "Window",

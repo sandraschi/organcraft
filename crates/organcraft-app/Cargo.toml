@@ -22,6 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 eframe.workspace = true
 egui.workspace = true
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 
 [dev-dependencies]
-egui_kittest = "0.37"
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot"] }
