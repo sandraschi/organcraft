@@ -112,6 +112,16 @@ minutes and prompts a person.
   `stop` asks both. `voice_for(persona)` gives a Gemini voice and a delivery style; Johann
   Sebastian is Algenib with a deep bass style (median pitch measured at 96 Hz). It never holds a
   Google key. The bus test skips `llm.*` and `speech.*` because they reach local servers.
+- `sheet` turns a MIDI file into an organ score: staves by voice (pedal found by name or as the
+  lowest line, a lone manual voice split at middle C), notes snapped to a 16th grid (32nd when
+  one onset in twenty needs it), detached playing read as written (a note sounding a third of
+  the way to the next one is held to it). It writes the tidied notes as a 3-track MIDI file,
+  lets `acorde` (crates.io, MIT/Apache) import and engrave it, merges the tracks into one braced
+  organ part, picks the lines itself from `notation_density_units` (so it knows which bar is on
+  which line), then maps acorde's note boxes back to onsets bar by bar: drawn columns matched one
+  for one where the counts agree, spread evenly where they do not. `Engraving::cursor(tick)`
+  glides between columns. The app (`score.rs`) rasterises the SVG with `resvg`, one line per
+  texture, only lines near the view; paper stays cream in every skin.
 - `skills` embeds `skills/*/SKILL.md`; a test enforces the fleet limits (12 KB each, 40 KB in
   all, description at most 200 characters, LF, no em dash).
 

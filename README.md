@@ -13,7 +13,7 @@ the crates and their first types and tests are seeded from it.
 
 ## Feature matrix
 
-Measured on 2026-12-02: `cargo test --workspace` = 100 tests, all passing; `just ci` green; MCP stdio probe sees 54 tools. Played end to end on
+Measured on 2026-12-03: `cargo test --workspace` = 105 tests, all passing; MCP stdio probe sees 55 tools. Played end to end on
 Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops, 295 pipes) and Piteå School of
 Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB in memory, loads in 8.4 s):
 MIDI notes arriving on a system MIDI port sound the manual (channel 1) and the pedal (channel 4),
@@ -59,7 +59,7 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
-| Command catalog: 54 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
+| Command catalog: 55 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | CLI: `commands [--json]`, `describe <id>`, `run --cmd id={json}` | organcraft-mcp | Implemented |
 | MCP stdio server (`mcp`): one tool per command, in-process engine | organcraft-mcp | Implemented (headless plane) |
 | Live plane: app `--control PORT`; `mcp --connect PORT` and `run --connect PORT` drive the open window | organcraft-core, -app, -mcp | Implemented (127.0.0.1 only, off unless asked for; port 14134 registered) |
@@ -68,13 +68,13 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Window tests (`egui_kittest`, headless): all eight menus, every page and Settings section draws, Help menu items, shortcuts, command palette, console clicks, every control has an accessible name | organcraft-app | Implemented (19 tests) |
 | Contrast check: every text and background pair of every skin at WCAG AA (4.5:1), light slider rails at 3:1 | organcraft-app | Implemented (test) |
 | PNG parity goldens, installer, start scripts | - | Planned |
-| Console window: ivory drawknobs per division, keyboards and pedalboard whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
+| Console window: ivory drawknobs per division, keyboards and a radiating pedalboard (wooden naturals, raised sharps at the far end, centred under the manuals) whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
 | Library page: organ cards with search, Load, the GrandOrgue organ and package folders plus folders added in Settings; last organ reopened at start | organcraft-app | Implemented |
 | Organs load on a worker thread with a progress bar; the window stays responsive | organcraft-app | Implemented |
 | Divisions wrap into rows to fit the window; long stop names shrink to fit the knob | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light, or follow the system; painted sun and moon switch; serif face; all settings saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
 | Photographic console from a sample set's own images | organcraft-app | Planned |
-| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 500 crates), About | organcraft-app | Implemented |
+| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 576 crates), About | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | Edit > Undo and Redo of stop changes | organcraft-app | Planned (shown disabled) |
 | MIDI files: tempo map, voices, ranges (`midly`) | organcraft-core | Implemented |
@@ -90,7 +90,8 @@ and the Windows audio meter for the process shows the same level the engine repo
 | Read aloud (Gemini 3.8 Flash TTS) with a voice and delivery style per persona; Johann Sebastian in a deep male voice; through SpeechCraft, speech-mcp as fallback (voice only) | organcraft-core, -app | Implemented, heard live (needs SpeechCraft or speech-mcp running with a Google key) |
 | Bundled skills (9) as MCP resources, `organcraft_skill_read`, CLI `skills`, Help > Bundled Skills | organcraft-core, -mcp, -app | Implemented |
 | CLI `ask` (streams, asks before changing tools, `--persona`) | organcraft-mcp | Implemented |
-| Sheet music with a moving cursor | - | Planned (own egui staff widget) |
+| Score page (F9): MIDI read onto right hand, left hand and pedal staves, engraved by `acorde` (crates.io), drawn with `resvg` line by line; cursor follows the player and lights the sounding notes, page follows; Play, Pause, Stop, Speed, Size | organcraft-core, -app | Implemented (notation is a reading of a performance; about 60 % of bars line up note for note, the rest move evenly through the bar) |
+| CLI/MCP `sheet.export`: a library entry or MIDI file to SVG | organcraft-core | Implemented |
 | Organ page: photo, stop list, history | - | Planned |
 | Hammond tonewheel voice, theatre organ second touch and traps | - | Planned |
 | MIDI page: inputs with activity lights and the channel plan | organcraft-app | Implemented (monitor and MIDI learn planned) |

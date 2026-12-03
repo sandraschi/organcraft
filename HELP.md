@@ -30,8 +30,10 @@ Settings > Library.
   GrandOrgue-format sets: old-style and rank-based definitions, folder sets and `.orgue`
   packages, plain WAV and WavPack-compressed samples.
 - **Console.** Stops grouped by division as the definition lists them, couplers, tremulants,
-  swell enclosures, one keyboard per manual plus the pedalboard. Keys light up when they sound,
-  whether played by MIDI, by mouse, through a coupler or by an agent.
+  swell enclosures, one keyboard per manual and below them a real pedalboard: a radiating board
+  seen from the bench, long wooden naturals and short raised sharps at the far end, centred
+  under the manuals. Keys light up when they sound, whether played by MIDI, by mouse, through a
+  coupler or by an agent.
 - **Voices.** Each pipe plays its recorded attack, loops its steady tone while the key is held
   and plays its recorded release when the key comes up.
 - **Library.** Every organ found in the organ folders, with its stop count, a search box and a
@@ -65,6 +67,12 @@ Settings > Library.
   each persona in its own voice and manner: Johann Sebastian deep, slow and dignified. Start
   SpeechCraft (`speechcraft-mcp --serve`) for the full voice; speech-mcp works too, without the
   manner.
+- **Score (F9).** The piece as sheet music: right hand, left hand and pedal staves, a cursor
+  that follows the player and lights the notes sounding, and the page scrolls along (Follow
+  the music). Open a piece with Score on its card in Music, or just play one: the piece playing
+  shows here. Play, Pause, Stop and Speed are on the page; Size sets the staff size. The score
+  is read from the MIDI file, so it is the engraver's reading of a performance, not the
+  composer's manuscript: ornaments come out as fast notes and some bars are spelled oddly.
 - **LLM & AI (F8).** Choose the model: Ollama or LM Studio on this computer, or OpenAI,
   DeepSeek, OpenRouter, Anthropic, Gemini. Keys go to Windows Credential Manager.
 - **Skills.** Nine bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
@@ -78,7 +86,8 @@ Settings > Library.
 - Menus: File, Edit, View, Registration, Play, Capture, Window, Help. Every menu item is also in
   the Command Palette (Ctrl+K): type a few letters, press Enter.
 - Pages: Console (F2), Library (F3), MIDI (F4), Music (F5), Demo (F6), Find Organs (F7),
-  LLM & AI (F8), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides the chat.
+  LLM & AI (F8), Score (F9), Settings (Ctrl+,), Help Center (Shift+F1). Ctrl+J shows or hides
+  the chat.
 - Playback: Ctrl+P pauses or resumes, Ctrl+. stops, Escape stops and releases every key.
   The tab bar on the left can be hidden with Ctrl+B; the Window menu still reaches every page.
 - Zoom: Ctrl + mouse wheel, Ctrl + plus, Ctrl + minus, Ctrl+0 for 100%.

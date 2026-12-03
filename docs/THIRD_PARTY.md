@@ -7,7 +7,7 @@ only to macOS or Linux builds, some only to tests). Shown in the app under Help 
 Sample sets are not part of OrganCraft. Each keeps its own licence; the Burea and Piteå sets
 by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike 2.5.
 
-540 crates.
+576 crates.
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -21,6 +21,11 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | accesskit_unix | 0.24.1 | MIT OR Apache-2.0 |
 | accesskit_windows | 0.35.2 | MIT OR Apache-2.0 |
 | accesskit_winit | 0.34.2 | Apache-2.0 |
+| acorde | 3.0.0 | MIT OR Apache-2.0 |
+| acorde-core | 3.0.0 | MIT OR Apache-2.0 |
+| acorde-io | 3.0.0 | MIT OR Apache-2.0 |
+| acorde-layout | 3.0.0 | MIT OR Apache-2.0 |
+| acorde-render-svg | 3.0.0 | MIT OR Apache-2.0 |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | ahash | 0.8.15 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
@@ -35,6 +40,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | anstyle-parse | 1.0.0 | MIT OR Apache-2.0 |
 | anstyle-query | 1.1.5 | MIT OR Apache-2.0 |
 | anstyle-wincon | 3.0.11 | MIT OR Apache-2.0 |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 |
 | arboard | 3.7.0 | MIT OR Apache-2.0 |
 | arrayref | 0.3.9 | BSD-2-Clause |
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 |
@@ -55,6 +61,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | atspi-common | 0.13.0 | Apache-2.0 OR MIT |
 | atspi-proxies | 0.13.0 | Apache-2.0 OR MIT |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT |
+| base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
 | bindgen | 0.72.1 | BSD-3-Clause |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |
@@ -89,11 +96,13 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | codespan-reporting | 0.13.1 | Apache-2.0 |
 | color | 0.3.3 | Apache-2.0 OR MIT |
 | colorchoice | 1.0.5 | MIT OR Apache-2.0 |
+| colored | 2.2.0 | MPL-2.0 |
 | combine | 4.6.9 | MIT |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
 | constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | cookie | 0.18.3 | MIT OR Apache-2.0 |
 | cookie_store | 0.22.1 | MIT OR Apache-2.0 |
+| core_maths | 0.1.1 | MIT |
 | coreaudio-rs | 0.11.3 | MIT/Apache-2.0 |
 | coreaudio-sys | 0.2.18 | MIT |
 | core-foundation | 0.10.1 | MIT OR Apache-2.0 |
@@ -111,7 +120,9 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | crunchy | 0.2.4 | MIT |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
 | dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
+| data-url | 0.3.2 | MIT OR Apache-2.0 |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
+| dify | 0.8.0 | MIT |
 | dispatch | 0.2.0 | MIT |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 |
@@ -147,8 +158,11 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | find-msvc-tools | 0.1.16 | MIT OR Apache-2.0 |
 | fixedbitset | 0.5.9 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
+| float-cmp | 0.9.0 | MIT |
 | foldhash | 0.1.5 | Zlib |
 | foldhash | 0.2.0 | Zlib |
+| fontconfig-parser | 0.5.8 | MIT |
+| fontdb | 0.23.0 | MIT |
 | fontique | 0.11.1 | Apache-2.0 OR MIT |
 | font-types | 0.12.7 | MIT OR Apache-2.0 |
 | foreign-types | 0.5.0 | MIT/Apache-2.0 |
@@ -162,6 +176,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | gethostname | 1.1.0 | Apache-2.0 |
+| getopts | 0.2.24 | MIT OR Apache-2.0 |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | gl_generator | 0.14.0 | Apache-2.0 |
@@ -196,8 +211,11 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | idna | 1.1.0 | MIT OR Apache-2.0 |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
 | image | 0.25.10 | MIT OR Apache-2.0 |
+| imagesize | 0.13.0 | MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 |
+| is-docker | 0.2.0 | MIT |
+| is-wsl | 0.4.0 | MIT |
 | itertools | 0.13.0 | MIT OR Apache-2.0 |
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
@@ -213,7 +231,9 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | khronos_api | 3.1.0 | Apache-2.0 |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 |
 | kittest | 0.5.0 | MIT OR Apache-2.0 |
+| kurbo | 0.11.3 | Apache-2.0 OR MIT |
 | kurbo | 0.13.1 | Apache-2.0 OR MIT |
+| lazy_static | 1.5.1 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libloading | 0.8.9 | ISC |
 | libm | 0.2.16 | MIT |
@@ -282,6 +302,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | oboe-sys | 0.6.1 | Apache-2.0 |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 |
+| open | 5.4.5 | MIT |
 | orbclient | 0.3.55 | MIT |
 | ordered-float | 5.5.1 | MIT |
 | ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
@@ -298,12 +319,14 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | phf_generator | 0.14.0 | MIT |
 | phf_macros | 0.14.0 | MIT |
 | phf_shared | 0.14.0 | MIT |
+| pico-args | 0.5.0 | MIT |
 | pin-project | 1.2.0 | Apache-2.0 OR MIT |
 | pin-project-internal | 1.2.0 | Apache-2.0 OR MIT |
 | pin-project-lite | 0.2.18 | Apache-2.0 OR MIT |
 | piper | 0.2.5 | MIT OR Apache-2.0 |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | plain | 0.2.3 | MIT/Apache-2.0 |
+| png | 0.17.16 | MIT OR Apache-2.0 |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.11.0 | Apache-2.0 OR MIT |
 | poll-promise | 0.3.0 | MIT OR Apache-2.0 |
@@ -335,7 +358,10 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
+| resvg | 0.45.1 | Apache-2.0 OR MIT |
+| rgb | 0.8.53 | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
+| roxmltree | 0.20.0 | MIT OR Apache-2.0 |
 | roxmltree | 0.21.2 | MIT OR Apache-2.0 |
 | rtrb | 0.3.6 | MIT OR Apache-2.0 |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
@@ -347,6 +373,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.17 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
+| rustybuzz | 0.20.1 | MIT |
 | same-file | 1.0.6 | Unlicense/MIT |
 | scoped-tls | 1.0.1 | MIT/Apache-2.0 |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
@@ -366,6 +393,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | simd_cesu8 | 1.2.0 | Apache-2.0 OR MIT |
 | simd-adler32 | 0.3.10 | MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
+| simplecss | 0.2.2 | Apache-2.0 OR MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | skrifa | 0.44.0 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
@@ -381,6 +409,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | strict-num | 0.1.1 | MIT |
 | strsim | 0.11.1 | MIT |
 | subtle | 2.6.1 | BSD-3-Clause |
+| svgtypes | 0.15.3 | Apache-2.0 OR MIT |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
 | synstructure | 0.14.0 | MIT |
@@ -398,6 +427,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | tiny-skia | 0.11.4 | BSD-3-Clause |
 | tiny-skia-path | 0.11.4 | BSD-3-Clause |
 | tinystr | 0.8.5 | Unicode-3.0 |
+| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | tokio | 1.54.1 | MIT |
 | toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
@@ -411,16 +441,21 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |
 | type-map | 0.5.1 | MIT/Apache-2.0 |
 | uds_windows | 1.2.1 | MIT |
+| unicode-bidi | 0.3.18 | MIT OR Apache-2.0 |
+| unicode-bidi-mirroring | 0.4.0 | MIT/Apache-2.0 |
+| unicode-ccc | 0.4.0 | MIT/Apache-2.0 |
 | unicode-general-category | 1.1.0 | Apache-2.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-properties | 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-script | 0.5.9 | MIT OR Apache-2.0 |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
+| unicode-vo | 0.1.0 | MIT/Apache-2.0 |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
 | untrusted | 0.9.0 | ISC |
 | ureq | 3.5.2 | MIT OR Apache-2.0 |
 | ureq-proto | 0.7.1 | MIT OR Apache-2.0 |
 | url | 2.5.9 | MIT OR Apache-2.0 |
+| usvg | 0.45.1 | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |
@@ -523,6 +558,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | xkbcommon-dl | 0.4.2 | MIT |
 | xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib |
 | xml-rs | 0.8.29 | MIT |
+| xmlwriter | 0.1.0 | MIT |
 | yeslogic-fontconfig-sys | 6.0.2 | MIT |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
