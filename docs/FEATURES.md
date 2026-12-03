@@ -57,7 +57,7 @@ level the engine reports.
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |
 | Audio device choice, buffer size, measured latency | organcraft-core | Planned (default device only) |
-| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary), 15 automatable params, JSON state save/load, zero-config tonewheel + optional `ORGANCRAFT_ORGAN` GrandOrgue sample-set loading (first three stops drawn) | organcraft-clap | Partial (builds, passes its own 3 tests; not yet loaded in a DAW or run through clap-validator; no couplers; no stop selection beyond saved state; embedded `CLAP_EXT_GUI` window Planned) |
+| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary), 15 automatable params, JSON state save/load, zero-config tonewheel or a GrandOrgue set (folder or package) from `ORGANCRAFT_ORGAN` or the saved state, Foundations registration on every keyboard by default | organcraft-clap | Implemented, tested by rendering in REAPER 7.86 (63 checks), SoundCraft 0.21 (45 checks) and clap-validator 0.4.1 (34 passed, 0 failed) on Windows, see [DAW_TESTS.md](DAW_TESTS.md); no couplers, no stop selection beyond the saved state, no live-play or macOS/Linux test yet, embedded `CLAP_EXT_GUI` window Planned |
 
 ## 3. MIDI input
 

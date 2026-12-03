@@ -23,7 +23,7 @@ of real organs, and model instruments that were never sampled. It subsumes `gran
   Sebastian in Baroque German among them, that can also read its answers aloud.
 - **Works with agents**: 64 commands for the CLI, MCP clients and the assistant, in a headless
   session or in the open window.
-- **Runs in a DAW (CLAP 1.2.2, first version)**: `organcraft-clap` builds `organcraft_clap.dll`; copied into a CLAP folder as `OrganCraft.clap` (`dev.sandraschi.organcraft`) it is a stereo instrument with CLAP and MIDI note input, 15 automatable parameters and its settings saved with the project. Without a sample set it plays a built-in tonewheel sound; with `ORGANCRAFT_ORGAN` set to a GrandOrgue set it plays the set's first three stops (no couplers yet). Not yet loaded in a DAW or checked with clap-validator.
+- **Runs in a DAW (CLAP 1.2.2, first version)**: `organcraft-clap` builds `organcraft_clap.dll`; copied into a CLAP folder as `OrganCraft.clap` (`dev.sandraschi.organcraft`) it is a stereo instrument with CLAP and MIDI note input, 15 automatable parameters and its settings saved with the project. Without a sample set it plays a built-in tonewheel sound; with a GrandOrgue set (from `ORGANCRAFT_ORGAN` or the saved project) it plays the Foundations registration on every keyboard (no couplers yet). Tested in REAPER 7.86 and SoundCraft 0.21 and with clap-validator, all by rendering and measuring ([docs/DAW_TESTS.md](docs/DAW_TESTS.md)).
 - **Will record organs**: a capture workflow for making new sample sets is under way.
 
 ## Install
