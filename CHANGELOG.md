@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-03 DIY MIDI pedalboard in `hardware/pedalboard/`: parametric generator (`cad/pedalboard.py`) for A3 construction drawings, cut list, DXF templates and 11 printed parts (STL); electronics write-up with DRV5023AJ Hall switches, 74HC165 chain and a Raspberry Pi Pico; Rust (Embassy) USB MIDI firmware that compiles for the RP2040 (channel 4 keys, CC 11 swell with calibration, toe studs on channel 16); Vienna workshops with woodworking machines. Designed and checked in software, not yet built.
+
 - 2026-12-03 Hardware page (`docs/HARDWARE.md`) and a Help section: keyboards from two old synths to dual-manual waterfall organs, 30 and 32 note pedalboards ready-made or built in a maker space, swell pedals, what OrganCraft does with MIDI today and what is planned. Storytold beta request and readiness checklist (`docs/STORYTOLD_BETA_TODO.md`).
 
 - 2026-12-03 First-run welcome: five short steps (welcome, your organs with Load and the free Piteå and Bureå sets, sound check with a test note and the MIDI inputs, the assistant and its voices, a tour of the pages and keys). Shown once; Skip at any step; again from Help > Welcome and Setup. README split into a hub and pages under `docs/` (about, getting started, features by area, CLI and MCP, architecture, other organ apps, so you want to be an organist, glossary).

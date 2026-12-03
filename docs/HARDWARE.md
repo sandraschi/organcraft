@@ -123,6 +123,13 @@ manuals, and the keys light as you play, which is a good way to see that the wir
 A pedalboard is wood, springs, one switch per key and a small microcontroller. It is a classic
 maker project and the cheapest way to a full 30 or 32 note board.
 
+**Our design is in [`hardware/pedalboard/`](../hardware/pedalboard/README.md):** construction
+drawings (A3 PDF, PNG, SVG, DXF), a cut list, eleven 3D-printable parts as STL, the electronics
+write-up (Hall switches, shift registers, a Raspberry Pi Pico as USB MIDI device), the firmware,
+and a list of Vienna workshops with the machines for it. Everything comes from one parametric
+script, so a 32-note or differently sized board is a matter of changing numbers. It is a design
+that has not been built yet; the text below explains the choices in general terms.
+
 ### The mechanical part
 
 - **Keys.** Hardwood (oak, beech, maple) for the naturals, a darker wood or a cap for the sharps.
