@@ -46,6 +46,7 @@ Next steps: [Getting started](docs/GETTING_STARTED.md).
 | [About](docs/ABOUT.md) | What OrganCraft is, why it exists, where it comes from |
 | [Getting started](docs/GETTING_STARTED.md) | Install, first organ, first notes, troubleshooting |
 | [Features](docs/FEATURES.md) | Everything by area, with its status, and the measurements |
+| [Hardware](docs/HARDWARE.md) | Keyboards (from two old synths to waterfall dual manuals), pedalboards (ready-made or DIY), swell pedals |
 | [Screenshots](docs/SCREENSHOTS.md) | Console, score, organ page, music, demo |
 | [CLI and MCP](docs/CLI_AND_MCP.md) | Commands, the two planes, Claude Desktop, examples |
 | [Architecture](docs/ARCHITECTURE.md) | Crates, threads, data on disk |

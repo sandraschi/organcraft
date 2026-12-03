@@ -136,6 +136,24 @@ release each key when the terminal says so. You get the recording and a timing f
 `run --cmd capture.inputs` lists the microphones and interfaces. Cutting a recording into single
 pipes is not built yet. Details: `docs/CAPTURE.md`.
 
+### Keyboards, pedalboards and swell pedals
+
+- Any MIDI keyboards work: two old synths on a stand make a two-manual organ. Set each one's
+  transmit channel: 1 for the first manual, 2 for the second, 3 for a third, 4 for the pedalboard.
+- Velocity is ignored, as on a pipe organ. A 49-key keyboard covers most Baroque music; 61 keys
+  cover everything.
+- Organ-style keyboards have waterfall keys (a square front with no overhanging lip), so the hand
+  slides from key to key and the manuals can sit close together. Dual-manual stage organs with
+  waterfall keys and MIDI out make a good two-manual console.
+- Organ music needs a 30 or 32 note pedalboard; 13 to 25 note bass pedals are too short for most
+  of it. Ready-made 32-note MIDI pedalboards cost around two thousand euros; a DIY one (wooden
+  keys, a reed switch or Hall sensor per key, a USB MIDI microcontroller) is a classic maker-space
+  project.
+- An expression pedal sending controller 11 or 7 moves the swell (every swell box together).
+- MIDI inputs are opened at start: plug keyboards in before starting OrganCraft.
+- Not yet: per-input channel mapping, MIDI learn, toe studs and pistons by MIDI.
+- The whole story, with examples and prices: `docs/HARDWARE.md`.
+
 ## Tips & Tricks
 
 - Ctrl+K finds anything: type "draw", "panic", "library" or part of an organ's name.

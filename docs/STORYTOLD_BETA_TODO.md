@@ -50,6 +50,7 @@
   - "GrandOrgue" (23 uses in code): the file format OrganCraft reads (`.organ`, `.orgue`). Interoperability, expected to be allowed. Keep it to format statements in the UI ("GrandOrgue sample sets"), never as a feature name.
   - "Hauptwerk" in code (6 uses): the German name of the Great division, a stop-list word, not the product. Allowed; note it.
   - "Hauptwerk" the product (7 mentions in `docs/OTHER_ORGAN_APPS.md`), plus the other products on that page: the standard bars third-party product names in READMEs and help. Either move the comparison off the repo (wiki or Sandra's site) or reduce it to a factual "reads the same files as" note. Not checked against the source text.
+  - `docs/HARDWARE.md` names keyboard and pedalboard products as examples of MIDI hardware, with prices. Hardware that sends MIDI is an interoperability statement, but a reviewer may want the names out of the repo. Not checked against the source text.
 - [ ] **`docs/target-app-parity.md` and `docs/gaps.md`.** `FEATURES.md` already marks Implemented, Partial and Planned; derive both from it.
 - [ ] **Recording a real organ.** The welcome text and description say "first tools". The capture session has never run on a real organ and the plunger hat has no firmware. Keep the wording that modest until it has.
 

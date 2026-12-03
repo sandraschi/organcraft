@@ -63,7 +63,10 @@ level the engine reports.
 | Area | Crate | Status |
 |---|---|---|
 | Zero-config MIDI: channels 1 to 3 = keyboards, 4 = pedal | organcraft-core | Implemented |
+| Expression pedal: controller 11 or 7 on any channel moves every swell box together | organcraft-core | Implemented (one pedal per box planned) |
 | MIDI page: inputs with activity lights and the channel plan | organcraft-app | Implemented (monitor and MIDI learn planned) |
+| Per-input channel mapping; inputs plugged in after start | organcraft-core | Planned (today: set each device's transmit channel; restart to pick up a new device) |
+| Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
 | MIDI learn, hot-plug, stop control by MIDI | organcraft-core | Planned |
 
 ## 4. Console and window
