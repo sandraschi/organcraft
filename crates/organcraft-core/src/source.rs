@@ -379,7 +379,7 @@ mod tests {
         let wav = wavpack_to_wav(&wv).unwrap();
         let (data, meta) = crate::engine::decode_wav(&wav).unwrap();
         assert_eq!(meta.format.unwrap().sample_rate, 44_100);
-        assert_eq!(data.len(), 4);
-        assert!((data[2] - 16_000.0 / 32_768.0).abs() < 1e-6);
+        assert_eq!(data.pcm.len(), 4);
+        assert_eq!(data.pcm[2], 16_000);
     }
 }

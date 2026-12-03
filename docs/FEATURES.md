@@ -35,24 +35,24 @@ level the engine reports.
 | ODF reader: manuals, stops, tremulants, enclosures, pipe counts | organcraft-odf | Implemented |
 | ODF reader: pipes inside stops, divided stops, `REF` borrowing, per-pipe gain | organcraft-odf | Implemented |
 | ODF reader: windchest routing, enclosures, tremulant parameters, couplers | organcraft-odf | Implemented |
-| ODF reader, new style: stops that borrow pipes from `Rank` sections, gain in decibels, pitch tuning per rank and pipe, organ-wide level | organcraft-odf | Partial (only the first rank of a multi-rank stop sounds) |
+| ODF reader, new style: stops that borrow pipes from one or more `Rank` sections, gain in decibels, pitch tuning per rank and pipe, organ-wide level | organcraft-odf | Implemented (all ranks of multi-rank stops sound) |
 | ODF reader: switch logic, combinations, alternative attacks | organcraft-odf | Planned (stops are drawn directly) |
 | ODF writer | organcraft-odf | Planned |
 | Organ packages (`.orgue`): several organs per package, `package.orgue::Organ.organ` | organcraft-core | Implemented |
 | WavPack-compressed samples (via the `wavicle` crate), decoded on all cores | organcraft-core | Implemented (mono and stereo, lossless) |
-| Temperaments built from their definitions (6) | organcraft-odf | Implemented |
+| Temperaments built from their definitions (6), live concert pitch (`A4`) and transposition (`organ.tuning`) | organcraft-odf, -dsp, -core | Implemented |
 | Presets: Hollabrunn (published stop list, unverified), Holywell orchestrion | organcraft-core | Partial (data only) |
 
 ## 2. Sound engine
 
 | Area | Crate | Status |
 |---|---|---|
-| Sampled pipe voices: attack, loop, crossfade into the recorded release, voice stealing | organcraft-dsp | Implemented |
-| Engine: load pipes to RAM (16/24-bit PCM, 32-bit float), audio out, all MIDI inputs opened and counted | organcraft-core | Implemented |
-| Separate release sample files | organcraft-core | Partial (the long-press release is used for every note length) |
-| Enclosure (swell) per windchest, by slider or MIDI controller 11 or 7 | organcraft-core | Implemented (closed swell measured at the definition's 20% on Burea) |
-| Couplers (keys also play the destination manual, with key shift) | organcraft-core | Implemented (`unison off` ignored) |
-| Tremulant | organcraft-core | Partial (synthesised level modulation from Period and AmpModDepth; no pitch, not the recorded tremulant) |
+| Sampled pipe voices: `i16` stereo PCM, 4-point Catmull-Rom cubic interpolation, multi-loop sustain, multi-release crossfade, zero-alloc audio-thread drop return, 2048 voices, transparent soft-knee limiter | organcraft-dsp | Implemented |
+| Engine: load pipes to RAM as `i16` stereo (16/24-bit PCM, 32-bit float/int), audio out, all MIDI inputs opened and counted | organcraft-core | Implemented |
+| Separate release sample files by key hold duration (`MaxKeyPressTime`) | organcraft-odf, -dsp, -core | Implemented |
+| Enclosure (swell) per windchest: amplitude + wooden-shutter low-pass darkening, by slider or MIDI controller 11 or 7 | organcraft-dsp, -core | Implemented |
+| Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
+| Tremulant | organcraft-dsp, -core | Partial (synthesised level and pitch modulation from Period and AmpModDepth; not the recorded wave tremulant) |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |

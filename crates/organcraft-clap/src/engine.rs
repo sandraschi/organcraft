@@ -195,8 +195,8 @@ impl ClapOrganEngine {
                     continue;
                 }
                 if stop.manual == target_manual {
-                    if let Some(pipe) = stop.pipe(note) {
-                        self.sampler.note_on(voice_id, pipe.clone());
+                    for pipe in stop.pipes(note) {
+                        let _ = self.sampler.note_on(voice_id, pipe.clone());
                     }
                 }
             }

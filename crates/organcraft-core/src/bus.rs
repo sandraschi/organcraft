@@ -174,6 +174,11 @@ const CATALOG: &[CommandSpec] = &[
         INDEX,
         ("position", "number", true, "0.0 closed to 1.0 open."),
     ] },
+    CommandSpec { id: "organ.tuning", label: "Set live temperament, concert pitch (A4 Hz) and semitone transposition.", needs_organ: true, params: &[
+        ("temperament", "string", false, "Temperament name (equal, pythagorean, meantone, werckmeister, vallotti, just)."),
+        ("a4_hz", "number", false, "Concert pitch for A4 in Hz (350 to 520, default unchanged)."),
+        ("transpose", "integer", false, "Semitone transposition (-12 to 12, default unchanged)."),
+    ] },
     CommandSpec { id: "key.press", label: "Hold a key down until key.release or engine.panic.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.release", label: "Release a held key.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.play", label: "Press a key, hold it, release it, and report the level heard while it was held.", needs_organ: true, params: &[
@@ -760,6 +765,33 @@ impl Session {
                 }
                 e.set_enclosure(i, position as f32);
                 Ok(json!({ "enclosure": i, "position": position }))
+            }
+            "organ.tuning" => {
+                let e = self.organ()?;
+                let (cur_temp, cur_a4, cur_tr) = e.tuning();
+                let temp = match p.get("temperament").and_then(Value::as_str) {
+                    Some(name) => organcraft_odf::temperament::Temperament::from_name(name)
+                        .ok_or_else(|| CoreError::UnknownTemperament(name.to_owned()))?,
+                    None => cur_temp,
+                };
+                let a4_hz = p
+                    .get("a4_hz")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(cur_a4);
+                if !(350.0..=520.0).contains(&a4_hz) {
+                    return Err(bad("'a4_hz' must be between 350 and 520"));
+                }
+                let transpose = match p.get("transpose").and_then(Value::as_i64) {
+                    Some(v) if (-12..=12).contains(&v) => v as i8,
+                    Some(_) => return Err(bad("'transpose' must be between -12 and 12")),
+                    None => cur_tr,
+                };
+                e.set_tuning(temp, a4_hz, transpose);
+                Ok(json!({
+                    "temperament": temp,
+                    "a4_hz": a4_hz,
+                    "transpose": transpose,
+                }))
             }
             "key.press" | "key.release" => {
                 let e = self.organ()?;

@@ -5,13 +5,15 @@
 //! callbacks and the UI share the console state behind a mutex and push messages into that
 //! ring. Nothing here reports a state it has not measured.
 //!
-//! Enclosures and (synthesised) tremulants act per windchest group as the definition routes
-//! them; couplers add keys on their destination manual. Not built yet: `.orgue` archives.
+//! Enclosures (with wooden-shutter low-pass darkening) and synthesised tremulants (level and
+//! pitch) act per windchest group as the definition routes them; couplers add keys on their
+//! destination manual and honour `UnisonOff`. Finished and stolen sample buffers are returned
+//! over a second lock-free ring so the audio callback never deallocates.
 
 use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use organcraft_dsp::sampler::{PipeSample, Sampler};
-use organcraft_odf::{odf, riff};
+use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, Sampler};
+use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,8 +21,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-const VOICES: usize = 512;
-const RING: usize = 4096;
+const VOICES: usize = 2048;
+const RING: usize = 8192;
 
 enum Msg {
     On {
@@ -37,6 +39,11 @@ enum Msg {
         tremulant: bool,
         period_s: f32,
         depth: f32,
+    },
+    Tuning {
+        a4_hz: f64,
+        transpose: i8,
+        offsets_cents: [f64; 12],
     },
 }
 
@@ -60,8 +67,8 @@ pub struct LoadedStop {
     pub group: String,
     pub label: String,
     pub manual: usize,
-    /// Pipe to play for each MIDI note on the stop's manual.
-    by_note: Vec<Option<Arc<PipeSample>>>,
+    /// Pipes to play for each MIDI note on the stop's manual (one per sounding rank).
+    by_note: Vec<Vec<Arc<PipeSample>>>,
 }
 
 /// The manual a MIDI channel (0-based) plays under the zero-config plan: channels 1 to 3 the
@@ -80,9 +87,18 @@ pub fn manual_for_channel(def: &odf::OrganDef, channel: u8) -> Option<usize> {
 }
 
 impl LoadedStop {
-    /// Return the loaded pipe sample for a MIDI note, if this stop has one.
+    /// Return the first loaded pipe sample for a MIDI note, if this stop has one.
     pub fn pipe(&self, note: u8) -> Option<&Arc<PipeSample>> {
-        self.by_note.get(usize::from(note)).and_then(Option::as_ref)
+        self.by_note
+            .get(usize::from(note))
+            .and_then(|v| v.first())
+    }
+
+    /// Return all loaded pipe samples (across every rank of this stop) for a MIDI note.
+    pub fn pipes(&self, note: u8) -> &[Arc<PipeSample>] {
+        self.by_note
+            .get(usize::from(note))
+            .map_or(&[], Vec::as_slice)
     }
 }
 
@@ -92,8 +108,8 @@ pub struct LoadedOrgan {
     pub report: LoadReport,
 }
 
-/// Decode a PCM WAV into interleaved stereo f32 plus its loop and release positions.
-pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreError> {
+/// Decode a PCM WAV into interleaved stereo `i16` plus its loop and release positions.
+pub fn decode_wav(bytes: &[u8]) -> Result<(SampleBuf, riff::SamplerMeta), CoreError> {
     let meta = riff::read_sampler_meta(&mut std::io::Cursor::new(bytes))?;
     let fmt = meta
         .format
@@ -108,30 +124,30 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreE
     if ch == 0 || ch > 2 {
         return Err(CoreError::Unsupported(format!("{} channels", fmt.channels)));
     }
-    let mono: Vec<f32> = match (fmt.format_tag, fmt.bits_per_sample) {
+    let samples: Vec<i16> = match (fmt.format_tag, fmt.bits_per_sample) {
         (1 | 0xFFFE, 16) => raw
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
             .collect(),
         (1 | 0xFFFE, 24) => raw
             .as_chunks::<3>()
             .0
             .iter()
-            .map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0)
+            .map(|b| i16::from_le_bytes([b[1], b[2]]))
             .collect(),
         (3, 32) => raw
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .map(|b| (f32::from_le_bytes(*b).clamp(-1.0, 1.0) * 32_767.0).round() as i16)
             .collect(),
         (1 | 0xFFFE, 32) => raw
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|b| (f64::from(i32::from_le_bytes(*b)) / 2_147_483_648.0) as f32)
+            .map(|b| (i32::from_le_bytes(*b) >> 16) as i16)
             .collect(),
         (tag, bits) => {
             return Err(CoreError::Unsupported(format!(
@@ -139,20 +155,20 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreE
             )))
         }
     };
-    let stereo: Vec<f32> = if ch == 2 {
-        mono
+    let stereo: Vec<i16> = if ch == 2 {
+        samples
     } else {
-        mono.iter().flat_map(|v| [*v, *v]).collect()
+        samples.iter().flat_map(|v| [*v, *v]).collect()
     };
-    Ok((stereo.into(), meta))
+    Ok((SampleBuf::from_interleaved(stereo.into()), meta))
 }
 
 /// A decoded sample file and its loop and release markers; `None` when it could not be read.
-type DecodedSample = Option<(Arc<[f32]>, riff::SamplerMeta)>;
+type DecodedSample = Option<(SampleBuf, riff::SamplerMeta)>;
 
 /// Decode one sample file: a PCM WAV, or a WavPack stream (organ packages store those under
 /// a `.wav` name).
-pub fn decode_sample(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), CoreError> {
+pub fn decode_sample(bytes: &[u8]) -> Result<(SampleBuf, riff::SamplerMeta), CoreError> {
     if bytes.starts_with(b"wvpk") {
         decode_wav(&crate::source::wavpack_to_wav(bytes)?)
     } else {
@@ -161,7 +177,7 @@ pub fn decode_sample(bytes: &[u8]) -> Result<(Arc<[f32]>, riff::SamplerMeta), Co
 }
 
 /// One sample file's decoding outcome, keyed by its lower-cased path.
-type DecodeOutcome = (String, Result<(Arc<[f32]>, riff::SamplerMeta), String>);
+type DecodeOutcome = (String, Result<(SampleBuf, riff::SamplerMeta), String>);
 
 /// How far a load has got, readable from another thread while it runs. Each sample file counts
 /// twice: once when it has been read, once when it has been decoded.
@@ -204,17 +220,16 @@ pub fn load_organ_with_progress(
     for m in &def.manuals {
         for s in &m.stops {
             for note in 0..128u32 {
-                let Some(res) = def
-                    .pipe_for_note(m, &s.group, note)
-                    .and_then(|pipe| def.resolve_pipe(&s.group, pipe))
-                else {
-                    continue;
-                };
-                for path in std::iter::once(&res.path).chain(res.release_path.as_ref()) {
-                    let rel = path.replace('\\', "/");
-                    let key = rel.to_ascii_lowercase();
-                    if seen.insert(key.clone()) {
-                        wanted.push((key, rel));
+                let (pipes, _) = def.resolve_pipes_for_note(m, &s.group, note);
+                for res in pipes {
+                    for path in std::iter::once(&res.path)
+                        .chain(res.releases.iter().map(|r| &r.path))
+                    {
+                        let rel = path.replace('\\', "/");
+                        let key = rel.to_ascii_lowercase();
+                        if seen.insert(key.clone()) {
+                            wanted.push((key, rel));
+                        }
                     }
                 }
             }
@@ -264,8 +279,8 @@ pub fn load_organ_with_progress(
     for (key, result) in decoded {
         match result {
             Ok(v) => {
-                // Count what is held in memory: decoded stereo f32.
-                bytes += (v.0.len() * 4) as u64;
+                // Count what is held in memory: decoded stereo i16 (2 bytes per sample).
+                bytes += (v.0.pcm.len() * 2) as u64;
                 cache.insert(key, Some(v));
             }
             Err(e) => {
@@ -277,83 +292,74 @@ pub fn load_organ_with_progress(
         }
     }
     let (mut loaded, mut silent) = (0usize, 0usize);
-    // A pipe whose release is a separate file gets one buffer: sustain file, then release file.
-    let mut joined: HashMap<(String, String), Arc<[f32]>> = HashMap::new();
     let mut stops = Vec::new();
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
-            let mut by_note: Vec<Option<Arc<PipeSample>>> = vec![None; 128];
-            let windchest = def
-                .stop_details
-                .get(&s.group)
-                .map_or(0, |d| d.windchest_group)
-                .min(15) as u8;
+            let mut by_note: Vec<Vec<Arc<PipeSample>>> = vec![Vec::new(); 128];
             for note in 0..128u32 {
-                let Some(pipe) = def.pipe_for_note(m, &s.group, note) else {
-                    continue;
-                };
-                let Some(res) = def.resolve_pipe(&s.group, pipe) else {
-                    silent += 1;
-                    continue;
-                };
-                let rel = res.path.replace('\\', "/");
-                let Some(Some((data, meta))) = cache.get(&rel.to_ascii_lowercase()) else {
-                    silent += 1;
-                    continue;
-                };
-                let frames = data.len() / 2;
-                let rate = meta.format.as_ref().map_or(output_rate, |f| f.sample_rate);
-                let (loop_start, loop_end) = meta
-                    .loops
-                    .first()
-                    .map(|l| {
-                        (
-                            l.start_frame as usize,
-                            (l.end_frame as usize + 1).min(frames),
-                        )
-                    })
-                    .filter(|(a, b)| b > a)
-                    .unwrap_or((0, 0));
-                let release_start = meta
-                    .cue_frames
-                    .first()
-                    .map(|c| *c as usize)
-                    .filter(|c| *c >= loop_end && *c + 1 < frames);
-                let release_file = res
-                    .release_path
-                    .as_ref()
-                    .filter(|_| release_start.is_none())
-                    .map(|p| p.replace('\\', "/").to_ascii_lowercase())
-                    .and_then(|k| match cache.get(&k) {
-                        Some(Some((tail, _))) => Some((k, tail)),
-                        _ => None,
-                    });
-                let (data, frames, release_start) = match release_file {
-                    Some((k, tail)) => {
-                        let both = joined
-                            .entry((rel.to_ascii_lowercase(), k))
-                            .or_insert_with(|| {
-                                bytes += (tail.len() * 4) as u64;
-                                data.iter().chain(tail.iter()).copied().collect()
+                let (resolved, missing) = def.resolve_pipes_for_note(m, &s.group, note);
+                silent += missing;
+                for res in resolved {
+                    let rel = res.path.replace('\\', "/");
+                    let Some(Some((sustain, meta))) = cache.get(&rel.to_ascii_lowercase()) else {
+                        silent += 1;
+                        continue;
+                    };
+                    let frames = sustain.frames;
+                    let rate = meta.format.as_ref().map_or(output_rate, |f| f.sample_rate);
+                    let loops: Vec<(usize, usize)> = meta
+                        .loops
+                        .iter()
+                        .map(|l| {
+                            (
+                                l.start_frame as usize,
+                                (l.end_frame as usize + 1).min(frames),
+                            )
+                        })
+                        .filter(|(a, b)| b > a)
+                        .collect();
+                    let max_loop_end = loops.iter().map(|&(_, b)| b).max().unwrap_or(0);
+                    let mut releases: Vec<ReleaseSample> = res
+                        .releases
+                        .iter()
+                        .filter_map(|r| {
+                            let k = r.path.replace('\\', "/").to_ascii_lowercase();
+                            let Some(Some((tail, _))) = cache.get(&k) else {
+                                return None;
+                            };
+                            Some(ReleaseSample {
+                                buf: tail.clone(),
+                                start_frame: 0,
+                                max_key_press_ms: r.max_key_press_ms,
                             })
-                            .clone();
-                        let total = both.len() / 2;
-                        (both, total, Some(frames))
+                        })
+                        .collect();
+                    if releases.is_empty() {
+                        if let Some(cue) = meta
+                            .cue_frames
+                            .first()
+                            .map(|c| *c as usize)
+                            .filter(|c| *c >= max_loop_end && *c + 1 < frames)
+                        {
+                            releases.push(ReleaseSample {
+                                buf: sustain.clone(),
+                                start_frame: cue,
+                                max_key_press_ms: None,
+                            });
+                        }
                     }
-                    None => (data.clone(), frames, release_start),
-                };
-                by_note[note as usize] = Some(Arc::new(PipeSample {
-                    data,
-                    frames,
-                    loop_start,
-                    loop_end,
-                    release_start,
-                    gain: res.gain,
-                    group: windchest,
-                    step: f64::from(rate) / f64::from(output_rate.max(1))
-                        * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
-                }));
-                loaded += 1;
+                    by_note[note as usize].push(Arc::new(PipeSample {
+                        sustain: sustain.clone(),
+                        loops: loops.into_boxed_slice(),
+                        releases: releases.into_boxed_slice(),
+                        gain: res.gain,
+                        group: res.windchest_group.min(15) as u8,
+                        pitch_class: (note % 12) as u8,
+                        step: f64::from(rate) / f64::from(output_rate.max(1))
+                            * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
+                    }));
+                    loaded += 1;
+                }
             }
             // Divided stops share one name in the definition; tell the halves apart by where they start.
             let first_key_of = |group: &str| {
@@ -385,30 +391,15 @@ pub fn load_organ_with_progress(
     let mut not_applied = Vec::new();
     if !def.tremulants.is_empty() {
         not_applied.push(
-            "tremulants are synthesised (level only), not the organ's recorded tremulant"
+            "tremulants are synthesised (level and pitch), not the organ's recorded tremulant"
                 .to_owned(),
         );
-    }
-    let extra_ranks: u32 = def.stop_details.values().map(|d| d.ignored_ranks).sum();
-    if extra_ranks > 0 {
-        not_applied.push(format!(
-            "{extra_ranks} extra ranks of multi-rank stops are silent: only each stop's first rank sounds"
-        ));
     }
     if def.switch_sections > 0 {
         not_applied.push(
             "switches are not evaluated: every stop is drawn directly, division 'introduction' switches have no effect"
                 .to_owned(),
         );
-    }
-    if !joined.is_empty() {
-        not_applied.push(
-            "releases chosen by key press time are not used: every pipe uses its long-press release"
-                .to_owned(),
-        );
-    }
-    if def.couplers.iter().any(|c| c.unison_off) {
-        not_applied.push("coupler 'unison off' is ignored".to_owned());
     }
     let report = LoadReport {
         path: path.to_owned(),
@@ -428,6 +419,7 @@ pub fn load_organ_with_progress(
 struct Control {
     organ: Option<LoadedOrgan>,
     tx: rtrb::Producer<Msg>,
+    trash_rx: rtrb::Consumer<Arc<PipeSample>>,
     drawn: Vec<bool>,
     /// Keys physically held, per manual.
     held: Vec<[bool; 128]>,
@@ -437,26 +429,38 @@ struct Control {
     tremulants_on: Vec<bool>,
     /// Enclosure positions, 0.0 closed to 1.0 open.
     enclosure_values: Vec<f32>,
+    temperament: temperament::Temperament,
+    a4_hz: f64,
+    transpose: i8,
     dropped: u64,
 }
 
 impl Control {
-    fn empty(tx: rtrb::Producer<Msg>) -> Self {
+    fn empty(tx: rtrb::Producer<Msg>, trash_rx: rtrb::Consumer<Arc<PipeSample>>) -> Self {
         Self {
             organ: None,
             tx,
+            trash_rx,
             drawn: Vec::new(),
             held: Vec::new(),
             sounding: Vec::new(),
             couplers_on: Vec::new(),
             tremulants_on: Vec::new(),
             enclosure_values: Vec::new(),
+            temperament: temperament::Temperament::Equal,
+            a4_hz: 440.0,
+            transpose: 0,
             dropped: 0,
         }
     }
 
+    fn drain_trash(&mut self) {
+        while self.trash_rx.pop().is_ok() {}
+    }
+
     /// Make `organ` the playing instrument: stops in, couplers and tremulants off, swell open.
     fn install(&mut self, organ: LoadedOrgan) {
+        self.drain_trash();
         self.push(Msg::AllOff);
         self.drawn = vec![false; organ.stops.len()];
         self.held = vec![[false; 128]; organ.def.manuals.len()];
@@ -475,16 +479,34 @@ impl Control {
             });
         }
         self.refresh_groups();
+        self.push_tuning();
     }
 
     fn push(&mut self, m: Msg) {
+        self.drain_trash();
         if self.tx.push(m).is_err() {
             self.dropped += 1;
         }
     }
 
-    fn voice_id(stop: usize, note: usize) -> u64 {
-        (stop as u64) << 8 | note as u64
+    fn push_tuning(&mut self) {
+        let offsets_cents = temperament::offsets_cents(self.temperament);
+        self.push(Msg::Tuning {
+            a4_hz: self.a4_hz,
+            transpose: self.transpose,
+            offsets_cents,
+        });
+    }
+
+    fn set_tuning(&mut self, temp: temperament::Temperament, a4_hz: f64, transpose: i8) {
+        self.temperament = temp;
+        self.a4_hz = a4_hz.clamp(350.0, 520.0);
+        self.transpose = transpose.clamp(-12, 12);
+        self.push_tuning();
+    }
+
+    fn voice_id(stop: usize, rank: usize, note: usize) -> u64 {
+        ((stop as u64) << 16) | ((rank as u64) << 8) | (note as u64)
     }
 
     fn pipe_messages(
@@ -500,8 +522,8 @@ impl Control {
                 let wanted =
                     only_stop.map_or(self.drawn.get(i).copied().unwrap_or(false), |o| o == i);
                 if s.manual == manual && wanted {
-                    if let Some(p) = &s.by_note[note] {
-                        let id = Self::voice_id(i, note);
+                    for (ri, p) in s.by_note[note].iter().enumerate() {
+                        let id = Self::voice_id(i, ri, note);
                         out.push(if on {
                             Msg::On {
                                 id,
@@ -515,6 +537,18 @@ impl Control {
             }
         }
         out
+    }
+
+    /// True if any active `UnisonOff` coupler suppresses direct keys on `manual`.
+    fn unison_off_active(&self, manual: usize) -> bool {
+        let Some(org) = &self.organ else {
+            return false;
+        };
+        org.def.couplers.iter().enumerate().any(|(i, c)| {
+            c.unison_off
+                && c.source_manual == manual
+                && self.couplers_on.get(i).copied().unwrap_or(false)
+        })
     }
 
     /// One more (or one fewer) source wants this key to sound.
@@ -573,7 +607,9 @@ impl Control {
             return;
         }
         held[n] = down;
-        self.sound(manual, n, down);
+        if !self.unison_off_active(manual) {
+            self.sound(manual, n, down);
+        }
         for (m, k) in self.coupled(manual, n, None) {
             self.sound(m, k, down);
         }
@@ -607,25 +643,32 @@ impl Control {
     }
 
     fn coupler(&mut self, index: usize, on: bool) {
-        let Some(c) = self.couplers_on.get_mut(index) else {
+        let Some(c) = self.couplers_on.get(index).copied() else {
             return;
         };
-        if *c == on {
+        if c == on {
             return;
         }
-        *c = on;
-        let Some(source) = self
+        let Some((source, is_unison_off)) = self
             .organ
             .as_ref()
             .and_then(|o| o.def.couplers.get(index))
-            .map(|c| c.source_manual)
+            .map(|c| (c.source_manual, c.unison_off))
         else {
             return;
         };
+        let was_unison_off = self.unison_off_active(source);
+        self.couplers_on[index] = on;
+        let now_unison_off = self.unison_off_active(source);
         let notes: Vec<usize> = self
             .held
             .get(source)
             .map_or_else(Vec::new, |h| (0..128).filter(|n| h[*n]).collect());
+        if is_unison_off && was_unison_off != now_unison_off {
+            for &n in &notes {
+                self.sound(source, n, !now_unison_off);
+            }
+        }
         for n in notes {
             for (m, k) in self.coupled(source, n, Some(index)) {
                 self.sound(m, k, on);
@@ -821,6 +864,7 @@ impl Engine {
         let sample_rate = cfg.sample_rate().0;
         let channels = cfg.channels();
         let (tx, mut rx) = rtrb::RingBuffer::<Msg>::new(RING);
+        let (mut trash_tx, trash_rx) = rtrb::RingBuffer::<Arc<PipeSample>>::new(RING);
         let shared = Arc::new(Shared {
             voices: AtomicUsize::new(0),
             peak_bits: AtomicU32::new(0),
@@ -836,7 +880,11 @@ impl Engine {
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     while let Ok(m) = rx.pop() {
                         match m {
-                            Msg::On { id, sample } => sampler.note_on(id, sample),
+                            Msg::On { id, sample } => {
+                                if let Some(old) = sampler.note_on(id, sample) {
+                                    let _ = trash_tx.push(old);
+                                }
+                            }
                             Msg::Off { id } => sampler.note_off(id),
                             Msg::AllOff => sampler.all_off(),
                             Msg::Group {
@@ -849,6 +897,13 @@ impl Engine {
                                 sampler.set_group_gain(group, gain);
                                 sampler.set_group_tremulant(group, tremulant, period_s, depth);
                             }
+                            Msg::Tuning {
+                                a4_hz,
+                                transpose,
+                                offsets_cents,
+                            } => {
+                                sampler.set_tuning(a4_hz, transpose, offsets_cents);
+                            }
                         }
                     }
                     let master = f32::from_bits(sh.master_bits.load(Ordering::Relaxed));
@@ -858,9 +913,11 @@ impl Engine {
                         let frames = block.len() / ch;
                         let mix = &mut scratch[..frames * 2];
                         mix.fill(0.0);
-                        voices = sampler.process(mix);
+                        voices = sampler.process_retiring(mix, |retired| {
+                            let _ = trash_tx.push(retired);
+                        });
                         for (out, m) in block.chunks_exact_mut(ch).zip(mix.as_chunks::<2>().0) {
-                            let (l, r) = ((m[0] * master).tanh(), (m[1] * master).tanh());
+                            let (l, r) = (soft_limit(m[0] * master), soft_limit(m[1] * master));
                             peak = peak.max(l.abs()).max(r.abs());
                             out.fill(0.0);
                             out[0] = l;
@@ -877,7 +934,7 @@ impl Engine {
             )
             .map_err(|e| CoreError::Audio(e.to_string()))?;
         stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
-        let control = Arc::new(Mutex::new(Control::empty(tx)));
+        let control = Arc::new(Mutex::new(Control::empty(tx, trash_rx)));
         Ok(Self {
             control,
             shared,
@@ -1122,9 +1179,21 @@ impl Engine {
             .store(gain.clamp(0.0, 4.0).to_bits(), Ordering::Relaxed);
     }
 
+    /// Set live temperament, concert pitch (`a4_hz`), and semitone transposition (`-12..=12`).
+    pub fn set_tuning(&self, temp: temperament::Temperament, a4_hz: f64, transpose: i8) {
+        lock(&self.control).set_tuning(temp, a4_hz, transpose);
+    }
+
+    /// Current live tuning: `(temperament, a4_hz, transpose_semitones)`.
+    pub fn tuning(&self) -> (temperament::Temperament, f64, i8) {
+        let c = lock(&self.control);
+        (c.temperament, c.a4_hz, c.transpose)
+    }
+
     /// Measured state. Reading it resets the peak meter.
     pub fn status(&self) -> EngineStatus {
-        let c = lock(&self.control);
+        let mut c = lock(&self.control);
+        c.drain_trash();
         EngineStatus {
             audio_device: self.device.clone(),
             sample_rate: self.sample_rate,
@@ -1172,15 +1241,16 @@ mod tests {
 
     #[test]
     fn decodes_16_bit_mono_to_stereo() {
-        let (data, meta) = decode_wav(&wav(1, 16, &[0x00, 0x40, 0x00, 0xC0])).unwrap();
-        assert_eq!(&data[..], &[0.5, 0.5, -0.5, -0.5]);
+        let (buf, meta) = decode_wav(&wav(1, 16, &[0x00, 0x40, 0x00, 0xC0])).unwrap();
+        assert_eq!(&buf.pcm[..], &[16_384, 16_384, -16_384, -16_384]);
+        assert_eq!(buf.frames, 2);
         assert_eq!(meta.format.unwrap().data_frames, 2);
     }
 
     #[test]
     fn decodes_24_bit_stereo_with_sign() {
-        let (data, _) = decode_wav(&wav(2, 24, &[0x00, 0x00, 0x40, 0x00, 0x00, 0xC0])).unwrap();
-        assert_eq!(&data[..], &[0.5, -0.5]);
+        let (buf, _) = decode_wav(&wav(2, 24, &[0x00, 0x00, 0x40, 0x00, 0x00, 0xC0])).unwrap();
+        assert_eq!(&buf.pcm[..], &[16_384, -16_384]);
     }
 
     #[test]
