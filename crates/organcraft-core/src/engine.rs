@@ -89,9 +89,7 @@ pub fn manual_for_channel(def: &odf::OrganDef, channel: u8) -> Option<usize> {
 impl LoadedStop {
     /// Return the first loaded pipe sample for a MIDI note, if this stop has one.
     pub fn pipe(&self, note: u8) -> Option<&Arc<PipeSample>> {
-        self.by_note
-            .get(usize::from(note))
-            .and_then(|v| v.first())
+        self.by_note.get(usize::from(note)).and_then(|v| v.first())
     }
 
     /// Return all loaded pipe samples (across every rank of this stop) for a MIDI note.
@@ -222,8 +220,8 @@ pub fn load_organ_with_progress(
             for note in 0..128u32 {
                 let (pipes, _) = def.resolve_pipes_for_note(m, &s.group, note);
                 for res in pipes {
-                    for path in std::iter::once(&res.path)
-                        .chain(res.releases.iter().map(|r| &r.path))
+                    for path in
+                        std::iter::once(&res.path).chain(res.releases.iter().map(|r| &r.path))
                     {
                         let rel = path.replace('\\', "/");
                         let key = rel.to_ascii_lowercase();

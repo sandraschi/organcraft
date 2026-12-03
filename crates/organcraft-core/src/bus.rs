@@ -774,10 +774,7 @@ impl Session {
                         .ok_or_else(|| CoreError::UnknownTemperament(name.to_owned()))?,
                     None => cur_temp,
                 };
-                let a4_hz = p
-                    .get("a4_hz")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(cur_a4);
+                let a4_hz = p.get("a4_hz").and_then(Value::as_f64).unwrap_or(cur_a4);
                 if !(350.0..=520.0).contains(&a4_hz) {
                     return Err(bad("'a4_hz' must be between 350 and 520"));
                 }

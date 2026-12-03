@@ -133,7 +133,10 @@ impl PipeSample {
         }
         self.releases
             .iter()
-            .position(|r| r.max_key_press_ms.is_none_or(|limit| held_ms <= u64::from(limit)))
+            .position(|r| {
+                r.max_key_press_ms
+                    .is_none_or(|limit| held_ms <= u64::from(limit))
+            })
             .or_else(|| Some(self.releases.len() - 1))
     }
 }
@@ -336,8 +339,8 @@ impl Sampler {
                 (1.0 - (-TAU * fc / self.sample_rate).exp()).clamp(0.01, 1.0)
             };
             // Subtle wind-tremulant pitch shimmer, 90 degrees out of phase with amplitude dip.
-            self.group_pitch[g] =
-                1.0 + f64::from(self.trem_depth_now[g]) * 0.012 * f64::from(self.trem_phase[g].sin());
+            self.group_pitch[g] = 1.0
+                + f64::from(self.trem_depth_now[g]) * 0.012 * f64::from(self.trem_phase[g].sin());
         }
         let end = self.group_gain;
         let mut active = 0;
@@ -346,8 +349,10 @@ impl Sampler {
             if let Some(s) = v.sample.as_deref() {
                 let grp = usize::from(s.group).min(GROUPS - 1);
                 let pc = usize::from(s.pitch_class) % 12;
-                let step =
-                    s.step * self.global_pitch_mult * self.pitch_class_mult[pc] * self.group_pitch[grp];
+                let step = s.step
+                    * self.global_pitch_mult
+                    * self.pitch_class_mult[pc]
+                    * self.group_pitch[grp];
                 let (g0, slope) = (start[grp], (end[grp] - start[grp]) / frames);
                 let lpf_alpha = self.group_lpf_alpha[grp];
                 let looped = s.has_loop();
