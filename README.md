@@ -8,6 +8,16 @@ of real organs, and model instruments that were never sampled. It subsumes `gran
 > decrypting or converting of protected commercial sets, no downloads from unauthorised sources.
 > Recording a real organ happens only with the written consent of its owner.
 
+## Install
+
+Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/latest):
+`organcraft-0.1.0-setup.exe` (per-user installer, no admin rights), or the plain
+`organcraft.exe` (window) and `organcraft-mcp.exe` (CLI and MCP server), or `organcraft-v0.1.0.mcpb`
+for Claude Desktop. `SHA256SUMS.txt` lists the checksums. Sample sets are not included: get one
+from Find Organs (F7), for example Lars Palo's free Piteå or Burea sets.
+
+From source: `.\start.ps1` (window), `just ci`, `just release-dry`.
+
 Spec: `mcp-central-docs/projects/organcraft/PRD.md`. Origin: Sandra's planning doc of 2026-12-02;
 the crates and their first types and tests are seeded from it.
 
@@ -67,7 +77,8 @@ and the Windows audio meter for the process shows the same level the engine repo
 | App `--smoke` (no window, no audio): catalog, menus to catalog commands, help tabs, icon | organcraft-app | Implemented (draws nothing) |
 | Window tests (`egui_kittest`, headless): all eight menus, every page and Settings section draws, Help menu items, shortcuts, command palette, console clicks, every control has an accessible name | organcraft-app | Implemented (19 tests) |
 | Contrast check: every text and background pair of every skin at WCAG AA (4.5:1), light slider rails at 3:1 | organcraft-app | Implemented (test) |
-| PNG parity goldens, installer, start scripts | - | Planned |
+| Installer (per-user NSIS), start scripts, release script, MCP bundle | scripts, installer | Implemented (vendored craft template) |
+| PNG parity goldens | - | Planned |
 | Console window: ivory drawknobs per division, keyboards and a radiating pedalboard (wooden naturals, raised sharps at the far end, centred under the manuals) whose keys light when played (mouse, MIDI, couplers), swell, coupler and tremulant controls, level meter, MIDI inputs with activity lights, Ctrl+wheel zoom | organcraft-app | Implemented |
 | Library page: organ cards with search, Load, the GrandOrgue organ and package folders plus folders added in Settings; last organ reopened at start | organcraft-app | Implemented |
 | Organs load on a worker thread with a progress bar; the window stays responsive | organcraft-app | Implemented |

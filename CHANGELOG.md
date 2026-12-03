@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
+First release. Windows x64: the window `organcraft.exe`, the CLI and MCP server `organcraft-mcp.exe`, a per-user installer, an MCP bundle (`.mcpb`) and SHA256SUMS.
+
+- 2026-12-03 Release scaffold vendored from the craft template (start scripts, release script, NSIS installer, xtask, NOTICE, ATTRIBUTION). Score fixes from the second-agent review: a score opened by hand is no longer replaced by the piece playing; a failed engraving is not retried every frame; tie continuations no longer count as onsets (BWV 565: 97 of 143 bars line up, trio 3: 84 of 161).
 - 2026-12-03 Score and pedalboard. New Score page (F9): a MIDI file read onto right hand, left hand and pedal staves (pedal found like the arranger finds it, notes snapped to the grid, detached playing read as written), engraved by `acorde` 3 from crates.io and drawn with `resvg`, one line at a time. A cursor follows the player and lights the notes sounding; the page scrolls along. Play, Pause, Stop, Speed and Size on the page; Score button on library cards; the piece playing shows by itself. New command `sheet.export` (SVG). The pedal is now drawn as a pedalboard (radiating, wooden naturals, raised sharps at the far end, centred under the manuals) instead of a third keyboard. Window shots for review: `ORGANCRAFT_SHOT_DIR=... cargo test -p organcraft-app shots -- --ignored` (set `WGPU_BACKEND=vulkan` on Goliath). 105 tests.
 
 - 2026-12-03 Voices. Read aloud and `speech.say` go to SpeechCraft first (voice plus delivery style), speech-mcp as fallback; `speech.say` takes a `persona`; `speech.stop` stops both. Johann Sebastian now speaks with a deep male voice (Algenib, bass style; the earlier Gacrux was a female voice). Every persona has a voice Google lists as male except the plain assistant (Kore). New setting `speechcraft_server`.
