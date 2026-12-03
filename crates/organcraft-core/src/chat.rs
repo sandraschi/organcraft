@@ -22,14 +22,22 @@ pub fn tool_name(id: &str) -> String {
     id.replace('.', "_")
 }
 
+/// Commands the chat model never gets: they open the microphone and point SpeechCraft at a
+/// port, so only the user (window, CLI, MCP) may run them. `voice.status` is read-only and stays.
+const CHAT_HIDDEN: &[&str] = &["voice.start", "voice.stop", "voice.mode"];
+
 pub fn spec_for_tool(name: &str) -> Option<&'static CommandSpec> {
-    catalog().iter().find(|c| tool_name(c.id) == name)
+    catalog()
+        .iter()
+        .find(|c| tool_name(c.id) == name && !CHAT_HIDDEN.contains(&c.id))
 }
 
-/// Every catalog command as a tool. Each description says whether it changes anything.
+/// Every catalog command as a tool, except the ones in `CHAT_HIDDEN`. Each description says
+/// whether it changes anything.
 pub fn tool_defs() -> Vec<ToolDef> {
     catalog()
         .iter()
+        .filter(|c| !CHAT_HIDDEN.contains(&c.id))
         .map(|c| ToolDef {
             name: tool_name(c.id),
             description: if c.read_only() {
@@ -298,7 +306,17 @@ mod tests {
     #[test]
     fn tools_cover_the_catalog_and_say_what_needs_consent() {
         let defs = tool_defs();
-        assert_eq!(defs.len(), catalog().len());
+        assert_eq!(defs.len(), catalog().len() - CHAT_HIDDEN.len());
+        for id in ["voice.start", "voice.stop", "voice.mode"] {
+            assert!(CHAT_HIDDEN.contains(&id));
+            assert!(defs.iter().all(|d| d.name != tool_name(id)), "{id} offered");
+            assert!(spec_for_tool(&tool_name(id)).is_none(), "{id} resolvable");
+            assert!(
+                catalog().iter().any(|c| c.id == id),
+                "{id} left the catalog"
+            );
+        }
+        assert!(defs.iter().any(|d| d.name == "voice_status"));
         let get = |n: &str| defs.iter().find(|d| d.name == n).unwrap();
         assert!(get("organ_console").description.ends_with("(read-only)"));
         assert!(get("stop_set").description.contains("asked first"));

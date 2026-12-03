@@ -106,5 +106,7 @@ sessions (OrganCraft never holds a Google key; SpeechCraft does):
 - `voice.mode`: `mode` and/or `audio`, switched while the conversation runs.
 
 While a conversation runs, `speech.say` returns an error, so two voices never talk at once.
-The `voice.*` commands are never offered to the model, neither in chat nor over voice. Every
+`voice.start`, `voice.stop` and `voice.mode` are not offered to the chat assistant and not over
+voice (they open the microphone and set where SpeechCraft sends tool calls); they stay in the
+catalog for the CLI and MCP. `voice.status` is read-only and the chat assistant may use it. Every
 call to SpeechCraft gives up after 2 s ("SpeechCraft antwortet nicht").
