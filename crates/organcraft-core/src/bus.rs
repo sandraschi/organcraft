@@ -991,8 +991,8 @@ impl Session {
                             .cloned()
                             .ok_or_else(|| bad(format!("general slot {slot} is empty")))?,
                         "divisional" => {
-                            let m = manual
-                                .ok_or_else(|| bad("'manual' is required for divisional"))?;
+                            let m =
+                                manual.ok_or_else(|| bad("'manual' is required for divisional"))?;
                             bank.recall_divisional(m, slot).cloned().ok_or_else(|| {
                                 bad(format!("divisional slot {slot} on manual {m} is empty"))
                             })?
@@ -1041,7 +1041,9 @@ impl Session {
                     .undo(current)
                     .ok_or_else(|| bad("nothing to undo"))?;
                 self.organ()?.apply_registration(&prev);
-                Ok(json!({ "undone": true, "stops_drawn": prev.stops.len(), "can_undo": self.undo.can_undo(), "can_redo": self.undo.can_redo() }))
+                Ok(
+                    json!({ "undone": true, "stops_drawn": prev.stops.len(), "can_undo": self.undo.can_undo(), "can_redo": self.undo.can_redo() }),
+                )
             }
             "combo.redo" => {
                 let current = self.organ()?.registration();
@@ -1050,7 +1052,9 @@ impl Session {
                     .redo(current)
                     .ok_or_else(|| bad("nothing to redo"))?;
                 self.organ()?.apply_registration(&next);
-                Ok(json!({ "redone": true, "stops_drawn": next.stops.len(), "can_undo": self.undo.can_undo(), "can_redo": self.undo.can_redo() }))
+                Ok(
+                    json!({ "redone": true, "stops_drawn": next.stops.len(), "can_undo": self.undo.can_undo(), "can_redo": self.undo.can_redo() }),
+                )
             }
             "midi.rescan" => match &mut self.engine {
                 Some(e) => {
