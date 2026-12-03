@@ -57,7 +57,7 @@
   - [x] Design: drawings, cut list, DXF, 11 STLs, Pico firmware. `makercraft-mcp project-inspect hardware\pedalboard` on 2026-12-03: all 11 STLs watertight and fit an Ender-3 class bed, 184 printed parts, about 789 g PETG.
   - [ ] Build and play one key first (`ELECTRONICS.md` section 7), then the whole board; photograph it for the README.
   - [ ] Once it plays, add one sentence to the description ("an open DIY MIDI pedalboard design to build in a makerspace") and a photo to the screenshots. Until then, leave it out of the description.
-  - [ ] Clicker STLs: `crank_disc.stl` (4 degenerate triangles, 4 non-manifold edges) and `module_plate.stl` (unwelded seam) fail MakerCraft's exact watertight check. Weld vertices and drop degenerate faces in `hardware/clicker/cad/clicker.py`, regenerate, re-run `project-inspect`. The clicker README's "every STL is one closed solid" holds only with the generator's tolerant check.
+  - [x] Clicker STLs: `crank_disc.stl` (4 degenerate triangles, 4 non-manifold edges) and `module_plate.stl` (unwelded seam) failed MakerCraft's watertight check. Fixed 2026-12-03: `clicker.py` now welds on a 0.1 micron grid, drops degenerate faces and re-reads every written STL with an exact edge check; `project-inspect hardware\clicker` reports all 11 parts watertight.
 
 ## P2 - Shared crates and accessibility
 

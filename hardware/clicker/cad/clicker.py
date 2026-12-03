@@ -248,6 +248,41 @@ def diff(a, *bs):
     return trimesh.boolean.difference([a, *bs], engine="manifold")
 
 
+def clean_for_export(m, grid=1e-4):
+    """Snap vertices to a 0.1 micron grid, weld them and drop degenerate faces.
+
+    Booleans can leave seam vertices that differ only by float noise and sliver
+    triangles. trimesh welds those when it checks `is_watertight`, but the STL
+    keeps them, so a strict reader (MakerCraft's project-inspect, some slicers)
+    sees open or non-manifold edges. Cleaning here makes the file match the check.
+    """
+    m = m.copy()
+    m.vertices = np.round(np.asarray(m.vertices) / grid) * grid
+    m.merge_vertices()
+    m.update_faces(m.nondegenerate_faces())
+    m.update_faces(m.unique_faces())
+    m.remove_unreferenced_vertices()
+    return m
+
+
+def strict_stl_problems(path) -> dict:
+    """Re-read an STL exactly as written (float32, no welding) and count bad edges."""
+    raw = trimesh.load(path, process=False)
+    tri = np.asarray(raw.triangles, dtype=np.float32)
+    degenerate = int(sum(1 for a, b, c in tri if (a == b).all() or (b == c).all() or (a == c).all()))
+    edges = {}
+    for t in tri:
+        pts = [tuple(v) for v in t]
+        for i in range(3):
+            e = tuple(sorted((pts[i], pts[(i + 1) % 3])))
+            edges[e] = edges.get(e, 0) + 1
+    open_edges = sum(1 for c in edges.values() if c == 1)
+    non_manifold = sum(1 for c in edges.values() if c > 2)
+    bad = {k: v for k, v in (("degenerate", degenerate), ("open_edges", open_edges),
+                             ("non_manifold_edges", non_manifold)) if v}
+    return bad
+
+
 def nema17_face(cx, cz, y0, t, centre_d=22.4):
     """Holes for a NEMA 17 face (31 mm square, M3) in a plate lying in the x-z plane."""
     holes = [cyl(centre_d, t + 2, (cx, y0 - 1, cz), axis="y")]
@@ -743,10 +778,16 @@ def main():
     problems = p.check()
     for msg in problems:
         print(f"WARNING: {msg}")
-    for name, mesh in parts.items():
+    for name in list(parts):
+        mesh = parts[name]
         assert mesh.is_watertight, f"{name} is not watertight"
         assert mesh.body_count == 1, f"{name} falls apart into {mesh.body_count} pieces"
-        mesh.export(out / "stl" / f"{name}.stl")
+        mesh = clean_for_export(mesh)
+        parts[name] = mesh
+        path = out / "stl" / f"{name}.stl"
+        mesh.export(path)
+        bad = strict_stl_problems(path)
+        assert not bad, f"{name}.stl fails the exact closed-solid check: {bad}"
     render_parts(parts, out / "drawings" / "printed_parts.png")
     with PdfPages(out / "drawings" / f"clicker_{p.keys}.pdf") as pdf:
         for i, fig in enumerate((sheet_front(p), sheet_side(p), sheet_module(p)), 1):
