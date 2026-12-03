@@ -734,6 +734,30 @@ impl Session {
         self.last_load.as_ref()
     }
 
+    /// Snapshot of combination piston state for the console UI:
+    /// `(populated_generals, stepper_index, stepper_count, can_undo, can_redo)`.
+    pub fn combo_summary(&self) -> (Vec<usize>, usize, usize, bool, bool) {
+        let (generals, step_idx, step_len) = match &self.combos {
+            Some(b) => (
+                b.generals
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| r.as_ref().map(|_| i))
+                    .collect(),
+                b.stepper_index,
+                b.stepper.len(),
+            ),
+            None => (Vec::new(), 0, 0),
+        };
+        (
+            generals,
+            step_idx,
+            step_len,
+            self.undo.can_undo(),
+            self.undo.can_redo(),
+        )
+    }
+
     fn start_engine(&mut self) -> Result<&mut Engine, CoreError> {
         let engine = match self.engine.take() {
             Some(e) => e,

@@ -186,6 +186,7 @@ pub(crate) struct OrganCraftApp {
     pub status: Option<EngineStatus>,
     pub peak_hold: f32,
     mouse_key: Option<(usize, u8)>,
+    setter_active: bool,
     pub settings: Settings,
     applied_skin: Option<usize>,
     applied_zoom: Option<f32>,
@@ -236,6 +237,7 @@ impl OrganCraftApp {
             status: None,
             peak_hold: 0.0,
             mouse_key: None,
+            setter_active: false,
             settings,
             applied_skin: None,
             applied_zoom: None,
@@ -494,6 +496,9 @@ impl OrganCraftApp {
     }
 
     pub(crate) fn snapshot(&self) -> Snapshot {
+        let (generals_set, stepper_index, stepper_count, can_undo, can_redo) =
+            self.session.combo_summary();
+        let setter_active = self.setter_active;
         self.session
             .engine()
             .map_or_else(Snapshot::default, |e| Snapshot {
@@ -503,6 +508,12 @@ impl OrganCraftApp {
                 tremulants: e.tremulants(),
                 enclosures: e.enclosures(),
                 keys_down: e.keys_down(),
+                setter_active,
+                generals_set,
+                stepper_index,
+                stepper_count,
+                can_undo,
+                can_redo,
             })
     }
 
@@ -987,6 +998,35 @@ impl OrganCraftApp {
                     self.exec("stop.set_all", &json!({ "on": on }));
                 }
                 Act::Panic => self.run(Action::Panic, &ctx),
+                Act::ToggleSetter => {
+                    self.setter_active = !self.setter_active;
+                }
+                Act::GeneralPiston(slot) => {
+                    if self.setter_active {
+                        self.exec("combo.store", &json!({ "kind": "general", "slot": slot }));
+                        self.setter_active = false;
+                    } else {
+                        self.exec("combo.recall", &json!({ "kind": "general", "slot": slot }));
+                    }
+                }
+                Act::GeneralCancel => {
+                    self.exec("combo.general_cancel", &json!({}));
+                }
+                Act::StepperPrev => {
+                    self.exec("combo.stepper_prev", &json!({}));
+                }
+                Act::StepperNext => {
+                    self.exec("combo.stepper_next", &json!({}));
+                }
+                Act::StepperAdd => {
+                    self.exec("combo.store", &json!({ "kind": "stepper" }));
+                }
+                Act::Undo => {
+                    self.exec("combo.undo", &json!({}));
+                }
+                Act::Redo => {
+                    self.exec("combo.redo", &json!({}));
+                }
             }
         }
         for action in pending {

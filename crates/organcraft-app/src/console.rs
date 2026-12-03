@@ -14,6 +14,12 @@ pub(crate) struct Snapshot {
     pub tremulants: Vec<(String, bool)>,
     pub enclosures: Vec<(String, f32)>,
     pub keys_down: Vec<Vec<u8>>,
+    pub setter_active: bool,
+    pub generals_set: Vec<usize>,
+    pub stepper_index: usize,
+    pub stepper_count: usize,
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +31,14 @@ pub(crate) enum Act {
     AllStops(bool),
     Panic,
     Load(PathBuf),
+    ToggleSetter,
+    GeneralPiston(usize),
+    GeneralCancel,
+    StepperPrev,
+    StepperNext,
+    StepperAdd,
+    Undo,
+    Redo,
 }
 
 /// "Salicional 8' (bass)" becomes the lines engraved on a drawknob.
@@ -426,7 +440,8 @@ pub(crate) fn console(
         });
         ui.add_space(10.0);
     }
-    ui.add_space(14.0);
+    piston_rail(ui, skin, snap, acts);
+    ui.add_space(10.0);
     let keyboards = snap.manuals.iter().filter(|m| !m.1).count();
     for (mi, (name, is_pedal, first, keys)) in snap.manuals.iter().enumerate().rev() {
         let channel = if *is_pedal {
@@ -539,6 +554,82 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
         });
         if ui.button("Panic").clicked() {
             acts.push(Act::Panic);
+        }
+    });
+}
+
+/// Thumb-piston rail between stops and manuals: Set, GC, Generals G1..G10, Stepper, Undo/Redo.
+fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new("PISTONS")
+                .color(skin.accent)
+                .size(12.0)
+                .strong(),
+        );
+        let mut set_on = snap.setter_active;
+        if ui
+            .toggle_value(&mut set_on, "Set")
+            .on_hover_text("Latch Set, then click G1..G10 to save the current registration")
+            .changed()
+        {
+            acts.push(Act::ToggleSetter);
+        }
+        if ui
+            .button("GC")
+            .on_hover_text("General Cancel: clear all stops, couplers and tremulants")
+            .clicked()
+        {
+            acts.push(Act::GeneralCancel);
+        }
+        ui.separator();
+        for slot in 0..10usize {
+            let filled = snap.generals_set.contains(&slot);
+            let label = if filled {
+                format!("G{}*", slot + 1)
+            } else {
+                format!("G{}", slot + 1)
+            };
+            let btn = ui
+                .add_enabled(snap.setter_active || filled, egui::Button::new(label))
+                .on_hover_text(if snap.setter_active {
+                    format!("Store current registration in General {}", slot + 1)
+                } else if filled {
+                    format!("Recall General {}", slot + 1)
+                } else {
+                    format!("General {} (empty; click Set first to store)", slot + 1)
+                });
+            if btn.clicked() {
+                acts.push(Act::GeneralPiston(slot));
+            }
+        }
+        ui.separator();
+        let has_steps = snap.stepper_count > 0;
+        if ui.add_enabled(has_steps, egui::Button::new("Prev")).clicked() {
+            acts.push(Act::StepperPrev);
+        }
+        let step_text = if has_steps {
+            format!("Step {}/{}", snap.stepper_index + 1, snap.stepper_count)
+        } else {
+            "Step 0/0".to_owned()
+        };
+        ui.label(egui::RichText::new(step_text).color(skin.muted).size(12.0));
+        if ui.add_enabled(has_steps, egui::Button::new("Next")).clicked() {
+            acts.push(Act::StepperNext);
+        }
+        if ui
+            .button("+Cue")
+            .on_hover_text("Append current registration to the stepper")
+            .clicked()
+        {
+            acts.push(Act::StepperAdd);
+        }
+        ui.separator();
+        if ui.add_enabled(snap.can_undo, egui::Button::new("Undo")).clicked() {
+            acts.push(Act::Undo);
+        }
+        if ui.add_enabled(snap.can_redo, egui::Button::new("Redo")).clicked() {
+            acts.push(Act::Redo);
         }
     });
 }

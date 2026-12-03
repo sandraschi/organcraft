@@ -18,10 +18,13 @@ use clap_sys::plugin_features::{
 use clap_sys::process::{clap_process, CLAP_PROCESS_CONTINUE, CLAP_PROCESS_ERROR};
 use clap_sys::version::CLAP_VERSION;
 use std::ffi::{c_char, c_void, CStr};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Plug-in identifier reported to CLAP hosts (SoundCraft, REAPER, Bitwig, etc.).
 pub const ENTRY_ID: &CStr = c"dev.sandraschi.organcraft";
@@ -90,8 +93,9 @@ unsafe extern "C" fn factory_create(
 pub(crate) struct Plugin {
     clap: clap_plugin,
     host: *const clap_host,
-    pub(crate) engine: Mutex<ClapOrganEngine>,
+    pub(crate) engine: Arc<Mutex<ClapOrganEngine>>,
     pub(crate) param_cache: [AtomicU32; N_PARAMS],
+    control_stop: Option<Arc<AtomicBool>>,
 }
 
 /// Recover `&Plugin` from a `clap_plugin` pointer created by [`Plugin::create`].
@@ -110,6 +114,12 @@ impl Plugin {
         let engine = ClapOrganEngine::new(48_000.0);
         let values = engine.param_values();
         let param_cache = std::array::from_fn(|i| AtomicU32::new(values[i].to_bits()));
+        let engine = Arc::new(Mutex::new(engine));
+        let control_stop = std::env::var("ORGANCRAFT_CLAP_CONTROL")
+            .ok()
+            .and_then(|s| s.trim().parse::<u16>().ok())
+            .filter(|&port| port > 0)
+            .and_then(|port| spawn_control_port(port, Arc::clone(&engine)));
         let boxed = Box::new(Plugin {
             clap: clap_plugin {
                 desc: &DESCRIPTOR,
@@ -126,8 +136,9 @@ impl Plugin {
                 on_main_thread: Some(p_main_thread),
             },
             host,
-            engine: Mutex::new(engine),
+            engine,
             param_cache,
+            control_stop,
         });
         let raw = Box::into_raw(boxed);
         // SAFETY: `raw` was just produced by `Box::into_raw`, so it is valid and unique.
@@ -222,6 +233,7 @@ impl Plugin {
                         120 | 123 => engine.all_notes_off(),
                         _ => {}
                     },
+                    0xC0 => engine.program_change(d1),
                     _ => {}
                 }
             }
@@ -238,6 +250,75 @@ impl Plugin {
             _ => {}
         }
     }
+}
+
+impl Drop for Plugin {
+    fn drop(&mut self) {
+        if let Some(stop) = &self.control_stop {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Opt-in 127.0.0.1 JSON-line control server for driving a live CLAP instance from
+/// `organcraft-mcp --connect PORT` or `organcraft-mcp run --connect PORT`.
+fn spawn_control_port(port: u16, engine: Arc<Mutex<ClapOrganEngine>>) -> Option<Arc<AtomicBool>> {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let listener = TcpListener::bind(addr).ok()?;
+    let _ = listener.set_nonblocking(true);
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let _ = std::thread::Builder::new()
+        .name(format!("organcraft-clap-ctl-{port}"))
+        .spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        if let Ok(read_half) = stream.try_clone() {
+                            let mut out = stream;
+                            for line in BufReader::new(read_half).lines() {
+                                let Ok(line) = line else { break };
+                                if line.trim().is_empty() {
+                                    continue;
+                                }
+                                let reply = match serde_json::from_str::<serde_json::Value>(&line) {
+                                    Err(e) => {
+                                        serde_json::json!({ "ok": false, "error": format!("not JSON: {e}") })
+                                    }
+                                    Ok(msg) => match msg.get("command").and_then(serde_json::Value::as_str) {
+                                        None => serde_json::json!({ "ok": false, "error": "missing command" }),
+                                        Some(cmd) => {
+                                            let params = msg
+                                                .get("params")
+                                                .cloned()
+                                                .unwrap_or_else(|| serde_json::json!({}));
+                                            let res = match engine.lock() {
+                                                Ok(mut e) => e.execute_control(cmd, &params),
+                                                Err(_) => Err("engine lock poisoned".into()),
+                                            };
+                                            match res {
+                                                Ok(v) => serde_json::json!({ "ok": true, "result": v }),
+                                                Err(e) => serde_json::json!({ "ok": false, "error": e }),
+                                            }
+                                        }
+                                    },
+                                };
+                                if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+    Some(stop)
 }
 
 /// Create a plug-in instance without a host, for unit tests.

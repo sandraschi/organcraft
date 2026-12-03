@@ -155,9 +155,33 @@ pipes is not built yet. Details: `docs/CAPTURE.md`.
   keys, a reed switch or Hall sensor per key, a USB MIDI microcontroller) is a classic maker-space
   project.
 - An expression pedal sending controller 11 or 7 moves the swell (every swell box together).
-- MIDI inputs are opened at start: plug keyboards in before starting OrganCraft.
-- Not yet: per-input channel mapping, MIDI learn, toe studs and pistons by MIDI.
+- MIDI inputs are opened at start; run `midi.rescan` after plugging in a new keyboard or pedalboard.
+- Console thumb pistons sit between the stops and the manuals: latch `Set` and click `G1..G10` to
+  store a general combination (saved per organ), `GC` for General Cancel, `Prev` / `Next` / `+Cue`
+  for the stepper, and `Undo` / `Redo` for registration history.
 - The whole story, with examples and prices: `docs/HARDWARE.md`.
+
+### DAW Plug-in (CLAP vs VST3)
+
+OrganCraft builds as a native **CLAP 1.2.2** instrument plug-in (`OrganCraft.clap`), tested in
+REAPER, SoundCraft, and `clap-validator`.
+
+- **Install (Windows):** copy `organcraft_clap.dll` to `%LOCALAPPDATA%\Programs\Common\CLAP\OrganCraft.clap`.
+- **Sample set:** set `ORGANCRAFT_ORGAN` to a `.organ` file or `set.orgue::Organ.organ` before
+  starting your DAW, or load a project with saved plug-in state. Without a set, it plays the
+  built-in 9-drawbar tonewheel organ immediately.
+- **Parameters:** 15 automatable CLAP parameters (Master Volume, Swell Expression, Tremulant,
+  Rate, Depth, Rotary Fast, Drawbars 16' to 1'). REAPER draws sliders and automation envelopes
+  automatically; SoundCraft sets them through saved JSON state.
+- **MIDI control:** channels 1-3 = manuals, channel 4 = pedal, CC 11/7 = swell, CC 1 = rotary,
+  Program Change 0 = General Cancel, 1-64 = saved Generals (1-6 fall back to built-in presets),
+  126/127 = Stepper Prev/Next.
+- **External control port:** set `ORGANCRAFT_CLAP_CONTROL=14135` before launching your DAW to
+  expose a localhost-only JSON control port (`organcraft-mcp run --connect 14135 --cmd ...`).
+- **Why CLAP instead of VST3?** CLAP (2022, MIT licence, plain C ABI) has first-class MIDI,
+  cleaner threading, and zero proprietary SDK or GPLv3 restrictions, matching OrganCraft's
+  MIT/Apache-2.0 licence. VST3 (2008, Steinberg) still reaches Cubase and Ableton Live; if needed
+  later, `clap-wrapper` can wrap `OrganCraft.clap` as VST3/AU. Full comparison: `docs/CLAP_AND_VST3.md`.
 
 ## Tips & Tricks
 

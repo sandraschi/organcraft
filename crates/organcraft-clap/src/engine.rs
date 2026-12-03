@@ -11,9 +11,11 @@ use crate::params::{
     PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH, PARAM_TREMULANT_RATE,
 };
 use organcraft_core::arrange::{self, OrganView, Preset};
+use organcraft_core::combinations::{CombinationBank, Registration};
 use organcraft_core::engine::{load_organ, manual_for_channel, LoadedOrgan};
 use organcraft_dsp::sampler::{Sampler, GROUPS};
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, WindchestModel, DRAWBARS};
+use serde_json::{json, Value};
 use std::path::Path;
 
 const SAMPLER_VOICES: usize = 512;
@@ -31,6 +33,7 @@ pub struct ClapOrganEngine {
     cabinet: DualRotorCabinet,
     windchest: WindchestModel,
     organ: Option<LoadedOrgan>,
+    combos: Option<CombinationBank>,
     drawn_stops: Vec<bool>,
     interleaved_scratch: Vec<f32>,
 }
@@ -46,6 +49,7 @@ impl ClapOrganEngine {
             cabinet: DualRotorCabinet::default(),
             windchest: WindchestModel::default(),
             organ: None,
+            combos: None,
             drawn_stops: Vec::new(),
             interleaved_scratch: vec![0.0; MAX_BLOCK_FRAMES * 2],
         };
@@ -95,10 +99,221 @@ impl ClapOrganEngine {
             .filter_map(|(i, &on)| on.then_some(i))
             .collect();
         self.drawn_stops = drawn;
+        let organ_id = if loaded.report.church_name.is_empty() {
+            path.display().to_string()
+        } else {
+            loaded.report.church_name.clone()
+        };
+        let combo_path = CombinationBank::default_path(&organ_id);
+        self.combos = Some(CombinationBank::load_or_new(&combo_path, &organ_id));
         self.organ = Some(loaded);
         self.sampler.all_off();
         self.apply_state_to_dsp();
         Ok(())
+    }
+
+    /// Sync `state.active_stops` from `drawn_stops`.
+    fn sync_active_stops(&mut self) {
+        self.state.active_stops = self
+            .drawn_stops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &on)| on.then_some(i))
+            .collect();
+    }
+
+    /// Apply a saved `Registration` snapshot (by ODF stop group id) to the loaded organ.
+    pub fn apply_registration(&mut self, reg: &Registration) {
+        let Some(organ) = &self.organ else {
+            return;
+        };
+        for (i, stop) in organ.stops.iter().enumerate() {
+            if let Some(slot) = self.drawn_stops.get_mut(i) {
+                *slot = reg.stops.iter().any(|g| g.eq_ignore_ascii_case(&stop.group));
+            }
+        }
+        self.sync_active_stops();
+    }
+
+    /// Apply one of the 6 built-in arranger registration presets.
+    pub fn apply_preset(&mut self, preset: Preset) {
+        let Some(organ) = &self.organ else {
+            return;
+        };
+        let view = organ_view(organ);
+        let reg = arrange::registration(&view, preset);
+        self.drawn_stops.fill(false);
+        for i in reg.stops {
+            if let Some(slot) = self.drawn_stops.get_mut(i) {
+                *slot = true;
+            }
+        }
+        self.sync_active_stops();
+    }
+
+    /// Handle MIDI Program Change (`0..=127`):
+    /// - `0`: General Cancel (clear all stops)
+    /// - `1..=64`: Recall saved General `program - 1`, falling back on `1..=6` to built-in
+    ///   registration presets (Foundations, Plenum, Quiet, Solo, Tutti, PedalSolo)
+    /// - `126`: Stepper Previous
+    /// - `127`: Stepper Next
+    pub fn program_change(&mut self, program: u8) {
+        if self.organ.is_none() {
+            return;
+        }
+        match program {
+            0 => {
+                self.drawn_stops.fill(false);
+                self.sync_active_stops();
+            }
+            1..=64 => {
+                let slot = usize::from(program - 1);
+                if let Some(reg) = self
+                    .combos
+                    .as_ref()
+                    .and_then(|b| b.recall_general(slot))
+                    .cloned()
+                {
+                    self.apply_registration(&reg);
+                } else if let Some(&preset) = Preset::ALL.get(slot) {
+                    self.apply_preset(preset);
+                }
+            }
+            126 => {
+                if let Some(reg) = self
+                    .combos
+                    .as_mut()
+                    .and_then(|b| b.stepper_prev().map(|(_, r)| r.clone()))
+                {
+                    self.apply_registration(&reg);
+                }
+            }
+            127 => {
+                if let Some(reg) = self
+                    .combos
+                    .as_mut()
+                    .and_then(|b| b.stepper_next().map(|(_, r)| r.clone()))
+                {
+                    self.apply_registration(&reg);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Execute one JSON command from the opt-in CLAP control port (`ORGANCRAFT_CLAP_CONTROL`).
+    pub fn execute_control(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        match command {
+            "craft.health" => Ok(json!({
+                "ok": true,
+                "name": "organcraft-clap",
+                "version": env!("CARGO_PKG_VERSION"),
+                "sampled_organ": self.organ.is_some(),
+            })),
+            "organ.console" => {
+                let organ = self.organ.as_ref().ok_or("no organ loaded in CLAP instance")?;
+                let stops: Vec<Value> = organ
+                    .stops
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        json!({
+                            "index": i,
+                            "group": s.group,
+                            "label": s.label,
+                            "manual": s.manual,
+                            "on": self.drawn_stops.get(i).copied().unwrap_or(false),
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "church_name": organ.def.church_name,
+                    "stops": stops,
+                    "master_volume": self.state.master_volume,
+                    "swell": self.state.swell,
+                    "tremulant": self.state.tremulant,
+                }))
+            }
+            "stop.set" => {
+                let idx = params
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .ok_or("missing 'index'")? as usize;
+                let on = params
+                    .get("on")
+                    .and_then(Value::as_bool)
+                    .ok_or("missing 'on'")?;
+                let slot = self
+                    .drawn_stops
+                    .get_mut(idx)
+                    .ok_or("stop index out of range")?;
+                *slot = on;
+                self.sync_active_stops();
+                Ok(json!({ "stop": idx, "on": on }))
+            }
+            "stop.set_all" => {
+                let on = params
+                    .get("on")
+                    .and_then(Value::as_bool)
+                    .ok_or("missing 'on'")?;
+                self.drawn_stops.fill(on);
+                self.sync_active_stops();
+                Ok(json!({ "stops": self.drawn_stops.len(), "on": on }))
+            }
+            "enclosure.set" => {
+                let pos = params
+                    .get("position")
+                    .and_then(Value::as_f64)
+                    .ok_or("missing 'position'")? as f32;
+                let v = self
+                    .set_param(PARAM_SWELL, pos)
+                    .ok_or("swell param unavailable")?;
+                Ok(json!({ "position": v }))
+            }
+            "tremulant.set" => {
+                let on = params
+                    .get("on")
+                    .and_then(Value::as_bool)
+                    .ok_or("missing 'on'")?;
+                let _ = self.set_param(PARAM_TREMULANT, if on { 1.0 } else { 0.0 });
+                Ok(json!({ "on": on }))
+            }
+            "engine.gain" => {
+                let gain = params
+                    .get("gain")
+                    .and_then(Value::as_f64)
+                    .ok_or("missing 'gain'")? as f32;
+                let v = self
+                    .set_param(PARAM_MASTER_VOLUME, gain)
+                    .ok_or("gain param unavailable")?;
+                Ok(json!({ "gain": v }))
+            }
+            "engine.panic" => {
+                self.all_notes_off();
+                Ok(json!({ "panic": true }))
+            }
+            "combo.general_cancel" => {
+                self.program_change(0);
+                Ok(json!({ "cleared": true }))
+            }
+            "combo.recall" => {
+                let slot = params
+                    .get("slot")
+                    .and_then(Value::as_u64)
+                    .ok_or("missing 'slot'")? as u8;
+                self.program_change(slot.saturating_add(1).min(64));
+                Ok(json!({ "slot": slot }))
+            }
+            "combo.stepper_next" => {
+                self.program_change(127);
+                Ok(json!({ "step": "next" }))
+            }
+            "combo.stepper_prev" => {
+                self.program_change(126);
+                Ok(json!({ "step": "prev" }))
+            }
+            _ => Err(format!("command '{command}' is not supported by organcraft-clap")),
+        }
     }
 
     pub fn has_sampled_organ(&self) -> bool {
@@ -274,11 +489,8 @@ impl ClapOrganEngine {
     }
 }
 
-/// The stops drawn when a set is loaded without saved stops: the app's Foundations preset (8'
-/// and 4' flues on the main and second keyboard, 16' and 8' flues in the pedal), plus one
-/// unison stop on every keyboard left silent, so every MIDI channel plays.
-fn default_stops(organ: &LoadedOrgan) -> Vec<usize> {
-    let view = OrganView {
+fn organ_view(organ: &LoadedOrgan) -> OrganView {
+    OrganView {
         manuals: organ
             .def
             .manuals
@@ -298,7 +510,14 @@ fn default_stops(organ: &LoadedOrgan) -> Vec<usize> {
             .map(|s| (s.label.clone(), s.manual, false))
             .collect(),
         couplers: Vec::new(),
-    };
+    }
+}
+
+/// The stops drawn when a set is loaded without saved stops: the app's Foundations preset (8'
+/// and 4' flues on the main and second keyboard, 16' and 8' flues in the pedal), plus one
+/// unison stop on every keyboard left silent, so every MIDI channel plays.
+fn default_stops(organ: &LoadedOrgan) -> Vec<usize> {
+    let view = organ_view(organ);
     let mut drawn = arrange::registration(&view, Preset::Foundations).stops;
     // Foundations registers the main and second keyboard; a DAW part may be on any channel, so
     // every other keyboard (and a pedal the arranger left empty) gets one quiet unison stop:

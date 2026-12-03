@@ -57,7 +57,7 @@ level the engine reports.
 | Tonewheel generator with drawbars (equal-tempered wheels) | organcraft-dsp | Partial |
 | Rotary cabinet (amplitude only, no Doppler) | organcraft-dsp | Partial |
 | Audio device choice, buffer size, measured latency | organcraft-core | Planned (default device only) |
-| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary), 15 automatable params, JSON state save/load, zero-config tonewheel or a GrandOrgue set (folder or package) from `ORGANCRAFT_ORGAN` or the saved state, Foundations registration on every keyboard by default | organcraft-clap | Implemented, tested by rendering in REAPER 7.86 (63 checks), SoundCraft 0.21 (45 checks) and clap-validator 0.4.1 (34 passed, 0 failed) on Windows, see [DAW_TESTS.md](DAW_TESTS.md); no couplers, no stop selection beyond the saved state, no live-play or macOS/Linux test yet, embedded `CLAP_EXT_GUI` window Planned |
+| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary, Program Change 0/1-64/126/127 for GC/Generals/presets/Stepper), 15 automatable params, JSON state save/load, opt-in localhost control port (`ORGANCRAFT_CLAP_CONTROL`), zero-config tonewheel or a GrandOrgue set (folder or package) from `ORGANCRAFT_ORGAN` or the saved state, Foundations registration on every keyboard by default | organcraft-clap | Implemented, tested by rendering in REAPER 7.86 (63 checks), SoundCraft 0.21 (45 checks) and clap-validator 0.4.1 (34 passed, 0 failed) on Windows, see [DAW_TESTS.md](DAW_TESTS.md) and [CLAP_AND_VST3.md](CLAP_AND_VST3.md); embedded `CLAP_EXT_GUI` window Planned |
 
 ## 3. MIDI input
 
@@ -70,7 +70,7 @@ level the engine reports.
 | Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
 | MIDI learn, stop control by MIDI | organcraft-core | Planned |
 | MIDI hot-plug rescan (`midi.rescan`) | organcraft-core | Implemented |
-| Combinations (generals, divisionals, stepper, General Cancel, per-organ JSON persistence) and registration Undo/Redo (`combo.*`) | organcraft-core | Implemented (console piston rail UI planned) |
+| Combinations (generals, divisionals, stepper, General Cancel, per-organ JSON persistence) and registration Undo/Redo (`combo.*`, console thumb-piston rail: Set, GC, G1-G10, Prev/Next/+Cue, Undo/Redo) | organcraft-core, -app | Implemented |
 
 ## 4. Console and window
 

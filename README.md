@@ -50,6 +50,7 @@ Next steps: [Getting started](docs/GETTING_STARTED.md).
 | [Hardware](docs/HARDWARE.md) | Keyboards (from two old synths to waterfall dual manuals), pedalboards (ready-made or DIY), swell pedals |
 | [Screenshots](docs/SCREENSHOTS.md) | Console, score, organ page, music, demo |
 | [CLI and MCP](docs/CLI_AND_MCP.md) | Commands, the two planes, Claude Desktop, examples |
+| [CLAP and VST3](docs/CLAP_AND_VST3.md) | DAW plug-in setup (REAPER, SoundCraft), parameters, external control, CLAP vs VST3 |
 | [Architecture](docs/ARCHITECTURE.md) | Crates, threads, data on disk |
 | [Development](docs/DEVELOPMENT.md) | Gates, adding commands and actions, module notes |
 | [Other organ apps](docs/OTHER_ORGAN_APPS.md) | Hauptwerk, GrandOrgue, Organteq, Miditzer, setBfree and more |

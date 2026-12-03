@@ -23,6 +23,7 @@ fn demo() -> Snapshot {
         tremulants: vec![("Tremulant".into(), false)],
         enclosures: vec![("Swell".into(), 1.0)],
         keys_down: vec![vec![36], vec![60, 64], vec![]],
+        ..Snapshot::default()
     }
 }
 
