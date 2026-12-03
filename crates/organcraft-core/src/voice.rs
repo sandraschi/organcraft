@@ -117,12 +117,15 @@ pub fn voice_system_prompt(state: &str, mode: VoiceMode) -> String {
 fn mode_rules(mode: VoiceMode) -> &'static str {
     match mode {
         VoiceMode::Gespraech => {
-            "GESPRÄCH. Du darfst beschreiben, erklären und Vorschläge machen, \
-             aber du änderst nichts und spielst nichts; dafür stehen dir in diesem Modus keine Werkzeuge zur Verfügung."
+            "GESPRÄCH. Du darfst mit deinen Werkzeugen nachschlagen (Zustand, Stücke, Registrierungen, Wissen), \
+             dann beschreiben, erklären und Vorschläge machen, aber du darfst nichts spielen und nichts ändern; \
+             in diesem Modus stehen dir nur Werkzeuge zum Nachschlagen zur Verfügung."
         }
         VoiceMode::AmSpieltisch => {
             "AM SPIELTISCH. Frage, bevor du etwas spielst oder am Spieltisch änderst, \
-             und handle erst nach einem klaren Ja des Nutzers. Ohne dieses Ja bleibst du bei Vorschlägen."
+             und handle erst nach einem klaren Ja des Nutzers. Ohne dieses Ja bleibst du bei Vorschlägen. \
+             Anhalten ist davon ausgenommen: Sagt der Nutzer Stopp, oder klingt etwas falsch, \
+             halte sofort an (player_stop oder engine_panic), ohne vorher zu fragen."
         }
     }
 }
@@ -130,7 +133,7 @@ fn mode_rules(mode: VoiceMode) -> &'static str {
 /// One German line sent to the model when the mode is switched.
 pub fn mode_note(mode: VoiceMode) -> String {
     match mode {
-        VoiceMode::Gespraech => "Der Nutzer hat auf Gespräch umgestellt: Du darfst nur noch erklären und vorschlagen, nichts spielen und nichts ändern.".to_string(),
+        VoiceMode::Gespraech => "Der Nutzer hat auf Gespräch umgestellt: Du darfst weiterhin mit deinen Werkzeugen nachschlagen, erklären und vorschlagen, aber nichts spielen und nichts ändern.".to_string(),
         VoiceMode::AmSpieltisch => "Der Nutzer hat auf Am Spieltisch umgestellt: Du darfst spielen und die Registrierung ändern, aber erst nach einem klaren Ja.".to_string(),
     }
 }
@@ -195,9 +198,12 @@ mod tests {
         assert!(p.contains("Kanzleistil"));
         assert!(p.contains("zwei oder drei"));
         assert!(p.contains("erst nach einem klaren Ja"));
+        assert!(p.contains("halte sofort an"));
         assert!(!p.contains('\u{2014}'));
         let g = voice_system_prompt("x", VoiceMode::Gespraech);
         assert!(!g.contains("erst nach einem klaren Ja"));
+        assert!(g.contains("mit deinen Werkzeugen nachschlagen"));
+        assert!(mode_note(VoiceMode::Gespraech).contains("nachschlagen"));
         assert!(!g.contains('\u{2014}'));
         assert!(!mode_note(VoiceMode::Gespraech).contains('\u{2014}'));
     }
