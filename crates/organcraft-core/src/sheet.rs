@@ -480,24 +480,33 @@ impl Sheet {
                 with_notes += 1;
                 let mut sorted: Vec<&([f32; 4], bool)> = bs.iter().collect();
                 sorted.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
-                let mut clusters: Vec<(f32, Vec<[f32; 4]>)> = Vec::new();
-                for (b, _) in sorted {
+                // (x, boxes, every box is the held end of a tie)
+                let mut clusters: Vec<(f32, Vec<[f32; 4]>, bool)> = Vec::new();
+                for (b, tied) in sorted {
                     let cx = b[0] + b[2] / 2.0;
                     match clusters.last_mut() {
-                        Some((x, list)) if cx - *x <= sp * 0.8 => list.push(*b),
-                        _ => clusters.push((cx, vec![*b])),
+                        Some((x, list, all_tied)) if cx - *x <= sp * 0.8 => {
+                            list.push(*b);
+                            *all_tied &= *tied;
+                        }
+                        _ => clusters.push((cx, vec![*b], *tied)),
                     }
                 }
-                let mut onsets: BTreeSet<u64> = self
+                // A column holding only tie ends strikes nothing: it is not an onset, wherever
+                // the engraver split the note (at the bar line or inside the bar).
+                let clusters: Vec<(f32, Vec<[f32; 4]>)> = clusters
+                    .into_iter()
+                    .filter(|c| !c.2)
+                    .map(|c| (c.0, c.1))
+                    .collect();
+                let onsets: Vec<u64> = self
                     .notes
                     .iter()
                     .filter(|n| n.on >= *start && n.on < *end)
                     .map(|n| n.on)
+                    .collect::<BTreeSet<u64>>()
+                    .into_iter()
                     .collect();
-                if bs.iter().any(|(_, tied)| *tied) {
-                    onsets.insert(*start);
-                }
-                let onsets: Vec<u64> = onsets.into_iter().collect();
                 let ticks: Vec<u64> = if onsets.len() == clusters.len() {
                     matched += 1;
                     onsets

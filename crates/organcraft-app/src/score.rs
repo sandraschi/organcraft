@@ -57,6 +57,10 @@ pub(crate) struct ScoreState {
     /// Last position read from the player, when, and the tempo then.
     clock: Option<(f64, Instant)>,
     shown_row: Option<usize>,
+    /// The player start last looked at.
+    seen_plays: Option<u64>,
+    /// Width, size and source of an engraving that failed.
+    failed: Option<(f32, f32, u64)>,
 }
 
 impl Default for ScoreState {
@@ -73,6 +77,8 @@ impl Default for ScoreState {
             error: None,
             clock: None,
             shown_row: None,
+            seen_plays: None,
+            failed: None,
         }
     }
 }
@@ -143,10 +149,12 @@ fn follow_player(app: &mut OrganCraftApp) {
     let Some((plays, title, bytes)) = app.session.now_playing() else {
         return;
     };
-    let shown = app.score.source.as_ref().and_then(|s| s.plays);
-    if shown == Some(plays) {
+    // Only a new start of the player counts: a score opened by hand while something plays
+    // stays on the page.
+    if app.score.seen_plays == Some(plays) {
         return;
     }
+    app.score.seen_plays = Some(plays);
     let same_piece = app
         .score
         .source
@@ -172,9 +180,10 @@ fn follow_player(app: &mut OrganCraftApp) {
 }
 
 fn poll(app: &mut OrganCraftApp) {
-    let Some((task, ..)) = &app.score.task else {
+    let Some((task, w, s, id)) = &app.score.task else {
         return;
     };
+    let key = (*w, *s, *id);
     let Some(result) = task.poll() else {
         return;
     };
@@ -184,9 +193,13 @@ fn poll(app: &mut OrganCraftApp) {
             app.score.built = Some(b);
             app.score.tiles.clear();
             app.score.error = None;
+            app.score.failed = None;
         }
         Ok(_) => {}
-        Err(e) => app.score.error = Some(e),
+        Err(e) => {
+            app.score.error = Some(e);
+            app.score.failed = Some(key);
+        }
     }
 }
 
@@ -209,8 +222,8 @@ fn want_engraving(app: &mut OrganCraftApp, ctx: &egui::Context, width: f32, sett
     if app.score.task.as_ref().is_some_and(|t| fits(t.1, t.2, t.3)) || !settled {
         return;
     }
-    // A file that cannot be engraved is not tried again every frame.
-    if app.score.error.is_some() && app.score.built.is_none() {
+    // What failed is not tried again every frame; a new width, size or piece is.
+    if app.score.failed.is_some_and(|f| fits(f.0, f.1, f.2)) {
         return;
     }
     let bytes = Arc::clone(&src.bytes);
