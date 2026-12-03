@@ -52,7 +52,12 @@
   - "Hauptwerk" the product (7 mentions in `docs/OTHER_ORGAN_APPS.md`), plus the other products on that page: the standard bars third-party product names in READMEs and help. Either move the comparison off the repo (wiki or Sandra's site) or reduce it to a factual "reads the same files as" note. Not checked against the source text.
   - `docs/HARDWARE.md` names keyboard and pedalboard products as examples of MIDI hardware, with prices. Hardware that sends MIDI is an interoperability statement, but a reviewer may want the names out of the repo. Not checked against the source text.
 - [ ] **`docs/target-app-parity.md` and `docs/gaps.md`.** `FEATURES.md` already marks Implemented, Partial and Planned; derive both from it.
-- [ ] **Recording a real organ.** The welcome text and description say "first tools". The capture session has never run on a real organ and the plunger hat has no firmware. Keep the wording that modest until it has.
+- [ ] **Recording a real organ.** The welcome text and description say "first tools". The capture session has never run on a real organ. The key clicker (`hardware/clicker/`) now has drawings, printed parts and RP2040 firmware, but it has not been built or tested. Keep the wording that modest until it has.
+- [ ] **DIY pedalboard, built with MakerCraft in a makerspace.** Sandra wants the beta request to show the DIY side: the pedalboard in `hardware/pedalboard/` built in a Vienna makerspace (Happylab for wood and printing, Metalab for electronics) with [MakerCraft](https://github.com/sandraschi/makercraft) as the bench; see makercraft `docs/ORGANCRAFT.md`.
+  - [x] Design: drawings, cut list, DXF, 11 STLs, Pico firmware. `makercraft-mcp project-inspect hardware\pedalboard` on 2026-12-03: all 11 STLs watertight and fit an Ender-3 class bed, 184 printed parts, about 789 g PETG.
+  - [ ] Build and play one key first (`ELECTRONICS.md` section 7), then the whole board; photograph it for the README.
+  - [ ] Once it plays, add one sentence to the description ("an open DIY MIDI pedalboard design to build in a makerspace") and a photo to the screenshots. Until then, leave it out of the description.
+  - [ ] Clicker STLs: `crank_disc.stl` (4 degenerate triangles, 4 non-manifold edges) and `module_plate.stl` (unwelded seam) fail MakerCraft's exact watertight check. Weld vertices and drop degenerate faces in `hardware/clicker/cad/clicker.py`, regenerate, re-run `project-inspect`. The clicker README's "every STL is one closed solid" holds only with the generator's tolerant check.
 
 ## P2 - Shared crates and accessibility
 
