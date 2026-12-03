@@ -38,3 +38,11 @@ build-release:
 # Regenerate docs/THIRD_PARTY.md (shown under Help > Licenses & Notices) after a dependency change.
 notices:
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\notices.ps1
+
+# Build and stage dist/ (plain exes, installer, launcher zip, SHA256SUMS). Nothing is published.
+release-dry:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
+
+# Same, then tag, push the tag and upload to GitHub (clean, pushed trunk required).
+release:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish

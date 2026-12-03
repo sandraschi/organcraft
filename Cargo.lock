@@ -3063,11 +3063,11 @@ dependencies = [
 
 [[package]]
 name = "organcraft-ai"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "organcraft-app"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
@@ -3081,7 +3081,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-capture"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -3089,7 +3089,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "acorde",
  "acorde-render-svg",
@@ -3112,11 +3112,11 @@ dependencies = [
 
 [[package]]
 name = "organcraft-dsp"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "organcraft-mcp"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "clap",
  "organcraft-core",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-odf"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -5637,6 +5637,13 @@ name = "xmlwriter"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
+
+[[package]]
+name = "xtask"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "yeslogic-fontconfig-sys"
