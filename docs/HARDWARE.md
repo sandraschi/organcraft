@@ -133,7 +133,8 @@ that has not been built yet; the text below explains the choices in general term
 ### The mechanical part
 
 - **Keys.** Hardwood (oak, beech, maple) for the naturals, a darker wood or a cap for the sharps.
-  The keys pivot at the back and are held up by springs; the toe end is what you play.
+  The keys pivot at the end under the bench and are held up by springs; the far end, under
+  the manuals, is the part that moves.
 - **Frame.** Two rails and a front board; the keys sit in guide slots so they cannot twist.
 - **Templates.** Draw the key outlines once (straight or radiating), then cut them repeatedly. A
   CNC router cuts identical keys and the guide slots in an afternoon; a laser cutter makes the

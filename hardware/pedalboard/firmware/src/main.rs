@@ -47,8 +47,9 @@ const INPUTS: usize = CHIPS * 8;
 const SCAN: Duration = Duration::from_millis(1);
 /// An input must read the same this many scans in a row before it counts.
 const STABLE_SCANS: u8 = 2;
-/// The swell sends a new value only when the pot moves more than this (12-bit ADC counts).
-const SWELL_DEADBAND: u16 = 40;
+/// Jitter filter for the swell: a new value goes out only when the 0 to 127 value changes and
+/// the raw reading has moved at least this many ADC counts since the last one sent.
+const SWELL_JITTER: u16 = 6;
 /// Set to false when no swell potentiometer is fitted, so a floating ADC pin sends nothing.
 const SWELL_FITTED: bool = true;
 /// ADC readings (0 to 4095) with the swell shoe fully closed and fully open. A shoe turns the
@@ -178,12 +179,14 @@ async fn main(_spawner: Spawner) {
 
     let scanner = async {
         let mut changed = [(0usize, false); INPUTS];
-        let mut ticker = Ticker::every(SCAN);
         loop {
             midi.wait_connection().await;
+            // A fresh ticker: one that kept running while we waited would fire a burst of
+            // back-to-back scans to catch up, and the debounce would mean nothing during it.
+            let mut ticker = Ticker::every(SCAN);
             // A fresh host knows nothing: start from "all up" so held keys are reported now.
             let mut debounce = Debounce::new();
-            let mut swell_sent: Option<u16> = None;
+            let mut swell_sent: Option<(u16, u8)> = None;
             loop {
                 ticker.next().await;
                 let raw = read_chain(&mut clk, &mut load, &data);
@@ -209,16 +212,17 @@ async fn main(_spawner: Spawner) {
                 }
                 if SWELL_FITTED
                     && let Ok(raw) = adc.blocking_read(&mut swell_pin)
-                    && swell_sent.is_none_or(|s| raw.abs_diff(s) > SWELL_DEADBAND)
                     && len + 4 <= buf.len()
                 {
-                    swell_sent = Some(raw);
-                    buf[len..len + 4].copy_from_slice(&cc_packet(
-                        PEDAL_CHANNEL,
-                        11,
-                        swell_value(raw, SWELL_CLOSED, SWELL_OPEN),
-                    ));
-                    len += 4;
+                    let value = swell_value(raw, SWELL_CLOSED, SWELL_OPEN);
+                    let send = swell_sent.is_none_or(|(last_raw, last_value)| {
+                        value != last_value && raw.abs_diff(last_raw) >= SWELL_JITTER
+                    });
+                    if send {
+                        swell_sent = Some((raw, value));
+                        buf[len..len + 4].copy_from_slice(&cc_packet(PEDAL_CHANNEL, 11, value));
+                        len += 4;
+                    }
                 }
                 led.set_level(if debounce.state.iter().any(|s| *s) {
                     Level::High

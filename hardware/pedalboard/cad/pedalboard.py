@@ -49,7 +49,7 @@ class P:
     travel: float = 15.0  # how far the far tip goes down
     sharp_block_l: float = 140.0  # raised sharp block length
     sharp_block_h: float = 50.0  # how far the sharp block stands above the key top
-    sharp_block_end: float = 30.0  # gap between the block and the far tip (room for the stop rail)
+    sharp_block_end: float = 40.0  # block to far tip: the stop rail covers the last 30, plus 10 clearance
     sensor_from_tip: float = 55.0  # sensor and magnet position, from the far tip
     spring_from_tip: float = 100.0  # return spring position, from the far tip
     guide_from_tip: float = 12.0  # guide pin position, from the far tip
@@ -415,8 +415,8 @@ def sheet_section(p: P):
         ax.add_patch(plt.Rectangle((px - 11, 0), 22, p.rod_z + 12, fc=PRINT, ec=INK, lw=0.5, alpha=0.5))
         ax.text(px, p.rod_z + 22, "rod support (printed) in E-F and B-C gaps", ha="center", fontsize=6)
         # stop rail
-        ax.add_patch(plt.Rectangle((yb + L - 30, p.rest_h + p.key_h + 1), 45, 30, fc=WOOD, ec=INK, lw=0.6))
-        ax.add_patch(plt.Rectangle((yb + L - 30, p.rest_h + p.key_h), 45, 3, fc="#4a4a4a", ec="none"))
+        ax.add_patch(plt.Rectangle((yb + L - 30, p.rest_h + p.key_h + p.felt), 45, 30, fc=WOOD, ec=INK, lw=0.6))
+        ax.add_patch(plt.Rectangle((yb + L - 30, p.rest_h + p.key_h), 45, p.felt, fc="#4a4a4a", ec="none"))
         ax.text(yb + L - 7, p.rest_h + p.key_h + 16, "stop rail", ha="center", fontsize=6)
         # guide block = down-stop, felt on top
         gy0 = yb + L - p.guide_from_tip
@@ -509,7 +509,7 @@ def sheet_parts(p: P):
     W = p.width
     rails = [
         ("cheek (side) x2", p.cheek_t, 90, p.rod_z + 30, f"rod hole d{p.rod_d + 0.3:g} at height {p.rod_z:g}"),
-        ("stop rail x1", W, 45, 30, "felt underside; on two end posts so its underside sits on the key tops at rest"),
+        ("stop rail x1", W, 45, 30, f"felt underside; on two end posts {p.rest_h + p.key_h + p.felt:.0f} high, so the felt sits on the key tops at rest"),
     ]
     ry = -150
     for name, lx, ly, h, note in rails:
@@ -538,7 +538,7 @@ def cut_list(p: P):
         ("wood", "sharp block", sh, f"{p.sharp_block_l:g} x {p.sharp_w:g} x {p.sharp_block_h:g}", "dark hardwood (walnut, oak stained)"),
         ("wood", "cheek", 2, f"{p.cheek_t:g} x 90 x {p.rod_z + 30:.0f}", "hardwood"),
         ("wood", "stop rail", 1, f"{p.width:.0f} x 45 x 30", "hardwood, felt underside"),
-        ("wood", "stop rail post", 2, f"45 x 45 x {p.rest_h + p.key_h:.0f}", "hardwood"),
+        ("wood", "stop rail post", 2, f"45 x 45 x {p.rest_h + p.key_h + p.felt:.0f}", "hardwood; with the felt, the rail holds the tips exactly at rest height"),
         ("steel", "rod", 1, f"d{p.rod_d:g} x {p.width:.0f}", "silver steel or bright mild steel"),
         ("steel", "guide pin", p.notes, f"d{p.guide_pin_d:g} x 35", "steel dowel pin or beech dowel, 13 in the key, 22 proud"),
         ("printed", "spacer_short.stl", len(short), f"{(short[0] if short else 0) - p.play:.1f} long", "between a natural and a sharp"),
@@ -554,7 +554,8 @@ def cut_list(p: P):
         ("buy", "compression spring", p.notes, f"OD {p.spring_od:g}, wire {p.spring_wire:g}, free length about {p.rest_h + 10:.0f}", "try 3 strengths, pick by feel"),
         ("buy", "neodymium disc magnet", p.notes, f"{p.magnet_d:g} x {p.magnet_t:g} N42", "all the same pole facing down"),
         ("buy", "felt", 1, f"{p.felt:g} mm, about 0.1 m2", "stop rail underside, guide block tops"),
-        ("buy", "wood screws", 1, "4 x 20, about 300", "printed parts to wood"),
+        ("buy", "wood screws", 1, "4 x 20, about 200", "base parts (sensor mounts, guide blocks, rod supports)"),
+        ("buy", "brass or stainless A2 screws", 1, "3 x 12, about 150", "magnet carriers and spring seats under the keys: non-magnetic, so they do not bend the field"),
     ]
     return rows
 

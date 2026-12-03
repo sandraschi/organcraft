@@ -133,11 +133,11 @@ and the DRV5023AJ data sheet. `cad/pedalboard.py` prints them for the current di
 |---|---|---|
 | Key at rest | 17.2 mm | 0.9 mT (worst-case release point 1.0 mT: every sensor releases) |
 | Key fully down | 3.5 mm | 47 mT (worst-case operate point 12 mT: every sensor operates) |
-| Switches on, typical | 8.0 mm | 6.9 mT: about 65 % of the way down |
-| Switches on, worst case | 6.4 mm | 12 mT: about 77 % of the way down |
+| Switches on, typical | 8.0 mm | 6.9 mT: about 67 % of the way down |
+| Switches on, worst case | 6.4 mm | 12 mT: about 79 % of the way down |
 | Switches off again, typical | 10.6 mm | 3.2 mT |
 
-A bigger magnet (6 x 3 mm) looks safer but is not: at rest it still gives about 2 mT, more than
+A bigger magnet (6 x 3 mm) looks safer but is not: at rest it still gives about 2.6 mT, more than
 the worst-case release point, so a key with an unlucky sensor would never switch off. If you
 change the key travel or the sensor position, run the script and check that the rest field stays
 under 1.0 mT and the pressed field over 12 mT.
@@ -151,7 +151,7 @@ registers, accepts a change after two identical reads, and sends:
 | Input | MIDI |
 |---|---|
 | key n pressed / released | note on / off, channel 4, note 36 + n, velocity 100 / 0 |
-| swell pot moved | controller 11, channel 4, 0 to 127 between the calibrated ends (only when it moved more than about 1 %) |
+| swell pot moved | controller 11, channel 4, 0 to 127 between the calibrated ends, sent whenever that value changes (a small filter ignores ADC jitter) |
 | toe stud n pressed / released | note on / off, channel 16, note 36 + n (for MIDI learn) |
 
 The constants at the top of `src/main.rs` set the number of keys (30 or 32), the lowest note,
