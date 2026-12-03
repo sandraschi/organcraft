@@ -14,6 +14,13 @@
 //! GrandOrgue `.organ` or `.orgue` set on `activate`, set `ORGANCRAFT_ORGAN=/path/to/set.organ`
 //! (or reload a DAW project whose saved state references the sample set).
 
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented
+)]
 #![cfg_attr(
     test,
     allow(

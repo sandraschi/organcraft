@@ -10,12 +10,16 @@ use crate::params::{
     param_def, PluginState, N_PARAMS, PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
     PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH, PARAM_TREMULANT_RATE,
 };
+use organcraft_core::arrange::{self, OrganView, Preset};
 use organcraft_core::engine::{load_organ, manual_for_channel, LoadedOrgan};
 use organcraft_dsp::sampler::{Sampler, GROUPS};
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, WindchestModel, DRAWBARS};
 use std::path::Path;
 
 const SAMPLER_VOICES: usize = 512;
+/// Sampled sets are recorded hot: at the default master volume (0.85) this puts a set at the
+/// level the app plays it (master 0.25), so a full registration does not clip the bus.
+const SAMPLED_GAIN: f32 = 0.3;
 const MAX_BLOCK_FRAMES: usize = 4096;
 
 /// Organ engine owned by one CLAP plug-in instance.
@@ -70,9 +74,12 @@ impl ClapOrganEngine {
         let stop_count = loaded.stops.len();
         let mut drawn = vec![false; stop_count];
         if self.state.active_stops.is_empty() {
-            // Draw the first 3 stops by default so the organ sounds immediately when loaded.
-            for slot in drawn.iter_mut().take(3) {
-                *slot = true;
+            // Draw the app's Foundations registration so the organ sounds at once on every
+            // keyboard and the pedal.
+            for i in default_stops(&loaded) {
+                if let Some(slot) = drawn.get_mut(i) {
+                    *slot = true;
+                }
             }
         } else {
             for &idx in &self.state.active_stops {
@@ -222,6 +229,7 @@ impl ClapOrganEngine {
         }
         let master = self.state.master_volume;
         if self.organ.is_some() {
+            let master = master * SAMPLED_GAIN;
             let mut offset = 0;
             while offset < frames {
                 let chunk = (frames - offset).min(MAX_BLOCK_FRAMES);
@@ -256,13 +264,74 @@ impl ClapOrganEngine {
         self.state = parsed;
         self.apply_state_to_dsp();
         if let Some(path) = self.state.organ_path.clone() {
+            // A package organ is `set.orgue::Organ.organ`, which is not a file name itself.
             let p = Path::new(&path);
-            if p.exists() {
+            if organcraft_core::source::exists(p) {
                 let _ = self.load_organ_path(p);
             }
         }
         Ok(())
     }
+}
+
+/// The stops drawn when a set is loaded without saved stops: the app's Foundations preset (8'
+/// and 4' flues on the main and second keyboard, 16' and 8' flues in the pedal), plus one
+/// unison stop on every keyboard left silent, so every MIDI channel plays.
+fn default_stops(organ: &LoadedOrgan) -> Vec<usize> {
+    let view = OrganView {
+        manuals: organ
+            .def
+            .manuals
+            .iter()
+            .map(|m| {
+                (
+                    m.name.clone(),
+                    m.is_pedal,
+                    u8::try_from(m.first_midi_note).unwrap_or(36),
+                    u8::try_from(m.keys).unwrap_or(61),
+                )
+            })
+            .collect(),
+        stops: organ
+            .stops
+            .iter()
+            .map(|s| (s.label.clone(), s.manual, false))
+            .collect(),
+        couplers: Vec::new(),
+    };
+    let mut drawn = arrange::registration(&view, Preset::Foundations).stops;
+    // Foundations registers the main and second keyboard; a DAW part may be on any channel, so
+    // every other keyboard (and a pedal the arranger left empty) gets one quiet unison stop:
+    // its first 8' flue (16' in the pedal), else its first stop.
+    for (m, manual) in organ.def.manuals.iter().enumerate() {
+        if drawn
+            .iter()
+            .any(|&i| organ.stops.get(i).is_some_and(|s| s.manual == m))
+        {
+            continue;
+        }
+        let unison = if manual.is_pedal { 16.0 } else { 8.0 };
+        let on_manual = || {
+            organ
+                .stops
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.manual == m)
+        };
+        let pick = on_manual()
+            .find(|(_, s)| {
+                matches!(
+                    arrange::family(&s.label),
+                    arrange::Family::Flute | arrange::Family::Principal
+                ) && arrange::footage(&s.label) == Some(unison)
+            })
+            .or_else(|| on_manual().next())
+            .map(|(i, _)| i);
+        drawn.extend(pick);
+    }
+    drawn.sort_unstable();
+    drawn.dedup();
+    drawn
 }
 
 fn voice_key(channel: u8, note: u8) -> u64 {

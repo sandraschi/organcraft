@@ -280,7 +280,7 @@ unsafe extern "C" fn p_activate(
         if !engine.has_sampled_organ() {
             if let Ok(env_path) = std::env::var("ORGANCRAFT_ORGAN") {
                 let p = Path::new(env_path.trim());
-                if !env_path.trim().is_empty() && p.exists() {
+                if !env_path.trim().is_empty() && organcraft_core::source::exists(p) {
                     let _ = engine.load_organ_path(p);
                 }
             }
