@@ -153,15 +153,25 @@ fn header(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         }
         let used = app.chat.input_tokens.unwrap_or(0) as f32;
         let window = llm::OLLAMA_NUM_CTX as f32;
-        ui.add(
-            egui::ProgressBar::new((used / window).clamp(0.0, 1.0))
-                .desired_width(110.0)
-                .text(
-                    RichText::new(format!("{:.0}k of {:.0}k", used / 1000.0, window / 1000.0))
-                        .size(11.0),
-                ),
-        )
-        .on_hover_text("Context used by the last request (tokens).");
+        // A plain meter: egui's progress bar draws a round blob over the text when nearly empty.
+        let (rect, meter) = ui.allocate_exact_size(egui::vec2(110.0, 20.0), egui::Sense::hover());
+        let frac = (used / window).clamp(0.0, 1.0);
+        let v = ui.visuals();
+        let p = ui.painter();
+        p.rect_filled(rect, 4.0, v.extreme_bg_color);
+        if frac > 0.0 {
+            let mut fill = rect;
+            fill.set_width((rect.width() * frac).max(3.0));
+            p.rect_filled(fill, 4.0, v.selection.bg_fill.gamma_multiply(0.55));
+        }
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{:.0}k of {:.0}k", used / 1000.0, window / 1000.0),
+            egui::FontId::proportional(12.0),
+            v.text_color(),
+        );
+        meter.on_hover_text("Context used by the last request (tokens).");
         if ui
             .toggle_value(&mut app.llm.settings.speak_replies, "Read aloud")
             .on_hover_text("Speak replies in the persona's own voice (Gemini 3.8 Flash TTS) through SpeechCraft, or speech-mcp if SpeechCraft is not running. Johann Sebastian speaks deep and slow.")

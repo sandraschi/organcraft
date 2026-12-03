@@ -23,6 +23,7 @@ mod help;
 mod library;
 mod llm_page;
 mod music;
+mod organ_page;
 mod pages;
 mod score;
 mod shell;
@@ -55,12 +56,13 @@ pub(crate) enum Page {
     Organs,
     Llm,
     Score,
+    Organ,
     Settings,
     Help,
 }
 
 impl Page {
-    pub(crate) const ALL: [(Page, &'static str, &'static str); 10] = [
+    pub(crate) const ALL: [(Page, &'static str, &'static str); 11] = [
         (Page::Console, "Console", "F2"),
         (Page::Library, "Library", "F3"),
         (Page::Midi, "MIDI", "F4"),
@@ -69,6 +71,7 @@ impl Page {
         (Page::Organs, "Find Organs", "F7"),
         (Page::Llm, "LLM & AI", "F8"),
         (Page::Score, "Score", "F9"),
+        (Page::Organ, "Organ", "F10"),
         (Page::Settings, "Settings", "Ctrl+,"),
         (Page::Help, "Help Center", "Shift+F1"),
     ];
@@ -196,6 +199,7 @@ pub(crate) struct OrganCraftApp {
     persist: bool,
     pub music: music::MusicState,
     pub score: score::ScoreState,
+    pub organ_page: organ_page::OrganPageState,
     pub llm: llm_page::LlmState,
     pub chat: chat_dock::ChatDock,
 }
@@ -242,6 +246,7 @@ impl OrganCraftApp {
             persist: false,
             music: music::MusicState::default(),
             score: score::ScoreState::default(),
+            organ_page: organ_page::OrganPageState::default(),
             llm: llm_page::LlmState::default(),
             chat: chat_dock::ChatDock::default(),
         }
@@ -612,6 +617,7 @@ impl OrganCraftApp {
             Action::ShowOrgans => self.page = Page::Organs,
             Action::ShowLlm => self.page = Page::Llm,
             Action::ShowScore => self.page = Page::Score,
+            Action::ShowOrgan => self.page = Page::Organ,
             Action::ToggleChat => self.chat.open = !self.chat.open,
             Action::BundledSkills => self.show_help("Bundled Skills"),
             Action::TestNote => {
@@ -924,6 +930,7 @@ impl OrganCraftApp {
             Page::Organs => music::organs_page(ui, self, &skin),
             Page::Llm => llm_page::llm_page(ui, self, &skin),
             Page::Score => score::score_page(ui, self, &skin),
+            Page::Organ => organ_page::organ_page(ui, self, &skin),
             Page::Settings => pages::settings(ui, self, &skin, &mut pending),
             Page::Help => help::help_center(ui, &skin, &mut self.help_tab),
         });
@@ -1127,7 +1134,7 @@ fn main() -> eframe::Result<()> {
                     })
                     .map(|p| p.0);
                 if page.is_none() {
-                    eprintln!("--page needs one of: console, library, midi, music, demo, find, llm, score, settings, help");
+                    eprintln!("--page needs one of: console, library, midi, music, demo, find, llm, score, organ, settings, help");
                     std::process::exit(2);
                 }
             }

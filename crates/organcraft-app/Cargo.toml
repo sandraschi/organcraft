@@ -22,6 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 eframe.workspace = true
 egui.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 
 [dev-dependencies]
