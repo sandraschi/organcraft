@@ -97,6 +97,7 @@ const READ_ONLY: &[&str] = &[
     "llm.status",
     "llm.models",
     "speech.status",
+    "voice.status",
 ];
 
 const ID: Param = ("id", "integer", true, "Entry id from midi.list.");
@@ -307,6 +308,18 @@ const CATALOG: &[CommandSpec] = &[
         ("voice", "string", false, "Gemini voice name (Algenib, Charon, Kore, Puck...) overriding the persona's voice; then no delivery style is sent."),
     ] },
     CommandSpec { id: "speech.stop", label: "Stop speaking.", needs_organ: false, params: &[] },
+    CommandSpec { id: "voice.status", label: "Whether SpeechCraft can hold a live conversation with Johann Sebastian, and the running session's mode, audio mode and id.", needs_organ: false, params: &[] },
+    CommandSpec { id: "voice.start", label: "Start a live spoken conversation with Johann Sebastian through SpeechCraft (microphone and speakers). speech.say is off while it runs.", needs_organ: false, params: &[
+        ("mode", "string", false, "gespraech (look up and explain, play nothing; default) or am_spieltisch (may play and change the console after a clear yes)."),
+        ("audio", "string", false, "speaker (mic is gated while he and the organ sound; default) or headphones."),
+        ("tool_port", "integer", true, "Port of this app's automation server, where his tool calls are sent. The window fills it in; headless callers must give it."),
+        ("state", "string", false, "Short state text for his prompt. Default: the loaded organ and the player."),
+    ] },
+    CommandSpec { id: "voice.stop", label: "End the live conversation and release the microphone and speakers.", needs_organ: false, params: &[] },
+    CommandSpec { id: "voice.mode", label: "Switch the running conversation between gespraech and am_spieltisch, and/or between speaker and headphones.", needs_organ: false, params: &[
+        ("mode", "string", false, "gespraech or am_spieltisch."),
+        ("audio", "string", false, "speaker or headphones."),
+    ] },
     CommandSpec { id: "organ.info", label: "About an organ: church, builder, year, recording, the set's comments (often its licence), the history from its info page, its pictures, and (when loaded) its stops with family and pitch.", needs_organ: false, params: &[
         ("path", "string", false, "Organ file or package spec; default: the loaded organ."),
     ] },
@@ -340,6 +353,24 @@ fn p_str<'a>(p: &'a Value, key: &str) -> Result<&'a str, CoreError> {
     p.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| bad(format!("'{key}' (string) is required")))
+}
+
+fn p_voice_mode(p: &Value) -> Result<Option<crate::voice::VoiceMode>, CoreError> {
+    match p.get("mode") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => serde_json::from_value(v.clone())
+            .map(Some)
+            .map_err(|_| bad("'mode' must be gespraech or am_spieltisch")),
+    }
+}
+
+fn p_voice_audio(p: &Value) -> Result<Option<crate::voice::AudioMode>, CoreError> {
+    match p.get("audio") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => serde_json::from_value(v.clone())
+            .map(Some)
+            .map_err(|_| bad("'audio' must be speaker or headphones")),
+    }
 }
 
 fn p_path(p: &Value) -> Result<PathBuf, CoreError> {
@@ -502,11 +533,54 @@ pub struct Session {
     /// What the player was last started with, and how many times it has been started.
     now_playing: Option<(String, Arc<Vec<u8>>)>,
     plays: u64,
+    /// The live voice session with Johann Sebastian, while one runs.
+    voice: Option<crate::voice::VoiceSession>,
+    /// SpeechCraft base URL override (tests); None: the setting, then the default.
+    speechcraft_base: Option<String>,
 }
 
 impl Session {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Talk to SpeechCraft at `base` instead of the configured address (tests).
+    pub fn with_speechcraft_base(mut self, base: &str) -> Self {
+        self.speechcraft_base = Some(base.to_owned());
+        self
+    }
+
+    fn live_client(&self) -> crate::voice::LiveClient {
+        let base = self
+            .speechcraft_base
+            .clone()
+            .unwrap_or_else(|| crate::speech::speechcraft(&crate::llm::LlmSettings::load()));
+        crate::voice::LiveClient::new(&base)
+    }
+
+    /// The short state text for the spoken persona when no window supplies one.
+    fn voice_state(&self) -> String {
+        let mut out = Vec::new();
+        match &self.last_load {
+            Some((_, r)) if self.engine.is_some() => {
+                out.push(format!(
+                    "Organ loaded: {} ({} stops).",
+                    r.church_name, r.stops
+                ));
+            }
+            _ => out.push("No organ is loaded.".to_owned()),
+        }
+        let p = self.player.status();
+        if p.playing {
+            out.push(format!(
+                "Playing: {} at {:.0} of {:.0} s{}.",
+                p.title,
+                p.position_s,
+                p.duration_s,
+                if p.paused { " (paused)" } else { "" }
+            ));
+        }
+        out.join("\n")
     }
 
     /// A session around an engine that is already running (the app starts its engine early so
@@ -1146,6 +1220,11 @@ impl Session {
             "llm.status" => Ok(crate::llm::status(&crate::llm::LlmSettings::load())),
             "speech.status" => crate::speech::status(&crate::llm::LlmSettings::load()),
             "speech.say" => {
+                if self.voice.is_some() {
+                    return Err(bad(
+                        "Johann Sebastian spricht gerade; speech.say ist waehrend des Gespraechs aus.",
+                    ));
+                }
                 let text = p_str(p, "text")?;
                 let voice = p.get("voice").and_then(Value::as_str);
                 let mut settings = crate::llm::LlmSettings::load();
@@ -1155,6 +1234,73 @@ impl Session {
                 crate::speech::say(&settings, text, voice)
             }
             "speech.stop" => crate::speech::stop(&crate::llm::LlmSettings::load()),
+            "voice.status" => {
+                let v = self.voice.as_ref();
+                Ok(json!({
+                    "available": self.live_client().available(),
+                    "active": v.is_some(),
+                    "mode": v.map(|v| v.mode),
+                    "audio": v.map(|v| v.audio),
+                    "session_id": v.map(|v| v.id.clone()),
+                }))
+            }
+            "voice.start" => {
+                if self.voice.is_some() {
+                    return Err(bad(
+                        "A voice session is already running; voice.stop ends it.",
+                    ));
+                }
+                let port = p
+                    .get("tool_port")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|n| *n != 0)
+                    .ok_or_else(|| {
+                        bad("'tool_port' (integer) is required: the port of this app's automation server, which the window fills in itself")
+                    })?;
+                let mode = p_voice_mode(p)?.unwrap_or(crate::voice::VoiceMode::Gespraech);
+                let audio = p_voice_audio(p)?.unwrap_or(crate::voice::AudioMode::Speaker);
+                let state = p
+                    .get("state")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| self.voice_state(), str::to_owned);
+                let id = self
+                    .live_client()
+                    .start(port, &state, mode, audio)
+                    .map_err(CoreError::Control)?;
+                self.voice = Some(crate::voice::VoiceSession::new(id.clone(), mode, audio));
+                Ok(json!({ "session_id": id, "mode": mode, "audio": audio }))
+            }
+            "voice.stop" => {
+                self.live_client().stop();
+                let was = self.voice.take().is_some();
+                Ok(json!({ "stopped": was }))
+            }
+            "voice.mode" => {
+                let mode = p_voice_mode(p)?;
+                let audio = p_voice_audio(p)?;
+                if mode.is_none() && audio.is_none() {
+                    return Err(bad("give 'mode' and/or 'audio'"));
+                }
+                if self.voice.is_none() {
+                    return Err(bad("No voice session is running; voice.start begins one."));
+                }
+                let client = self.live_client();
+                if let Some(m) = mode {
+                    client.set_mode(m).map_err(CoreError::Control)?;
+                    if let Some(v) = self.voice.as_mut() {
+                        v.mode = m;
+                    }
+                }
+                if let Some(a) = audio {
+                    client.set_audio(a).map_err(CoreError::Control)?;
+                    if let Some(v) = self.voice.as_mut() {
+                        v.audio = a;
+                    }
+                }
+                let v = self.voice.as_ref();
+                Ok(json!({ "mode": v.map(|v| v.mode), "audio": v.map(|v| v.audio) }))
+            }
             "sheet.export" => {
                 let (bytes, title) = match p.get("id").and_then(Value::as_u64) {
                     Some(id) => {
@@ -1348,7 +1494,10 @@ mod tests {
             );
             // These talk to local servers (Ollama, speech-mcp) with the user's real settings;
             // their logic is tested in llm and speech without a network.
-            if spec.id.starts_with("llm.") || spec.id.starts_with("speech.") {
+            if spec.id.starts_with("llm.")
+                || spec.id.starts_with("speech.")
+                || spec.id.starts_with("voice.")
+            {
                 continue;
             }
             // Empty parameters must never reach the "unknown" arm, and must never start audio.
@@ -1365,6 +1514,95 @@ mod tests {
             Err(CoreError::UnknownCommand(_))
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn voice_commands_exist_and_are_never_offered_to_the_model() {
+        for id in ["voice.status", "voice.start", "voice.stop", "voice.mode"] {
+            assert!(catalog().iter().any(|c| c.id == id), "missing {id}");
+            assert!(
+                crate::voice::voice_tools()
+                    .iter()
+                    .all(|t| t["command"] != id),
+                "{id} offered over voice"
+            );
+        }
+        let status = catalog().iter().find(|c| c.id == "voice.status").unwrap();
+        assert!(status.read_only());
+        let start = catalog().iter().find(|c| c.id == "voice.start").unwrap();
+        assert!(!start.read_only());
+    }
+
+    #[test]
+    fn speech_say_is_refused_while_a_voice_session_runs() {
+        let mut s = Session::new();
+        s.voice = Some(crate::voice::VoiceSession::new(
+            "s1".into(),
+            crate::voice::VoiceMode::Gespraech,
+            crate::voice::AudioMode::Speaker,
+        ));
+        let e = s
+            .execute("speech.say", &json!({ "text": "Guten Tag" }))
+            .unwrap_err();
+        assert!(e.to_string().contains(
+            "Johann Sebastian spricht gerade; speech.say ist waehrend des Gespraechs aus."
+        ));
+    }
+
+    #[test]
+    fn voice_start_needs_a_tool_port_in_the_headless_plane() {
+        let mut s = Session::new().with_speechcraft_base("http://127.0.0.1:9");
+        let e = s.execute("voice.start", &json!({})).unwrap_err();
+        assert!(e.to_string().contains("tool_port"), "{e}");
+        assert!(s.voice.is_none());
+    }
+
+    #[test]
+    fn voice_start_mode_stop_round_trip_against_a_fake_speechcraft() {
+        let (base, seen) = crate::voice::tests::fake(
+            200,
+            r#"{"success":true,"session_id":"s9","endpoints":["/api/v1/live/start"]}"#,
+            false,
+        );
+        let mut s = Session::new().with_speechcraft_base(&base);
+        let r = s
+            .execute(
+                "voice.start",
+                &json!({ "tool_port": 4242, "audio": "headphones", "state": "Organ loaded: X" }),
+            )
+            .unwrap();
+        assert_eq!(r["session_id"], "s9");
+        assert_eq!(r["mode"], "gespraech");
+        assert_eq!(r["audio"], "headphones");
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen[0].1["tool_port"], 4242);
+            assert!(seen[0].1["system_instruction"]
+                .as_str()
+                .unwrap()
+                .contains("Organ loaded: X"));
+        }
+        assert!(s
+            .execute("voice.start", &json!({ "tool_port": 1 }))
+            .is_err());
+        let st = s.execute("voice.status", &json!({})).unwrap();
+        assert_eq!(st["active"], true);
+        assert_eq!(st["available"], true);
+        assert_eq!(st["session_id"], "s9");
+        s.execute("voice.mode", &json!({ "mode": "am_spieltisch" }))
+            .unwrap();
+        assert_eq!(
+            s.voice.as_ref().unwrap().mode,
+            crate::voice::VoiceMode::AmSpieltisch
+        );
+        assert!(s.execute("voice.mode", &json!({})).is_err());
+        s.execute("voice.stop", &json!({})).unwrap();
+        assert!(s.voice.is_none());
+        let st = s.execute("voice.status", &json!({})).unwrap();
+        assert_eq!(st["active"], false);
+        assert!(s
+            .execute("voice.mode", &json!({ "mode": "gespraech" }))
+            .is_err());
     }
 
     #[test]

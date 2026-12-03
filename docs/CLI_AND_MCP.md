@@ -88,3 +88,23 @@ For the live window use `"args": ["mcp", "--connect", "14134"]` and start the wi
 The chat sidebar (Ctrl+J) and `ask` hand the catalog to the model as tools. Read-only commands
 run at once; anything that changes the organ, plays or writes files asks you first (Allow once).
 See [Features: assistant](FEATURES.md#7-assistant-chat-voices-skills).
+
+## Live voice conversation
+
+Four commands drive a spoken conversation with Johann Sebastian through SpeechCraft's live
+sessions (OrganCraft never holds a Google key; SpeechCraft does):
+
+- `voice.status` (read-only): `available` (SpeechCraft answers within 2 s and supports live
+  sessions), `active`, `mode`, `audio`, `session_id`.
+- `voice.start`: `mode` is `gespraech` (default: he looks things up and explains, plays nothing)
+  or `am_spieltisch` (he may play and change the console after a clear yes); `audio` is
+  `speaker` (default, the microphone is gated while sound plays) or `headphones`; `tool_port`
+  is required in the headless plane (the port of the automation server his tool calls come
+  back to; the window fills it in itself); `state` optionally replaces the short state text in
+  his prompt (default: the loaded organ and the player).
+- `voice.stop`: ends the conversation and releases microphone and speakers.
+- `voice.mode`: `mode` and/or `audio`, switched while the conversation runs.
+
+While a conversation runs, `speech.say` returns an error, so two voices never talk at once.
+The `voice.*` commands are never offered to the model, neither in chat nor over voice. Every
+call to SpeechCraft gives up after 2 s ("SpeechCraft antwortet nicht").

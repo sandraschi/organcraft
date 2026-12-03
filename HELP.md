@@ -175,6 +175,11 @@ pipes is not built yet. Details: `docs/CAPTURE.md`.
   stops a preset would draw: presets read stop names, and odd names can fool them.
 - Imported files keep names like `fugue3`; give them real titles with Edit on the Music page.
 - Choose the Johann Sebastian voice and switch on Read aloud for a Thomaskantor who speaks.
+- To talk with him, SpeechCraft must be running. In Gespraech he explains and looks things up
+  and plays nothing; Am Spieltisch he may play and change the console, but only after you say
+  a clear yes, and "Stopp" always stops at once. With speakers the microphone is muted while
+  he or the organ sounds, so wait for the end of a phrase; headphones allow interrupting.
+  While you talk, the plain Read aloud button is off.
 - Small local models (8 to 12 billion parameters) answer fast but sometimes miss items in a
   long tool result; a larger model is more thorough.
 

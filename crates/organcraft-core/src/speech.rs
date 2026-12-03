@@ -90,7 +90,7 @@ fn speech_mcp(settings: &LlmSettings) -> String {
     trimmed(&settings.speech_server, DEFAULT_SERVER)
 }
 
-fn speechcraft(settings: &LlmSettings) -> String {
+pub(crate) fn speechcraft(settings: &LlmSettings) -> String {
     trimmed(&settings.speechcraft_server, SPEECHCRAFT)
 }
 

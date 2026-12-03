@@ -148,6 +148,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const NO_ANSWER: &str = "SpeechCraft antwortet nicht";
 
 /// Starts and controls the live voice session that SpeechCraft runs, over local HTTP.
+#[derive(Clone)]
 pub struct LiveClient {
     base: String,
 }
@@ -189,10 +190,13 @@ impl LiveClient {
         let (status, v) = self.call(path, body)?;
         match status {
             200..=299 => Ok(v),
-            409 => Err(format!(
-                "SpeechCraft spricht schon mit {}",
-                v["owner"].as_str().unwrap_or("einer anderen App")
-            )),
+            409 => Err(match v["owner"].as_str() {
+                Some(owner) => format!("SpeechCraft spricht schon mit {owner}"),
+                None => v["error"].as_str().map_or_else(
+                    || format!("SpeechCraft meldet HTTP {status}"),
+                    str::to_owned,
+                ),
+            }),
             _ => Err(v["error"].as_str().map_or_else(
                 || format!("SpeechCraft meldet HTTP {status}"),
                 str::to_owned,
@@ -272,8 +276,79 @@ impl LiveClient {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The running session, as OrganCraft sees it
+// ---------------------------------------------------------------------------------------------
+
+/// A live voice session OrganCraft has started: what the commands and the window show.
+pub struct VoiceSession {
+    pub id: String,
+    pub mode: VoiceMode,
+    pub audio: AudioMode,
+    /// Event cursor for `LiveClient::events`.
+    pub since: u64,
+    /// The last gate state sent to SpeechCraft (the organ sounding).
+    organ_sounding: bool,
+    /// Gate changes go to one worker thread, so calls stay in order and the caller never waits.
+    gate_tx: Option<std::sync::mpsc::Sender<bool>>,
+    #[cfg(test)]
+    gate_worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl VoiceSession {
+    pub fn new(id: String, mode: VoiceMode, audio: AudioMode) -> Self {
+        Self {
+            id,
+            mode,
+            audio,
+            since: 0,
+            organ_sounding: false,
+            gate_tx: None,
+            #[cfg(test)]
+            gate_worker: None,
+        }
+    }
+
+    /// Tell SpeechCraft whether the organ is sounding, only when that changed. Never blocks:
+    /// the HTTP call runs on a worker thread, the local state is updated at once.
+    pub fn sync_gate(&mut self, client: &LiveClient, sounding: bool) {
+        if sounding == self.organ_sounding {
+            return;
+        }
+        self.organ_sounding = sounding;
+        if self.gate_tx.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel::<bool>();
+            let c = client.clone();
+            let handle = std::thread::spawn(move || {
+                for s in rx {
+                    c.gate(s);
+                }
+            });
+            self.gate_tx = Some(tx);
+            #[cfg(test)]
+            {
+                self.gate_worker = Some(handle);
+            }
+            #[cfg(not(test))]
+            drop(handle);
+        }
+        if let Some(tx) = &self.gate_tx {
+            let _ = tx.send(sounding);
+        }
+    }
+
+    /// Test only: wait until every queued gate call has been made.
+    #[cfg(test)]
+    pub(crate) fn flush_gate(&mut self) {
+        self.gate_tx = None;
+        if let Some(h) = self.gate_worker.take() {
+            let _ = h.join();
+        }
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::bus::catalog;
 
@@ -365,10 +440,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
-    type Seen = Arc<Mutex<Vec<(String, Value)>>>;
+    pub(crate) type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
     /// Fake SpeechCraft: records (request line, json body); answers `status`/`body`, or never answers.
-    fn fake(status: u16, body: &str, hang: bool) -> (String, Seen) {
+    pub(crate) fn fake(status: u16, body: &str, hang: bool) -> (String, Seen) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen: Seen = Arc::default();
@@ -460,6 +535,57 @@ mod tests {
             .start(1, "s", VoiceMode::Gespraech, AudioMode::Speaker)
             .unwrap_err();
         assert_eq!(e, "kein Schluessel");
+    }
+
+    #[test]
+    fn update_conflict_without_owner_shows_the_server_error() {
+        let (base, _) = fake(
+            409,
+            r#"{"success":false,"error":"keine Sitzung aktiv"}"#,
+            false,
+        );
+        let e = LiveClient::new(&base)
+            .set_mode(VoiceMode::AmSpieltisch)
+            .unwrap_err();
+        assert_eq!(e, "keine Sitzung aktiv");
+    }
+
+    #[test]
+    fn sync_gate_posts_only_on_a_change_and_does_not_block() {
+        let (base, seen) = fake(200, r#"{"success":true}"#, false);
+        let c = LiveClient::new(&base);
+        let mut v = VoiceSession::new("s1".into(), VoiceMode::Gespraech, AudioMode::Speaker);
+        v.sync_gate(&c, false);
+        v.sync_gate(&c, true);
+        v.sync_gate(&c, true);
+        v.flush_gate();
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].0.starts_with("POST /api/v1/live/gate"));
+            assert_eq!(seen[0].1["external_sound"], true);
+        }
+        v.sync_gate(&c, false);
+        v.sync_gate(&c, false);
+        v.flush_gate();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[1].1["external_sound"], false);
+    }
+
+    #[test]
+    fn sync_gate_returns_at_once_against_a_hanging_server() {
+        let (base, _) = fake(200, "{}", true);
+        let c = LiveClient::new(&base);
+        let mut v = VoiceSession::new("s1".into(), VoiceMode::Gespraech, AudioMode::Speaker);
+        let t = Instant::now();
+        v.sync_gate(&c, true);
+        v.sync_gate(&c, false);
+        assert!(
+            t.elapsed() < Duration::from_millis(200),
+            "{:?}",
+            t.elapsed()
+        );
     }
 
     #[test]
