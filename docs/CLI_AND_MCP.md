@@ -1,0 +1,90 @@
+# CLI and MCP
+
+Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 56
+dotted names such as `organ.load`, `stop.set`, `midi.play`, `sheet.export`, `organ.info`, each
+with JSON parameters and a read-only flag. The window, the CLI, the MCP server and the chat
+assistant all run the same commands, so anything you can click, an agent can do too, and the
+other way round.
+
+`organcraft-mcp.exe` is both the command-line tool and the MCP server.
+
+## Two planes
+
+- **Headless.** `organcraft-mcp run ...` and `organcraft-mcp mcp` own a private session with
+  their own audio engine. Good for scripts, tests and agents that play without a window.
+- **Live.** Start the window with a control port, `organcraft --control 14134` (or Settings >
+  Agents and MCP > open the port). Then `organcraft-mcp mcp --connect 14134` and
+  `organcraft-mcp run --connect 14134 ...` run commands in that window: stops move on screen,
+  keys light up. The port listens on 127.0.0.1 only and is off unless you ask for it.
+
+The control wire format is one JSON line per request,
+`{"command": "stop.set", "params": {"index": 0, "on": true}}`, and one per reply,
+`{"ok": true, "result": ...}` or `{"ok": false, "error": "..."}`.
+
+## Try it
+
+```
+cargo run -p organcraft-mcp -- odf "C:\path\to\organ.organ"
+cargo run -p organcraft-mcp -- inspect "C:\path\to\pipe.wav"
+cargo run -p organcraft-mcp -- temperament werckmeister --a4 415
+cargo run -p organcraft-mcp -- play "C:\path\to\organ.organ"
+cargo run -p organcraft-mcp -- commands
+cargo run -p organcraft-mcp -- describe key.play
+cargo run -p organcraft-mcp -- mcp
+cargo run -p organcraft-app -- --control 14134
+cargo run -p organcraft-mcp -- mcp --connect 14134
+cargo run -p organcraft-app -- "C:\path\to\organ.organ" --all-stops
+cargo run -p organcraft-app -- --page library
+cargo run -p organcraft-app -- --page demo
+cargo run -p organcraft-mcp -- run --cmd "organ.load={\"path\":\"C:\\path\\Set.orgue::Organ.organ\"}" --cmd "demo.play={\"id\":\"bach-toccata-565\"}" --hold-seconds 600
+cargo run -p organcraft-mcp -- ask "Which Bach is in my library?" --persona bach
+cargo run -p organcraft-mcp -- skills list
+```
+
+With the release binaries, replace `cargo run -p organcraft-mcp --` with `organcraft-mcp` and
+`cargo run -p organcraft-app --` with `organcraft`.
+
+Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virtual MIDI ports.
+
+## CLI verbs
+
+| Verb | What |
+|---|---|
+| `inspect <wav>` | Chunks, loops and cue points of a sample |
+| `odf <organ>` | Summary of an organ definition |
+| `load <organ>` | Load report: stops, pipes, memory, problems |
+| `temperament <name> [--a4 Hz]` | Frequencies of a temperament |
+| `presets` | Bundled organ presets |
+| `play <organ>` | Play from MIDI with all stops drawn (`--test-note`, `--seconds`) |
+| `commands [--json]`, `describe <id>` | The catalog and one command's parameters |
+| `run --cmd id={json} ...` | Run commands in order in one session (`--connect PORT`, `--hold-seconds`) |
+| `capture --out take.wav --first 36 --last 96` | Record a real organ key by key (human tier) |
+| `ask "..." [--persona bach]` | Ask the assistant; changing tools ask first (`--yes` to allow) |
+| `skills list\|show\|export` | The bundled skills |
+| `mcp [--connect PORT]` | MCP stdio server |
+
+## MCP
+
+One MCP tool per command, named like the command with `_` for `.` (`organ.load` becomes
+`organ_load`), with `readOnlyHint`, `destructiveHint` and `openWorldHint` set from the catalog.
+The nine bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
+on); `organcraft_skill_read` returns one for clients without resource support.
+
+Claude Desktop: install `organcraft-v0.1.0.mcpb` from the release, or add the server by hand:
+
+```json
+{
+  "mcpServers": {
+    "organcraft": { "command": "C:\\path\\to\\organcraft-mcp.exe", "args": ["mcp"] }
+  }
+}
+```
+
+For the live window use `"args": ["mcp", "--connect", "14134"]` and start the window with
+`--control 14134`. Settings > Agents and MCP in the window copies these lines for you.
+
+## The assistant uses the same tools
+
+The chat sidebar (Ctrl+J) and `ask` hand the catalog to the model as tools. Read-only commands
+run at once; anything that changes the organ, plays or writes files asks you first (Allow once).
+See [Features: assistant](FEATURES.md#7-assistant-chat-voices-skills).

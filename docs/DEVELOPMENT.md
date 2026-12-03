@@ -10,7 +10,10 @@ real stdio probe of the MCP server. GitHub CI runs fmt, clippy and tests only.
 
 The release number lives in one place: `[workspace.package] version` in the root `Cargo.toml`.
 Every crate inherits it. `craft.health`, the MCP `serverInfo` and `--version` read it at compile
-time. Nothing else may carry a version number. No release has been cut; there is no installer.
+time. Nothing else may carry a version number. Releases are built by `scripts\release.ps1`
+(`just release-dry`, `just release`), vendored from the craft template: plain exes, a per-user
+NSIS installer, the `.mcpb` bundle, a launcher zip as an extra and SHA256SUMS; release notes come
+from `CHANGELOG_LATEST.md`. First release: 0.1.0, 2026-12-03.
 
 ## Layers
 
@@ -133,4 +136,8 @@ minutes and prompts a person.
 
 ## Not here yet
 
-PNG parity goldens, installer, start scripts, sheet music view, organ page, Hammond voice.
+PNG parity goldens, Hammond voice, multi-rank stops beyond the first rank, combinations.
+
+The user-facing documentation is split into pages under `docs/` (about, getting started,
+features, screenshots, CLI and MCP, architecture, other organ apps, the organist page,
+glossary); the README is the index. Keep the feature tables in `docs/FEATURES.md`.
