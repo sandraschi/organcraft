@@ -605,7 +605,10 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
         }
         ui.separator();
         let has_steps = snap.stepper_count > 0;
-        if ui.add_enabled(has_steps, egui::Button::new("Prev")).clicked() {
+        if ui
+            .add_enabled(has_steps, egui::Button::new("Prev"))
+            .clicked()
+        {
             acts.push(Act::StepperPrev);
         }
         let step_text = if has_steps {
@@ -614,7 +617,10 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
             "Step 0/0".to_owned()
         };
         ui.label(egui::RichText::new(step_text).color(skin.muted).size(12.0));
-        if ui.add_enabled(has_steps, egui::Button::new("Next")).clicked() {
+        if ui
+            .add_enabled(has_steps, egui::Button::new("Next"))
+            .clicked()
+        {
             acts.push(Act::StepperNext);
         }
         if ui
@@ -625,10 +631,16 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
             acts.push(Act::StepperAdd);
         }
         ui.separator();
-        if ui.add_enabled(snap.can_undo, egui::Button::new("Undo")).clicked() {
+        if ui
+            .add_enabled(snap.can_undo, egui::Button::new("Undo"))
+            .clicked()
+        {
             acts.push(Act::Undo);
         }
-        if ui.add_enabled(snap.can_redo, egui::Button::new("Redo")).clicked() {
+        if ui
+            .add_enabled(snap.can_redo, egui::Button::new("Redo"))
+            .clicked()
+        {
             acts.push(Act::Redo);
         }
     });

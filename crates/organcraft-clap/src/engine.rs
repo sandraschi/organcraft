@@ -129,7 +129,10 @@ impl ClapOrganEngine {
         };
         for (i, stop) in organ.stops.iter().enumerate() {
             if let Some(slot) = self.drawn_stops.get_mut(i) {
-                *slot = reg.stops.iter().any(|g| g.eq_ignore_ascii_case(&stop.group));
+                *slot = reg
+                    .stops
+                    .iter()
+                    .any(|g| g.eq_ignore_ascii_case(&stop.group));
             }
         }
         self.sync_active_stops();
@@ -211,7 +214,10 @@ impl ClapOrganEngine {
                 "sampled_organ": self.organ.is_some(),
             })),
             "organ.console" => {
-                let organ = self.organ.as_ref().ok_or("no organ loaded in CLAP instance")?;
+                let organ = self
+                    .organ
+                    .as_ref()
+                    .ok_or("no organ loaded in CLAP instance")?;
                 let stops: Vec<Value> = organ
                     .stops
                     .iter()
@@ -312,7 +318,9 @@ impl ClapOrganEngine {
                 self.program_change(126);
                 Ok(json!({ "step": "prev" }))
             }
-            _ => Err(format!("command '{command}' is not supported by organcraft-clap")),
+            _ => Err(format!(
+                "command '{command}' is not supported by organcraft-clap"
+            )),
         }
     }
 
