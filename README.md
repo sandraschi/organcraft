@@ -180,5 +180,13 @@ samples (stereo 32-bit float); a set takes several times its size on disk.
 Sample sets are not part of OrganCraft and keep their own licences. The Burea and Piteå sets
 are by Lars Palo and collaborators, under Creative Commons Attribution-ShareAlike 2.5.
 
-MIT OR Apache-2.0. WavPack decoding uses the `wavicle` crate (MPL-2.0). No GrandOrgue code is used (GrandOrgue is GPL-2.0-or-later); the ODF reader
+Licensed under either of the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or
+the MIT licence ([LICENSE-MIT](LICENSE-MIT)), at your option. Unless you explicitly state
+otherwise, any contribution intentionally submitted for inclusion in OrganCraft, as defined in the
+Apache-2.0 licence, is dual licensed as above, without any additional terms or conditions.
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CONTRIBUTORS.md](CONTRIBUTORS.md),
+[SECURITY.md](SECURITY.md), [NOTICE](NOTICE), [ATTRIBUTION.md](ATTRIBUTION.md) (assets) and
+[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) (all crates and their licences).
+
+WavPack decoding uses the `wavicle` crate (MPL-2.0). No GrandOrgue code is used (GrandOrgue is GPL-2.0-or-later); the ODF reader
 is written against real sample sets and the published format description.

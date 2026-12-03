@@ -1,0 +1,48 @@
+name: Feature request
+description: Something OrganCraft should do
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. **Search existing issues first**; one request per issue, so each can be accepted or declined on its own.
+        Requests that need protected commercial sets decrypted or converted are out of scope.
+  - type: input
+    id: summary
+    attributes:
+      label: One-line summary
+      placeholder: e.g. Combination pistons stored per piece
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Playing sample sets
+        - Console and window
+        - Music, score and demos
+        - Recording a real organ
+        - Chat, skills, MCP or CLI
+        - Building and DIY
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      placeholder: The situation, not the solution. What are you playing, recording or building?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour (optional)
+      description: How it should look or work. Links to manuals or other programs help.
+  - type: input
+    id: discussed
+    attributes:
+      label: Discussed anywhere already?
+      description: Large changes need the maintainer's agreement before a PR.
+      placeholder: e.g. issue #12, or "no"

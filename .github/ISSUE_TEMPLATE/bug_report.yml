@@ -1,0 +1,57 @@
+name: Bug report
+description: Something does not work; file it with a way to reproduce it
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Search existing issues first**; duplicates get closed.
+        Never attach sample set files or API keys. Security problems: see SECURITY.md, not a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: OrganCraft version
+      placeholder: e.g. 0.1.0 (Help > About) or commit hash
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Windows version, audio device, MIDI keyboard if any, how you run it (installer, plain exe, MCP client, CLI)
+    validations:
+      required: true
+  - type: input
+    id: organ
+    attributes:
+      label: Sample set
+      placeholder: name, maker and version (e.g. Pitea Extended v.20250727, Lars Palo); no files
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Loaded ...
+        2. Pressed / played / ran ...
+        3. Observed ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+      placeholder: What you expected, and what happened instead (paste exact error text)
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Log, screenshot or recording
+      description: Paste the relevant part. Redact keys and private data first.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data check
+      options:
+        - label: This report contains no API keys, passwords or other people's private data
+          required: true
