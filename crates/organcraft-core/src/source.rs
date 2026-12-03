@@ -202,7 +202,8 @@ impl OrganSource {
 
     /// Files beside the definition whose names end with one of `extensions` (lower case,
     /// with the dot), relative and forward-slashed, with their sizes. A folder is searched
-    /// three levels deep and at most 20 000 entries, so a sample tree is not walked in full.
+    /// breadth first, three levels (the folder and two below) and at most 20 000 entries, so
+    /// a sample tree is not walked in full and the shallow info folders come first.
     pub fn files_with(&self, extensions: &[&str]) -> Vec<(String, u64)> {
         let wanted = |name: &str| {
             let lower = name.to_ascii_lowercase();
@@ -218,8 +219,8 @@ impl OrganSource {
             Files::Folder(base) => {
                 let mut out = Vec::new();
                 let mut seen = 0usize;
-                let mut stack = vec![(base.clone(), 0usize)];
-                while let Some((dir, depth)) = stack.pop() {
+                let mut queue = std::collections::VecDeque::from([(base.clone(), 0usize)]);
+                while let Some((dir, depth)) = queue.pop_front() {
                     let Ok(rd) = std::fs::read_dir(&dir) else {
                         continue;
                     };
@@ -230,7 +231,7 @@ impl OrganSource {
                         }
                         let p = e.path();
                         match e.file_type() {
-                            Ok(t) if t.is_dir() && depth < 3 => stack.push((p, depth + 1)),
+                            Ok(t) if t.is_dir() && depth < 2 => queue.push_back((p, depth + 1)),
                             Ok(t) if t.is_file() => {
                                 let rel = p
                                     .strip_prefix(base)

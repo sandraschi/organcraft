@@ -256,7 +256,7 @@ const CATALOG: &[CommandSpec] = &[
         ("voice", "string", false, "Gemini voice name (Algenib, Charon, Kore, Puck...) overriding the persona's voice; then no delivery style is sent."),
     ] },
     CommandSpec { id: "speech.stop", label: "Stop speaking.", needs_organ: false, params: &[] },
-    CommandSpec { id: "organ.info", label: "About an organ: church, builder, year, recording, licence, the history from its info page, its pictures, and (when loaded) its stops with family and pitch.", needs_organ: false, params: &[
+    CommandSpec { id: "organ.info", label: "About an organ: church, builder, year, recording, the set's comments (often its licence), the history from its info page, its pictures, and (when loaded) its stops with family and pitch.", needs_organ: false, params: &[
         ("path", "string", false, "Organ file or package spec; default: the loaded organ."),
     ] },
     CommandSpec { id: "sheet.export", label: "Engrave a library entry or a MIDI file as organ sheet music (right hand, left hand, pedal) and write it as SVG.", needs_organ: false, params: &[
@@ -637,7 +637,11 @@ impl Session {
                         .ok_or_else(|| bad("no organ is loaded; give 'path'"))?,
                 };
                 let info = crate::organ_info::read(&path)?;
-                let loaded = self.last_load.as_ref().is_some_and(|l| l.0 == path);
+                let same = |a: &Path, b: &Path| {
+                    let n = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+                    n(a) == n(b)
+                };
+                let loaded = self.last_load.as_ref().is_some_and(|l| same(&l.0, &path));
                 let stops = if loaded {
                     self.organ().ok().map(|e| {
                         let view = arrange::view(e);

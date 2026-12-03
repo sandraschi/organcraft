@@ -57,21 +57,25 @@ pub fn read(spec: &Path) -> Result<OrganInfo, CoreError> {
         ..OrganInfo::default()
     };
     let pages = src.files_with(&[".html", ".htm"]);
-    let named = get("InfoFilename").replace('\\', "/");
-    let page = if !named.is_empty() {
-        Some(named)
-    } else {
-        pages
-            .iter()
-            .map(|(n, _)| n.clone())
-            .filter(|n| n.to_ascii_lowercase().contains("info"))
-            .min_by_key(|n| (n.matches('/').count(), n.len()))
-    };
+    // InfoFilename is often written `.\OrganInfo\index.html`; a name that is not there falls
+    // back to the search.
+    let named = resolve("", &get("InfoFilename"));
+    let page = pages
+        .iter()
+        .find(|(n, _)| !named.is_empty() && resolve("", n).eq_ignore_ascii_case(&named))
+        .map(|(n, _)| n.clone())
+        .or_else(|| {
+            pages
+                .iter()
+                .map(|(n, _)| n.clone())
+                .filter(|n| n.to_ascii_lowercase().contains("info"))
+                .min_by_key(|n| (n.matches('/').count(), n.len()))
+        });
     let images = src.files_with(&[".jpg", ".jpeg", ".png"]);
     let size_of = |name: &str| {
         images
             .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .find(|(n, _)| resolve("", n).eq_ignore_ascii_case(name))
             .map(|(_, s)| *s)
     };
     let mut seen: HashSet<String> = HashSet::new();
@@ -83,7 +87,8 @@ pub fn read(spec: &Path) -> Result<OrganInfo, CoreError> {
             };
             let (paragraphs, imgs) = page_text(&html);
             info.history = paragraphs;
-            let dir = page.rsplit_once('/').map_or("", |(d, _)| d);
+            let page_name = resolve("", &page);
+            let dir = page_name.rsplit_once('/').map_or("", |(d, _)| d);
             for (srcattr, alt) in imgs {
                 if srcattr.contains("://") {
                     continue;
@@ -102,7 +107,10 @@ pub fn read(spec: &Path) -> Result<OrganInfo, CoreError> {
                 });
             }
             // Thumbnails on the page ("front-small") after the full-size photographs.
-            info.pictures.sort_by_key(|p| p.bytes < 100_000);
+            info.pictures.sort_by_key(|p| {
+                let n = p.name.to_ascii_lowercase();
+                n.contains("small") || n.contains("thumb")
+            });
             info.info_page = Some(page);
         }
     }
@@ -151,12 +159,13 @@ fn resolve(dir: &str, src: &str) -> String {
         .next()
         .unwrap_or(src)
         .replace('\\', "/");
-    let mut parts: Vec<&str> = if src.starts_with('/') {
-        Vec::new()
+    let joined = if src.starts_with('/') {
+        src.clone()
     } else {
-        dir.split('/').filter(|p| !p.is_empty()).collect()
+        format!("{}/{src}", dir.replace('\\', "/"))
     };
-    for p in src.split('/') {
+    let mut parts: Vec<&str> = Vec::new();
+    for p in joined.split('/') {
         match p {
             "" | "." => {}
             ".." => {
@@ -209,7 +218,8 @@ fn attr(tag: &str, name: &str) -> String {
     let mut from = 0;
     while let Some(i) = lower[from..].find(name) {
         let at = from + i;
-        let before_ok = at == 0 || !lower.as_bytes()[at - 1].is_ascii_alphanumeric();
+        // A whole attribute name: `src`, not the end of `data-src`.
+        let before_ok = at == 0 || lower.as_bytes()[at - 1].is_ascii_whitespace();
         let rest = tag[at + name.len()..].trim_start();
         if before_ok {
             if let Some(v) = rest.strip_prefix('=') {
@@ -237,6 +247,8 @@ pub fn page_text(html: &str) -> (Vec<Paragraph>, Vec<(String, String)>) {
     let mut text = String::new();
     let mut heading = false;
     let mut skip: Option<&'static str> = None;
+    // Tables inside the skipped table.
+    let mut depth = 0usize;
     let flush = |text: &mut String, heading: bool, out: &mut Vec<Paragraph>| {
         let t = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if !t.is_empty() {
@@ -244,7 +256,7 @@ pub fn page_text(html: &str) -> (Vec<Paragraph>, Vec<(String, String)>) {
         }
         text.clear();
     };
-    let mut rest = html;
+    let mut rest = html.trim_start_matches('\u{feff}');
     while !rest.is_empty() {
         let Some(lt) = rest.find('<') else {
             if skip.is_none() {
@@ -260,7 +272,27 @@ pub fn page_text(html: &str) -> (Vec<Paragraph>, Vec<(String, String)>) {
             rest = rest.find("-->").map_or("", |e| &rest[e + 3..]);
             continue;
         }
-        let Some(gt) = rest.find('>') else { break };
+        // A `<` not followed by a tag name is text ("1 < 2").
+        if !rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
+            if skip.is_none() {
+                text.push('<');
+            }
+            rest = &rest[1..];
+            continue;
+        }
+        // The tag ends at the first `>` outside quotes.
+        let mut quote: Option<char> = None;
+        let Some(gt) = rest.char_indices().skip(1).find_map(|(i, c)| {
+            match (quote, c) {
+                (None, '"' | '\'') => quote = Some(c),
+                (Some(q), c) if c == q => quote = None,
+                (None, '>') => return Some(i),
+                _ => {}
+            }
+            None
+        }) else {
+            break;
+        };
         let tag = &rest[1..gt];
         rest = &rest[gt + 1..];
         let closing = tag.starts_with('/');
@@ -271,8 +303,14 @@ pub fn page_text(html: &str) -> (Vec<Paragraph>, Vec<(String, String)>) {
             .collect::<String>()
             .to_ascii_lowercase();
         if let Some(s) = skip {
-            if closing && name == s {
-                skip = None;
+            if s == "table" && name == "table" && !closing {
+                depth += 1;
+            } else if closing && name == s {
+                if depth == 0 {
+                    skip = None;
+                } else {
+                    depth -= 1;
+                }
             }
             continue;
         }
@@ -362,6 +400,18 @@ mod tests {
             "OrganInfo/images/a b.jpg"
         );
         assert_eq!(resolve("a/b", "../c.png"), "a/c.png");
+        assert_eq!(resolve("./OrganInfo", "a.jpg"), "OrganInfo/a.jpg");
+        assert_eq!(
+            resolve("", ".\\OrganInfo\\index.html"),
+            "OrganInfo/index.html"
+        );
+        // Quotes, bare `<`, nested tables, a byte order mark, data-src.
+        let (p, imgs) = page_text(
+            "\u{feff}<p>1 < 2 cents</p><table><tr><td><table><tr><td>x</td></tr></table>y</td></tr></table><p>Next</p><img data-src=\"no.jpg\" alt=\"a > b\" src=\"x.jpg\">",
+        );
+        let texts: Vec<&str> = p.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(texts, vec!["1 < 2 cents", "Next"]);
+        assert_eq!(imgs, vec![("x.jpg".into(), "a > b".into())]);
         assert_eq!(stem("OrganInfo/images/left-jamb.jpg"), "left jamb");
     }
 
