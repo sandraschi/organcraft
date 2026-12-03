@@ -4,7 +4,7 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
-Measured on 2026-12-03: `cargo test --workspace` = 108 tests, all passing; MCP stdio probe sees
+Measured on 2026-12-03: `cargo test --workspace` = 118 tests, all passing; MCP stdio probe sees
 64 tools. Played end to end on Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops,
 295 pipes) and Piteå School of Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB
 in memory, loads in 8.4 s): MIDI notes arriving on a system MIDI port sound the manual

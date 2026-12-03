@@ -25,6 +25,8 @@ pub(crate) struct SampleSetState {
     selected: Option<u32>,
     message: Option<(bool, String)>,
     fonts_ready: bool,
+    /// The last ledger has been offered once; an emptied path field stays empty.
+    restored: bool,
     rank: String,
     division: String,
     first: String,
@@ -127,7 +129,8 @@ pub(crate) fn sampleset_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &
     let mut intents = Vec::new();
     {
         let st = &mut app.sampleset;
-        if st.path_input.is_empty() {
+        if !st.restored {
+            st.restored = true;
             if let Some(p) = &app.settings.last_ledger {
                 st.path_input = p.display().to_string();
                 if st.ledger.is_none() && p.is_file() {
@@ -337,6 +340,8 @@ fn detail(
                         "sampleset.judge",
                         json!({ "ledger": lp, "block": b.id, "take": i, "verdict": "retake", "reason": st.reason.trim() }),
                     ));
+                    // A reason belongs to one take; the next one starts empty.
+                    st.reason.clear();
                 }
                 ui.end_row();
             }
@@ -488,6 +493,18 @@ fn reload(app: &mut OrganCraftApp, path: &std::path::Path) {
 }
 
 fn open(app: &mut OrganCraftApp, path: PathBuf) {
+    // The sampleset commands take absolute paths only; a relative one would open here and
+    // then refuse every change.
+    if !path.is_absolute() {
+        app.sampleset.message = Some((
+            true,
+            format!(
+                "{} is not a full path; type it with the drive, e.g. D:\\Samples\\MyOrgan\\set.json",
+                path.display()
+            ),
+        ));
+        return;
+    }
     match Ledger::load(&path) {
         Ok(l) => {
             let st = &mut app.sampleset;

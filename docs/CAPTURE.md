@@ -52,16 +52,21 @@ a range of notes ("Principal 8', Hauptwerk, 36 to 96").
 | In the ODF | wired into the organ definition |
 
 Logging a take moves a block to Recorded; rejecting its last usable take moves it to Needs
-retake. Going forward one stage at a time is the rule (only a reviewed block goes into the ODF);
-going back is allowed, except back to Planned once something is recorded. A new take after
+retake. Only verdicts put a block into Needs retake: a block with a usable take cannot be moved
+there, mark its bad takes instead. Going forward one stage at a time is the rule (only a reviewed
+block goes into the ODF); going back is allowed, except back to Planned once something is
+recorded. A new take after
 editing sends the block back to Recorded, because the edit was made from an older take.
 
     organcraft-mcp run --cmd "sampleset.create={\"ledger\":\"D:\\Samples\\MyOrgan\\set.json\",\"organ\":\"St. Michael\"}"
     organcraft-mcp run --cmd "sampleset.add={\"ledger\":\"D:\\Samples\\MyOrgan\\set.json\",\"rank\":\"Principal 8'\",\"division\":\"Hauptwerk\",\"first_note\":36,\"last_note\":96}"
     organcraft-mcp capture --out D:\Samples\MyOrgan\takes\p8_a.wav --first 36 --last 96 --ledger D:\Samples\MyOrgan\set.json --block 1
 
-With `--ledger` and `--block`, `capture` checks the block before the microphone opens and logs
-the take when it is done. The commands: `sampleset.create`, `sampleset.show` (with take files
+With `--ledger` and `--block`, `capture` checks the block before the microphone opens (it must
+exist, and `--first` and `--last` must cover its whole range) and logs the take when it is done.
+If the ledger cannot be written then, the take is still reported as recorded, with the logging
+error beside it; log it by hand with `sampleset.take`. Paths (ledger and take files) must be
+full paths with the drive. The commands: `sampleset.create`, `sampleset.show` (with take files
 missing on disk), `sampleset.add`, `sampleset.remove` (only a block with nothing recorded),
 `sampleset.take`, `sampleset.judge` (ok, or retake with the reason), `sampleset.move`, and
 `sampleset.todo`: the next visit's work, retakes first, each as a capture plan.
@@ -73,7 +78,9 @@ new take. The page also plans new blocks and lists the next visit's work. Every 
 through the same `sampleset.*` commands.
 
 Not built: cards made by reading the takes folder or the ODF by themselves (the ledger is kept by
-these commands), several people editing one ledger at once.
+these commands), and locking. One writer at a time: if the window and a `capture` in a terminal
+write the ledger at the same moment, one of the two changes is lost. Several people editing one
+ledger at once is not supported.
 
 ## After the take (partly built)
 

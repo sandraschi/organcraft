@@ -895,6 +895,9 @@ impl Session {
                 let mut ledger = Ledger::load(&path)?;
                 let id = p_block(p)?;
                 let file = PathBuf::from(p_str(p, "file")?);
+                if !file.is_absolute() {
+                    return Err(bad("'file' must be an absolute path"));
+                }
                 if !file.is_file() {
                     return Err(bad(format!("{} does not exist", file.display())));
                 }

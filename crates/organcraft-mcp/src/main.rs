@@ -344,13 +344,23 @@ fn capture_session(
         Some((path, block)) => {
             let path = std::path::absolute(&path)?;
             let show = session.execute("sampleset.show", &json!({ "ledger": path }))?;
-            let known = show["blocks"]
+            let found = show["blocks"]
                 .as_array()
-                .is_some_and(|b| b.iter().any(|b| b["id"] == block));
-            if !known {
+                .and_then(|b| b.iter().find(|b| b["id"] == block).cloned());
+            let Some(found) = found else {
                 return Err(CoreError::BadParams(format!(
                     "block {block} is not in {}",
                     path.display()
+                )));
+            };
+            // A take logs against the whole block, so it must cover the whole block.
+            let (lo, hi) = (
+                found["first_note"].as_u64().unwrap_or(0),
+                found["last_note"].as_u64().unwrap_or(127),
+            );
+            if u64::from(first) > lo || u64::from(last) < hi {
+                return Err(CoreError::BadParams(format!(
+                    "this take covers notes {first} to {last}, block {block} is {lo} to {hi}; record the whole block, or log a partial take by hand with sampleset.take"
                 )));
             }
             Some((path, block))
@@ -399,13 +409,21 @@ fn capture_session(
         "steps": timed,
     });
     std::fs::write(&sidecar, serde_json::to_string_pretty(&record)?)?;
-    let logged = match ledger {
-        Some((path, block)) => Some(session.execute(
-            "sampleset.take",
-            &json!({ "ledger": path, "block": block, "file": std::path::absolute(out)? }),
-        )?),
-        None => None,
-    };
+    // The take is safe on disk by now: a ledger that cannot be written must not hide that.
+    let logged = ledger.map(|(path, block)| {
+        std::path::absolute(out)
+            .map_err(CoreError::from)
+            .and_then(|file| {
+                session.execute(
+                    "sampleset.take",
+                    &json!({ "ledger": path, "block": block, "file": file }),
+                )
+            })
+            .unwrap_or_else(|e| {
+                eprintln!("The take is recorded, but logging it in the ledger failed: {e}");
+                json!({ "error": e.to_string(), "log_by_hand": "sampleset.take" })
+            })
+    });
     Ok(
         json!({ "success": true, "take": record["take"], "steps_file": sidecar, "prompts": steps.len(), "ledger": logged }),
     )

@@ -24,6 +24,7 @@ pub enum Stage {
     /// At least one take on disk that nobody has rejected.
     Recorded,
     /// Every take was rejected (a car, the blower, a key off): record again on the next visit.
+    /// Only verdicts put a block here, so it never has a usable take.
     NeedsRetake,
     /// Trimmed, looped, release cut.
     Edited,
@@ -156,6 +157,9 @@ pub fn check_move(block: &Block, to: Stage) -> Result<(), String> {
         Stage::NeedsRetake if block.takes.is_empty() => {
             Err("nothing recorded yet: it is still in the plan".into())
         }
+        Stage::NeedsRetake if usable > 0 => Err(format!(
+            "{usable} take(s) are still usable: mark the bad take(s) for a retake instead"
+        )),
         Stage::NeedsRetake => Ok(()),
         Stage::Edited if block.stage == Stage::Planned || block.stage == Stage::NeedsRetake => {
             Err("record a usable take first".into())
@@ -328,7 +332,7 @@ impl Ledger {
             return Err(err("the take needs its file name"));
         }
         let b = self.block_mut(id)?;
-        if b.takes.iter().any(|t| t.file == file) {
+        if b.takes.iter().any(|t| same_file(&t.file, file)) {
             return Err(err(format!("{file} is already logged for block {id}")));
         }
         b.takes.push(Take {
@@ -432,13 +436,42 @@ impl Ledger {
     }
 }
 
+/// File names compare the way the file system does: on Windows without regard to case, and `\`
+/// and `/` are the same separator everywhere in the ledger.
+fn same_part(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+fn same_file(a: &str, b: &str) -> bool {
+    same_part(&a.replace('\\', "/"), &b.replace('\\', "/"))
+}
+
 /// How a take file is written into the ledger: relative to the ledger's folder when it lies
-/// inside it (so the whole folder can move), absolute otherwise.
+/// inside it (so the whole folder can move), absolute otherwise. Separators are written as `/`.
 pub fn take_name(ledger_path: &Path, take: &Path) -> String {
-    let base = ledger_path.parent().unwrap_or_else(|| Path::new(""));
-    match take.strip_prefix(base) {
-        Ok(rel) if !base.as_os_str().is_empty() => rel.to_string_lossy().replace('\\', "/"),
-        _ => take.to_string_lossy().into_owned(),
+    let base: Vec<String> = ledger_path
+        .parent()
+        .map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let parts: Vec<String> = take
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let inside = !base.is_empty()
+        && parts.len() > base.len()
+        && base.iter().zip(&parts).all(|(a, b)| same_part(a, b));
+    if inside {
+        parts[base.len()..].join("/")
+    } else {
+        take.to_string_lossy().replace('\\', "/")
     }
 }
 
@@ -517,7 +550,12 @@ mod tests {
         l.move_to(2, Stage::InOdf).unwrap();
         // Back is allowed (found a click while listening in context).
         l.move_to(2, Stage::Edited).unwrap();
-        l.move_to(2, Stage::NeedsRetake).unwrap();
+        // Needs retake comes from verdicts, never from a move while a take is usable.
+        let e = l.move_to(2, Stage::NeedsRetake).unwrap_err();
+        assert!(e.to_string().contains("still usable"), "{e}");
+        l.judge(2, 0, Verdict::Retake, "click on 44").unwrap();
+        assert_eq!(l.block(2).unwrap().stage, Stage::NeedsRetake);
+        assert!(l.move_to(2, Stage::Edited).is_err());
         assert!(l.move_to(2, Stage::Reviewed).is_err());
         assert_eq!(
             l.counts(),
@@ -570,8 +608,16 @@ mod tests {
         );
         assert_eq!(
             take_name(&path, Path::new("/elsewhere/x.wav")),
-            Path::new("/elsewhere/x.wav").to_string_lossy()
+            "/elsewhere/x.wav"
         );
+        if cfg!(windows) {
+            // Windows folder names ignore case: still inside the ledger's folder.
+            let upper = PathBuf::from(take.to_string_lossy().to_uppercase());
+            assert_eq!(take_name(&path, &upper), "TAKES/P8.WAV");
+            assert!(l.log_take(1, "TAKES/P8.WAV").is_err());
+        }
+        // The same file twice is refused even when spelled with the other separator.
+        assert!(l.log_take(1, "takes\\p8.wav").is_err());
         std::fs::write(&path, "{ not json").unwrap();
         assert!(Ledger::load(&path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
