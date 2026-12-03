@@ -1,8 +1,7 @@
 kind,part,qty,size,notes
 printed,foot.stl,2,print one mirrored,felt under it and inside the lip
-printed,beam_end.stl,2,,M5 into the beam's centre bore
-printed,motor_mount.stl,1,,"X motor and end-stop, left end"
-printed,idler_mount.stl,1,,right end
+printed,end_motor.stl,1,,"left beam end: height screw, X motor, end-stop"
+printed,end_idler.stl,1,,"right beam end: height screw, belt idler"
 printed,carriage.stl,1,,PETG
 printed,module_plate.stl,2,,natural and sharp module
 printed,module_spacer.stl,1,,between the arm and the natural module
@@ -10,19 +9,22 @@ printed,crank_disc.stl,2,,
 printed,yoke.stl,2,,"PETG, sand the faces smooth"
 printed,tip.stl,2,,felt on the foot
 printed,case_base.stl / case_lid.stl,1,,electronics
-buy,2020 V-slot aluminium profile,1,909 mm,ends tapped M5 (most shops do it)
+buy,2020 V-slot aluminium profile,1,824 mm,ends tapped M5 (most shops do it)
 buy,mini V-wheel kit with 2 eccentric spacers,4,,for 2020 profile
 buy,"NEMA 17 stepper, 40 mm",1,,X axis
 buy,"NEMA 17 pancake stepper, about 20 mm",2,5 mm D-shaft,plungers
 buy,GT2 pulley 20T 5 mm bore + GT2 idler 20T,1,,
-buy,GT2 belt 6 mm,1,2018 mm,
-buy,M8 threaded rod or screws,2,"80 mm, with 2 nuts each",height adjustment
+buy,GT2 belt 6 mm,1,1848 mm,
+buy,M8 screw 80 mm + lock nut,2,,height adjustment; the tip stands in the foot's blind socket
 buy,microswitch with lever,1,,X end-stop
 buy,DRV5023AJ Hall switch + 4 x 2 mm magnet,2,,crank index
-buy,M3 x 12 screw + 3 mm brass sleeve,2,,crank pins
-buy,"compression spring 5 mm OD, about 15 mm",2,,tip springs: choose by key weight
+buy,"M3 shoulder screw, 4 mm shoulder x 16",2,,crank pins
+buy,M2 x 12 pin or screw,2,,tip retainers
+buy,compression spring 5 mm OD x 25 mm,2,,tip springs: choose by key weight
 buy,Raspberry Pi Pico,1,,
 buy,TMC2209 driver board (step/dir),3,,"StealthChop, quiet"
-buy,"12 V 2 A power supply, 5.5/2.1 jack",1,,
+buy,"12 V 2 A power supply, 5.5/2.1 jack",1,,also powers the Pico through a 5 V regulator
+buy,5 V buck regulator + Schottky diode,1,,12 V to the Pico's VSYS
+buy,10 k resistor,3,,EN pull-ups: drivers stay off while the Pico boots
 buy,"felt 2 mm, self-adhesive",1,,"feet, lips, tips"
 buy,"M5 T-nuts and screws, M3 and M5 screws",1,,assorted
