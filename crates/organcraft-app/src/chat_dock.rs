@@ -81,6 +81,12 @@ pub(crate) fn panel(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         .show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.add_space(4.0);
+            // The panel is taken out of the app while it draws, since it also reads the app.
+            let mut voice = std::mem::take(&mut app.voice);
+            voice.ui(ui, app, skin);
+            app.voice = voice;
+            let ctx = ui.ctx().clone();
+            crate::voice_panel::run_pending(app, &ctx);
             header(ui, app, skin);
             ui.separator();
             let input_height = 96.0;

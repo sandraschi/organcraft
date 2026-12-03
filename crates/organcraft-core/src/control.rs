@@ -13,6 +13,7 @@ use crate::CoreError;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -89,6 +90,44 @@ pub fn listen(
     port: u16,
     wake: impl Fn() + Send + Sync + 'static,
 ) -> Result<(u16, Receiver<ControlRequest>), CoreError> {
+    listen_until(port, wake, Arc::new(AtomicBool::new(false)))
+}
+
+/// Stops a listener started with [`listen_closable`].
+pub struct ControlCloser {
+    port: u16,
+    stop: Arc<AtomicBool>,
+}
+
+impl ControlCloser {
+    /// Stop accepting connections and free the port. Connections already open stay until
+    /// their client hangs up; once the request queue is dropped they get an error answer.
+    pub fn close(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // The accept loop waits in `accept`; one local connection wakes it to see the flag.
+        let _ = TcpStream::connect_timeout(
+            &SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)),
+            Duration::from_millis(500),
+        );
+    }
+}
+
+/// Like [`listen`], but the port can be closed again with the returned [`ControlCloser`]
+/// (the window opens one just for a voice conversation and closes it at the end).
+pub fn listen_closable(
+    port: u16,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Result<(u16, Receiver<ControlRequest>, ControlCloser), CoreError> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (bound, queue) = listen_until(port, wake, Arc::clone(&stop))?;
+    Ok((bound, queue, ControlCloser { port: bound, stop }))
+}
+
+fn listen_until(
+    port: u16,
+    wake: impl Fn() + Send + Sync + 'static,
+    stop: Arc<AtomicBool>,
+) -> Result<(u16, Receiver<ControlRequest>), CoreError> {
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     let bound = listener.local_addr()?.port();
     let (tx, rx) = mpsc::channel();
@@ -96,7 +135,11 @@ pub fn listen(
     std::thread::Builder::new()
         .name("organcraft-control".into())
         .spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for stream in listener.incoming() {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(stream) = stream else { continue };
                 let (tx, wake) = (tx.clone(), Arc::clone(&wake));
                 let _ = std::thread::Builder::new()
                     .name("organcraft-control-client".into())
@@ -170,7 +213,7 @@ impl ControlClient {
 mod tests {
     use super::*;
     use crate::bus::Session;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     #[test]
     fn a_client_drives_a_session_owned_by_another_thread() {
@@ -223,6 +266,21 @@ mod tests {
             panic!("connected to a port nobody listens on");
         };
         assert!(e.to_string().contains("--control"), "{e}");
+    }
+
+    #[test]
+    fn a_closable_listener_frees_its_port_when_closed() {
+        let (port, _queue, closer) = listen_closable(0, || {}).unwrap();
+        assert!(ControlClient::connect(port).is_ok());
+        closer.close();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while ControlClient::connect(port).is_ok() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "port {port} still open"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]

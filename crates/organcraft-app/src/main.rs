@@ -31,6 +31,7 @@ mod score;
 mod shell;
 mod skins;
 mod tasks;
+mod voice_panel;
 
 use actions::Action;
 use console::{Act, Snapshot};
@@ -215,6 +216,7 @@ pub(crate) struct OrganCraftApp {
     pub onboard: onboard::Onboard,
     pub llm: llm_page::LlmState,
     pub chat: chat_dock::ChatDock,
+    pub voice: voice_panel::VoicePanel,
 }
 
 impl OrganCraftApp {
@@ -265,6 +267,7 @@ impl OrganCraftApp {
             onboard: onboard::Onboard::default(),
             llm: llm_page::LlmState::default(),
             chat: chat_dock::ChatDock::default(),
+            voice: voice_panel::VoicePanel::default(),
         }
     }
 
@@ -694,6 +697,14 @@ impl OrganCraftApp {
             Action::OtherCrafts => self.show_help("Other Crafts"),
             Action::Licenses => self.dialog = Some(Dialog::Licenses),
             Action::About => self.dialog = Some(Dialog::About),
+            Action::VoiceStart => voice_panel::start(self, ctx),
+            Action::VoiceStop => voice_panel::stop(self, None),
+            Action::VoiceTalk => {
+                self.error = Some(format!(
+                    "Hold {} to talk to Johann Sebastian while a conversation runs in loudspeaker mode.",
+                    actions::TALK_KEY.name()
+                ));
+            }
         }
     }
 
@@ -890,7 +901,7 @@ impl OrganCraftApp {
         }
         ctx.input_mut(|i| {
             for a in actions::ACTIONS {
-                if let Some(s) = a.shortcut.filter(|_| !a.builtin_shortcut) {
+                if let Some(s) = a.shortcut.filter(|_| !a.builtin_shortcut && !a.hold) {
                     if i.consume_shortcut(&s) {
                         out.push(a.action);
                     }
@@ -915,6 +926,7 @@ impl OrganCraftApp {
         music::poll(self);
         self.llm.poll();
         self.chat_step(&ctx);
+        voice_panel::tick(self, &ctx);
         onboard::tick(self, &ctx);
         if self.music.download.is_some()
             || self.llm.models_task.is_some()

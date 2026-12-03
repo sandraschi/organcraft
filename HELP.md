@@ -68,6 +68,15 @@ Settings > Library.
   each persona in its own voice and manner: Johann Sebastian deep, slow and dignified. Start
   SpeechCraft (`speechcraft-mcp --serve`) for the full voice; speech-mcp works too, without the
   manner.
+- **Talking with Johann Sebastian.** At the top of the Assistant, Mit Johann Sebastian sprechen
+  starts a spoken conversation through SpeechCraft (start it with `speechcraft-mcp --serve`;
+  the button stays greyed out until it answers). Gespräch lets him look things up only; Am
+  Spieltisch also lets him play and change the registration, after he has asked and you said
+  yes. Lautsprecher closes the microphone while he speaks and while the organ sounds: hold F12
+  (or the Halten zum Sprechen button) to talk over him. With Kopfhörer the microphone stays
+  open. The panel shows what you both said, what he is doing and how long you have talked
+  (Google bills about $0.023 per minute to the key SpeechCraft uses); Beenden ends it. The
+  conversation is saved with the chat transcripts. Read aloud is off while you talk.
 - **Score (F9).** The piece as sheet music: right hand, left hand and pedal staves, a cursor
   that follows the player and lights the notes sounding, and the page scrolls along (Follow
   the music). Open a piece with Score on its card in Music, or just play one: the piece playing

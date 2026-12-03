@@ -37,6 +37,9 @@ pub(crate) enum Action {
     ShowOrgan,
     ShowSampleSet,
     ToggleChat,
+    VoiceStart,
+    VoiceStop,
+    VoiceTalk,
     PlayPause,
     StopPlayback,
     BundledSkills,
@@ -67,6 +70,9 @@ pub(crate) struct ActionInfo {
     pub needs_organ: bool,
     /// Draw a separator in the menu before this item.
     pub separator_before: bool,
+    /// A key held down, not pressed: the voice panel reads its down and up, so the shortcut
+    /// handler leaves it alone.
+    pub hold: bool,
 }
 
 const fn sc(modifiers: Modifiers, key: Key) -> Option<KeyboardShortcut> {
@@ -84,6 +90,9 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 const NONE: Modifiers = Modifiers::NONE;
 const SHIFT: Modifiers = Modifiers::SHIFT;
 
+/// Held down to talk to Johann Sebastian in loudspeaker mode (F9 opens the Score page).
+pub(crate) const TALK_KEY: Key = Key::F12;
+
 const fn a(
     action: Action,
     menu: &'static str,
@@ -99,6 +108,7 @@ const fn a(
         command: None,
         needs_organ: false,
         separator_before: false,
+        hold: false,
     }
 }
 
@@ -117,6 +127,10 @@ impl ActionInfo {
     }
     const fn builtin(mut self) -> Self {
         self.builtin_shortcut = true;
+        self
+    }
+    const fn hold(mut self) -> Self {
+        self.hold = true;
         self
     }
 }
@@ -276,6 +290,22 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         sc(CTRL, Key::J),
     )
     .sep(),
+    a(
+        Action::VoiceStart,
+        "Window",
+        "Talk to Johann Sebastian",
+        None,
+    )
+    .cmd("voice.start")
+    .sep(),
+    a(Action::VoiceStop, "Window", "End Voice Conversation", None).cmd("voice.stop"),
+    a(
+        Action::VoiceTalk,
+        "Window",
+        "Hold to Talk",
+        sc(NONE, TALK_KEY),
+    )
+    .hold(),
     a(
         Action::ShowHelpCenter,
         "Window",

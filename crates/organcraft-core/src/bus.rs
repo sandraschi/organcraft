@@ -572,7 +572,24 @@ impl Session {
         self
     }
 
-    fn live_client(&self) -> crate::voice::LiveClient {
+    /// The running voice session, if any.
+    pub fn voice(&self) -> Option<&crate::voice::VoiceSession> {
+        self.voice.as_ref()
+    }
+
+    /// The running voice session, to advance its event cursor or keep its mic gate in step.
+    pub fn voice_mut(&mut self) -> Option<&mut crate::voice::VoiceSession> {
+        self.voice.as_mut()
+    }
+
+    /// Take over a voice session the window started on a worker thread (the same end state
+    /// as `voice.start`), or forget the running one once it has ended.
+    pub fn set_voice(&mut self, voice: Option<crate::voice::VoiceSession>) {
+        self.voice = voice;
+    }
+
+    /// A client for SpeechCraft's live endpoints at the configured address.
+    pub fn live_client(&self) -> crate::voice::LiveClient {
         let base = self
             .speechcraft_base
             .clone()

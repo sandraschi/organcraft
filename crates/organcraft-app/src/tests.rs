@@ -251,6 +251,27 @@ fn shortcuts_switch_pages_and_toggle_the_tab_bar() {
     assert!(!h.state().settings.tab_bar);
 }
 
+/// Nothing here may start a real conversation: SpeechCraft may be running on this machine.
+#[test]
+fn the_voice_panel_draws_with_named_controls_and_the_talk_key_is_not_a_press_action() {
+    let mut h = app_harness();
+    h.state_mut().chat.open = true;
+    h.run();
+    for label in [
+        "Mit Johann Sebastian sprechen",
+        "Gespr\u{e4}ch",
+        "Am Spieltisch",
+        "Lautsprecher",
+        "Kopfh\u{f6}rer",
+    ] {
+        h.get_by_label(label);
+    }
+    h.key_press(egui::Key::F12);
+    h.run();
+    assert!(h.state().error.is_none(), "{:?}", h.state().error);
+    assert!(h.state().session.voice().is_none());
+}
+
 #[test]
 fn the_command_palette_finds_and_runs_an_action() {
     let mut h = app_harness();
@@ -303,6 +324,7 @@ fn no_glyphs_outside_the_safe_set() {
         ("sampleset_page.rs", include_str!("sampleset_page.rs")),
         ("shell.rs", include_str!("shell.rs")),
         ("skins.rs", include_str!("skins.rs")),
+        ("voice_panel.rs", include_str!("voice_panel.rs")),
         ("HELP.md", help::HELP_MD),
         ("THIRD_PARTY.md", help::THIRD_PARTY_MD),
     ];
