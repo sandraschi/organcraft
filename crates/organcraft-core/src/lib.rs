@@ -25,6 +25,7 @@ pub mod net;
 pub mod player;
 pub mod presets;
 pub mod recorder;
+pub mod sheet;
 pub mod skills;
 pub mod source;
 pub mod speech;

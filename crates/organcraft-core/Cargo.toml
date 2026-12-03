@@ -20,6 +20,8 @@ hound = "3.5"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 wavicle = { version = "0.2", default-features = false, features = ["decode"] }
 midly = "0.5"
+acorde = { version = "3", default-features = false, features = ["midi"] }
+acorde-render-svg = "3"
 ureq = { version = "3", features = ["json"] }
 keyring = { version = "3", features = ["windows-native"] }
 serde.workspace = true

@@ -17,6 +17,7 @@ use crate::{dispatch, midifile, Command, CoreError};
 use organcraft_capture::CapturePlan;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// One parameter of a command: (name, JSON type, required, description).
@@ -254,6 +255,13 @@ const CATALOG: &[CommandSpec] = &[
         ("voice", "string", false, "Gemini voice name (Algenib, Charon, Kore, Puck...) overriding the persona's voice; then no delivery style is sent."),
     ] },
     CommandSpec { id: "speech.stop", label: "Stop speaking.", needs_organ: false, params: &[] },
+    CommandSpec { id: "sheet.export", label: "Engrave a library entry or a MIDI file as organ sheet music (right hand, left hand, pedal) and write it as SVG.", needs_organ: false, params: &[
+        ("id", "integer", false, "Library entry id from midi.list."),
+        ("path", "string", false, "A MIDI file instead of a library entry."),
+        ("out", "string", true, "Where to write the SVG file."),
+        ("width", "number", false, "Page width in points (default 1200)."),
+        ("staff_space", "number", false, "Space between staff lines in points (default 8)."),
+    ] },
     CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
     CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
         ("id", "string", true, "Demo id from demo.list."),
@@ -424,6 +432,9 @@ pub struct Session {
     library: Option<Library>,
     player: Player,
     mutopia: Option<Vec<MutopiaPiece>>,
+    /// What the player was last started with, and how many times it has been started.
+    now_playing: Option<(String, Arc<Vec<u8>>)>,
+    plays: u64,
 }
 
 impl Session {
@@ -473,6 +484,14 @@ impl Session {
         &self.player
     }
 
+    /// The MIDI file the player was last started with: (start count, title, bytes). The count
+    /// changes with every start, so a score view knows when to follow a new piece.
+    pub fn now_playing(&self) -> Option<(u64, &str, Arc<Vec<u8>>)> {
+        self.now_playing
+            .as_ref()
+            .map(|(t, b)| (self.plays, t.as_str(), Arc::clone(b)))
+    }
+
     /// Arrange a MIDI file for the loaded organ, set the registration and start playing.
     fn play_bytes(
         &mut self,
@@ -510,6 +529,8 @@ impl Session {
         };
         self.player.set_tempo(tempo);
         self.player.play(keys, title, events, piece.duration_us);
+        self.now_playing = Some((title.to_owned(), Arc::new(bytes.to_vec())));
+        self.plays += 1;
         Ok(summary)
     }
 
@@ -906,6 +927,43 @@ impl Session {
                 crate::speech::say(&settings, text, voice)
             }
             "speech.stop" => crate::speech::stop(&crate::llm::LlmSettings::load()),
+            "sheet.export" => {
+                let (bytes, title) = match p.get("id").and_then(Value::as_u64) {
+                    Some(id) => {
+                        let bytes = self.library()?.read(id)?;
+                        let title = self
+                            .library()?
+                            .get(id)
+                            .map(|e| e.title.clone())
+                            .unwrap_or_default();
+                        (bytes, title)
+                    }
+                    None => {
+                        let path = p_path(p).map_err(|_| bad("give 'id' or 'path'"))?;
+                        let bytes = std::fs::read(&path)
+                            .map_err(|e| bad(format!("cannot read {}: {e}", path.display())))?;
+                        let title = path
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        (bytes, title)
+                    }
+                };
+                let out = PathBuf::from(p_str(p, "out")?);
+                let width = p.get("width").and_then(Value::as_f64).unwrap_or(1200.0) as f32;
+                let sp = p.get("staff_space").and_then(Value::as_f64).unwrap_or(8.0) as f32;
+                let sheet = crate::sheet::Sheet::from_midi(&bytes, &title)?;
+                let e = sheet.engrave(width, sp)?;
+                std::fs::write(&out, &e.svg)
+                    .map_err(|err| bad(format!("cannot write {}: {err}", out.display())))?;
+                Ok(json!({
+                    "svg": out, "title": title, "width": e.width, "height": e.height,
+                    "staves": sheet.staves.iter().map(|s| crate::sheet::STAFF_NAMES[*s]).collect::<Vec<_>>(),
+                    "bars": sheet.bar_count(), "lines": e.rows.len(), "columns": e.columns.len(),
+                    "bars_matched": e.bars_matched, "bars_with_notes": e.bars_with_notes,
+                    "grid_ticks": sheet.grid, "ticks_per_quarter": sheet.tpq,
+                }))
+            }
             "llm.models" => {
                 let mut s = crate::llm::LlmSettings::load();
                 if let Some(pid) = p.get("provider").and_then(Value::as_str) {
