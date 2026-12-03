@@ -64,6 +64,13 @@ pub struct LoadedStop {
     by_note: Vec<Option<Arc<PipeSample>>>,
 }
 
+impl LoadedStop {
+    /// Return the loaded pipe sample for a MIDI note, if this stop has one.
+    pub fn pipe(&self, note: u8) -> Option<&Arc<PipeSample>> {
+        self.by_note.get(usize::from(note)).and_then(Option::as_ref)
+    }
+}
+
 pub struct LoadedOrgan {
     pub def: odf::OrganDef,
     pub stops: Vec<LoadedStop>,

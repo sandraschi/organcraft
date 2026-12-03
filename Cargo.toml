@@ -6,6 +6,7 @@ members = [
     "crates/organcraft-ai",
     "crates/organcraft-core",
     "crates/organcraft-mcp",
+    "crates/organcraft-clap",
     "crates/organcraft-app",
     "xtask",
 ]

@@ -1,0 +1,33 @@
+[package]
+name = "organcraft-clap"
+description = "OrganCraft as a CLAP 1.2.2 instrument plug-in for DAWs (SoundCraft, REAPER, Bitwig)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "organcraft_clap"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+clap-sys = "0.5"
+organcraft-core = { path = "../organcraft-core" }
+organcraft-dsp = { path = "../organcraft-dsp" }
+serde.workspace = true
+serde_json.workspace = true
+
+# Plug-in C ABI code requires `unsafe`; every block carries a SAFETY comment.
+# The DSP and core crates (`organcraft-dsp`, `organcraft-core`) remain `forbid(unsafe_code)`.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+missing_safety_doc = "deny"
+undocumented_unsafe_blocks = "deny"
