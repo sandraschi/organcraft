@@ -5,9 +5,10 @@
 //! `G` and `?` set the machine up. See hardware/clicker/ELECTRONICS.md.
 //!
 //! Three TMC2209 drivers in step/dir mode: the carriage (X) and two crank plungers (naturals,
-//! sharps). A crank turns half a revolution per press or release, always the same way round,
-//! from one dead centre to the other; there the key's force passes through the motor shaft, so
-//! the driver is switched off and the key is held without current, in silence.
+//! sharps). A press turns a crank forward from top dead centre to a few degrees past bottom dead
+//! centre, where a lug on the crank rests on a stop: the key's spring then pushes the crank
+//! against the stop, so the key is held with the driver switched off, in silence. A release
+//! turns back the same way. Every press ends on the stop, so missed steps cannot add up.
 
 #![no_std]
 #![no_main]
@@ -22,7 +23,7 @@ use embassy_time::{Duration, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
 use embassy_usb::driver::EndpointError;
 use embassy_usb::{Builder, Config};
-use organcraft_clicker::{Command, KeyMap, ParseError, Ramp, parse};
+use organcraft_clicker::{Command, KeyMap, ParseError, Ramp, X_LIMIT, parse};
 use panic_halt as _;
 
 bind_interrupts!(struct Irqs {
@@ -31,22 +32,30 @@ bind_interrupts!(struct Irqs {
 
 /// Carriage: 200 full steps x 16 microsteps per turn of a 20-tooth GT2 pulley (40 mm).
 const X_STEPS_PER_MM: i32 = 80;
-/// Longest move the carriage may make while looking for the end-stop (mm).
+/// Longest move while looking for the end-stop (mm): longer than any beam, so that a missing
+/// switch ends in an error instead of an endless run.
 const X_SEARCH_MM: i32 = 1000;
+/// Set to true if homing drives the carriage away from the end-stop (or swap one coil pair).
+const X_INVERT: bool = false;
+/// Set to true if a crank turns anticlockwise (seen from the front) on a press.
+const CRANK_INVERT: bool = false;
 /// Carriage speeds as step intervals in microseconds: start, cruise (about 150 mm/s), homing.
 const X_C0: u32 = 1500;
 const X_CMIN: u32 = 85;
 const X_ACCEL_STEPS: u32 = 1500;
 const X_HOME_FAST: u32 = 600;
 const X_HOME_SLOW: u32 = 4000;
-/// Crank: 3200 microsteps per turn, half a turn per press or release (about 0.1 s).
-const CRANK_HALF: u32 = 1600;
+/// Crank: 3200 microsteps per turn. A press is half a turn plus the 6 degree over-centre plus
+/// 2 degrees into the stop; a release turns back half a turn plus 6 degrees, to top dead centre.
+const STEPS_PER_TURN: u32 = 3200;
+const CRANK_PRESS: u32 = STEPS_PER_TURN * (180 + 6 + 2) / 360;
+const CRANK_RELEASE: u32 = STEPS_PER_TURN * (180 + 6) / 360;
+/// From the index switch (the magnet at the side, 90 degrees after top dead centre) back to top
+/// dead centre. Fine-tune on the bench: home the module and look at the pin.
+const CRANK_INDEX_TO_TDC: u32 = STEPS_PER_TURN / 4;
 const CRANK_C0: u32 = 600;
 const CRANK_CMIN: u32 = 55;
 const CRANK_ACCEL_STEPS: u32 = 300;
-/// Microsteps from where the index switch fires to true top dead centre. Tune on the bench:
-/// with the module upside down, home it and look at the pin.
-const CRANK_INDEX_OFFSET: u32 = 0;
 const CRANK_HOME_INTERVAL: u32 = 500;
 /// Bench test: set both to false to run one natural plunger module on its own, without the
 /// carriage and without the sharp module (see ELECTRONICS.md, section 6).
@@ -59,28 +68,40 @@ struct Axis<'d> {
     step: Output<'d>,
     dir: Output<'d>,
     en: Output<'d>,
+    invert: bool,
 }
 
 impl Axis<'_> {
     fn enable(&mut self, on: bool) {
-        // TMC2209 EN is active low.
+        // TMC2209 EN is active low; a 10 k pull-up keeps it off while the Pico boots.
         self.en.set_level(if on { Level::Low } else { Level::High });
     }
 
+    fn set_dir(&mut self, forward: bool) {
+        self.dir.set_level(if forward != self.invert {
+            Level::High
+        } else {
+            Level::Low
+        });
+    }
+
+    async fn pulse(&mut self, interval: u32) {
+        self.step.set_high();
+        cortex_m::asm::delay(STEP_PULSE_CYCLES);
+        self.step.set_low();
+        Timer::after(Duration::from_micros(u64::from(interval))).await;
+    }
+
     async fn run(&mut self, forward: bool, ramp: Ramp) {
-        self.dir
-            .set_level(if forward { Level::High } else { Level::Low });
+        self.set_dir(forward);
         Timer::after(Duration::from_micros(5)).await;
         for interval in ramp {
-            self.step.set_high();
-            cortex_m::asm::delay(STEP_PULSE_CYCLES);
-            self.step.set_low();
-            Timer::after(Duration::from_micros(u64::from(interval))).await;
+            self.pulse(interval).await;
         }
     }
 
     /// Step at a fixed interval until `stop()` turns true or `limit` steps have gone by.
-    /// Returns the steps taken, or `None` if the limit was reached first.
+    /// Returns the steps taken, or `None` if the limit came first.
     async fn seek(
         &mut self,
         forward: bool,
@@ -88,17 +109,13 @@ impl Axis<'_> {
         limit: u32,
         stop: impl Fn() -> bool,
     ) -> Option<u32> {
-        self.dir
-            .set_level(if forward { Level::High } else { Level::Low });
+        self.set_dir(forward);
         Timer::after(Duration::from_micros(5)).await;
         for n in 0..limit {
             if stop() {
                 return Some(n);
             }
-            self.step.set_high();
-            cortex_m::asm::delay(STEP_PULSE_CYCLES);
-            self.step.set_low();
-            Timer::after(Duration::from_micros(u64::from(interval))).await;
+            self.pulse(interval).await;
         }
         None
     }
@@ -107,48 +124,84 @@ impl Axis<'_> {
 struct Crank<'d> {
     axis: Axis<'d>,
     index: Input<'d>,
-    /// true when the plunger is down (bottom dead centre).
+    fitted: bool,
+    /// true when the plunger is down (crank resting on its stop).
     down: bool,
     homed: bool,
 }
 
 impl Crank<'_> {
-    async fn half_turn(&mut self) {
+    async fn turn(&mut self, forward: bool, steps: u32) {
         self.axis.enable(true);
         Timer::after(Duration::from_millis(2)).await;
         self.axis
             .run(
-                true,
-                Ramp::new(CRANK_HALF, CRANK_C0, CRANK_CMIN, CRANK_ACCEL_STEPS),
+                forward,
+                Ramp::new(steps, CRANK_C0, CRANK_CMIN, CRANK_ACCEL_STEPS),
             )
             .await;
-        // At a dead centre the key's force needs no holding torque: switch off, stay silent.
+        // Up: nothing pushes on the crank. Down: the key pushes it onto the stop. Either way it
+        // needs no current: switch off and stay silent.
         self.axis.enable(false);
-        self.down = !self.down;
     }
 
+    async fn press(&mut self) {
+        if !self.down {
+            self.turn(true, CRANK_PRESS).await;
+            self.down = true;
+        }
+    }
+
+    async fn release(&mut self) {
+        if self.down {
+            self.turn(false, CRANK_RELEASE).await;
+            self.down = false;
+        }
+    }
+
+    /// Find the index (magnet at the side), always approaching it forwards, then turn back to
+    /// top dead centre. The crank can only move between its stop and the switch block, so a
+    /// forward search finds the index unless the crank was already past it; then it stalls
+    /// gently on the stop and a backward search finds it.
     async fn home(&mut self) -> bool {
+        if !self.fitted {
+            self.homed = false;
+            return true;
+        }
         self.axis.enable(true);
         Timer::after(Duration::from_millis(2)).await;
         let index = &self.index;
-        // If the magnet already sits at the switch, first turn it away.
-        if index.is_low() {
-            let _ = self
+        let quarter = STEPS_PER_TURN / 4;
+        let mut found = None;
+        if index.is_high() {
+            found = self
                 .axis
-                .seek(true, CRANK_HOME_INTERVAL, 800, || index.is_high())
+                .seek(true, CRANK_HOME_INTERVAL, 3 * quarter, || index.is_low())
                 .await;
         }
-        let found = self
-            .axis
-            .seek(true, CRANK_HOME_INTERVAL, 2 * 3200, || index.is_low())
-            .await;
+        if found.is_none() {
+            // Past the index (or sitting on it): go back beyond it, then approach forwards.
+            let back = self
+                .axis
+                .seek(false, CRANK_HOME_INTERVAL, 3 * quarter, || index.is_low())
+                .await;
+            if back.is_some() {
+                let _ = self
+                    .axis
+                    .seek(false, CRANK_HOME_INTERVAL, quarter / 3, || false)
+                    .await;
+                found = self
+                    .axis
+                    .seek(true, CRANK_HOME_INTERVAL, quarter, || index.is_low())
+                    .await;
+            }
+        }
         if found.is_some() {
-            // A zero offset is an empty ramp: no steps.
             self.axis
                 .run(
-                    true,
+                    false,
                     Ramp::new(
-                        CRANK_INDEX_OFFSET,
+                        CRANK_INDEX_TO_TDC,
                         CRANK_HOME_INTERVAL,
                         CRANK_HOME_INTERVAL,
                         1,
@@ -181,7 +234,7 @@ impl Machine<'_> {
         if !CARRIAGE_FITTED {
             return;
         }
-        let target = hundredths * X_STEPS_PER_MM / 100;
+        let target = hundredths.clamp(0, X_LIMIT) * X_STEPS_PER_MM / 100;
         let delta = target - self.pos;
         if delta == 0 {
             return;
@@ -207,60 +260,49 @@ impl Machine<'_> {
         self.x.enable(true);
         Timer::after(Duration::from_millis(2)).await;
         let limit = (X_SEARCH_MM * X_STEPS_PER_MM) as u32;
+        let back_off = (3 * X_STEPS_PER_MM) as u32;
         let endstop = &self.endstop;
         let fast = self
             .x
             .seek(false, X_HOME_FAST, limit, || endstop.is_low())
             .await;
-        let ok = if fast.is_some() {
+        let mut ok = false;
+        if fast.is_some() {
             // Back off 3 mm, then come back slowly for a repeatable zero.
             self.x
-                .run(
-                    true,
-                    Ramp::new((3 * X_STEPS_PER_MM) as u32, X_HOME_FAST, X_HOME_FAST, 1),
-                )
+                .run(true, Ramp::new(back_off, X_HOME_FAST, X_HOME_FAST, 1))
                 .await;
-            let slow = self
+            ok = self
                 .x
-                .seek(false, X_HOME_SLOW, (5 * X_STEPS_PER_MM) as u32, || {
-                    endstop.is_low()
-                })
-                .await;
-            slow.is_some()
-        } else {
-            false
-        };
+                .seek(false, X_HOME_SLOW, 2 * back_off, || endstop.is_low())
+                .await
+                .is_some();
+        }
         self.pos = 0;
-        self.x_homed = ok;
         if ok {
             self.x
-                .run(
-                    true,
-                    Ramp::new((3 * X_STEPS_PER_MM) as u32, X_HOME_FAST, X_HOME_FAST, 1),
-                )
+                .run(true, Ramp::new(back_off, X_HOME_FAST, X_HOME_FAST, 1))
                 .await;
-            self.pos = 3 * X_STEPS_PER_MM;
+            self.pos = back_off as i32;
         }
         self.x.enable(false);
+        self.x_homed = ok;
         ok
     }
 
     async fn release_held(&mut self) {
-        if let Some(k) = self.held.take() {
-            let sharp = self.map.is_sharp(k);
-            let crank = if sharp {
-                &mut self.sharp
-            } else {
-                &mut self.natural
-            };
-            if crank.down {
-                crank.half_turn().await;
-            }
+        if self.held.take().is_some() {
+            self.natural.release().await;
+            self.sharp.release().await;
         }
     }
 
+    fn cranks_ready(&self) -> bool {
+        self.natural.homed && (self.sharp.homed || !SHARP_FITTED)
+    }
+
     fn ready(&self) -> bool {
-        self.x_homed && self.natural.homed && (self.sharp.homed || !SHARP_FITTED)
+        self.x_homed && self.cranks_ready()
     }
 }
 
@@ -322,8 +364,9 @@ async fn execute(m: &mut Machine<'_>, cmd: Command, out: &mut Line) {
         Command::Home => {
             m.release_held().await;
             let a = m.natural.home().await;
-            let b = !SHARP_FITTED || m.sharp.home().await;
-            let x = m.home_x().await;
+            let b = m.sharp.home().await;
+            // Never move the carriage while a crank may still be pressing a key.
+            let x = a && b && m.home_x().await;
             if a && b && x {
                 out.push("ok H");
             } else {
@@ -334,8 +377,11 @@ async fn execute(m: &mut Machine<'_>, cmd: Command, out: &mut Line) {
                 if !b {
                     out.push(" sharp-index-not-found");
                 }
-                if !x {
+                if a && b && !x {
                     out.push(" endstop-not-found");
+                }
+                if !(a && b) {
+                    out.push(" carriage-not-moved");
                 }
             }
         }
@@ -343,6 +389,16 @@ async fn execute(m: &mut Machine<'_>, cmd: Command, out: &mut Line) {
             out.push("err P")
                 .num(i32::from(n))
                 .push(" not-homed (send H)");
+        }
+        Command::Press(n) if m.map.is_sharp(n) && !SHARP_FITTED => {
+            out.push("err P")
+                .num(i32::from(n))
+                .push(" sharp-module-not-fitted");
+        }
+        Command::Press(n) if !(0..=X_LIMIT).contains(&m.map.x[usize::from(n)]) => {
+            out.push("err P")
+                .num(i32::from(n))
+                .push(" position-out-of-range (check O and X)");
         }
         Command::Press(n) => {
             if m.held == Some(n) {
@@ -352,10 +408,10 @@ async fn execute(m: &mut Machine<'_>, cmd: Command, out: &mut Line) {
             m.release_held().await;
             let x = m.map.x[usize::from(n)];
             m.move_to(x).await;
-            let sharp = m.map.is_sharp(n);
-            let crank = if sharp { &mut m.sharp } else { &mut m.natural };
-            if !crank.down {
-                crank.half_turn().await;
+            if m.map.is_sharp(n) {
+                m.sharp.press().await;
+            } else {
+                m.natural.press().await;
             }
             m.held = Some(n);
             out.push("ok P").num(i32::from(n));
@@ -380,7 +436,7 @@ async fn execute(m: &mut Machine<'_>, cmd: Command, out: &mut Line) {
             m.map.x[usize::from(n)] = x;
             out.push("ok X").num(i32::from(n)).push(" ").num(x);
         }
-        Command::Go(x) if !m.x_homed => {
+        Command::Go(x) if !m.ready() => {
             out.push("err G ").num(x).push(" not-homed (send H)");
         }
         Command::Go(x) => {
@@ -438,14 +494,17 @@ async fn main(_spawner: Spawner) {
             step: Output::new(p.PIN_2, Level::Low),
             dir: Output::new(p.PIN_3, Level::Low),
             en: Output::new(p.PIN_4, Level::High),
+            invert: X_INVERT,
         },
         natural: Crank {
             axis: Axis {
                 step: Output::new(p.PIN_5, Level::Low),
                 dir: Output::new(p.PIN_6, Level::Low),
                 en: Output::new(p.PIN_7, Level::High),
+                invert: CRANK_INVERT,
             },
             index: Input::new(p.PIN_12, Pull::Up),
+            fitted: true,
             down: false,
             homed: false,
         },
@@ -454,8 +513,10 @@ async fn main(_spawner: Spawner) {
                 step: Output::new(p.PIN_8, Level::Low),
                 dir: Output::new(p.PIN_9, Level::Low),
                 en: Output::new(p.PIN_10, Level::High),
+                invert: CRANK_INVERT,
             },
             index: Input::new(p.PIN_13, Pull::Up),
+            fitted: SHARP_FITTED,
             down: false,
             homed: false,
         },
@@ -472,6 +533,7 @@ async fn main(_spawner: Spawner) {
     config.manufacturer = Some("OrganCraft DIY");
     config.product = Some("OrganCraft Key Clicker");
     config.serial_number = Some("0001");
+    // The Pico is powered from the 12 V supply (through a 5 V regulator), not from USB.
     config.max_power = 100;
     config.max_packet_size_0 = 64;
 
@@ -541,8 +603,10 @@ async fn main(_spawner: Spawner) {
                     }
                 }
             }
-            // The host went away: let go of the key rather than hold it forever.
+            // The USB cable was unplugged or the host reset the bus. The Pico runs on the 12 V
+            // supply, so it is still awake: let go of the key rather than hold it.
             machine.release_held().await;
+            led.set_low();
         }
     };
 

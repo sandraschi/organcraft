@@ -7,6 +7,10 @@
 
 /// Most keys the position table holds (61 covers a 5-octave manual).
 pub const MAX_KEYS: usize = 64;
+/// Longest position the carriage may be sent to, in 0.01 mm from the end-stop (1 m).
+pub const X_LIMIT: i32 = 100_000;
+/// Widest octave accepted, in 0.01 mm.
+pub const OCTAVE_LIMIT: i32 = 30_000;
 
 /// One command from the host, one ASCII line each. `P`, `R` and `A` are the protocol that
 /// OrganCraft's capture session already speaks (`organcraft-capture::PlungerHat`).
@@ -43,6 +47,15 @@ fn number(s: &str) -> Result<i32, ParseError> {
     s.trim().parse::<i32>().map_err(|_| ParseError::BadNumber)
 }
 
+fn position(s: &str) -> Result<i32, ParseError> {
+    let x = number(s)?;
+    if (0..=X_LIMIT).contains(&x) {
+        Ok(x)
+    } else {
+        Err(ParseError::OutOfRange)
+    }
+}
+
 fn key(s: &str) -> Result<u8, ParseError> {
     let n = number(s)?;
     if (0..MAX_KEYS as i32).contains(&n) {
@@ -66,19 +79,19 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         'A' if rest.is_empty() => Ok(Command::ReleaseAll),
         'H' if rest.is_empty() => Ok(Command::Home),
         '?' if rest.is_empty() => Ok(Command::Status),
-        'G' => Ok(Command::Go(number(rest)?)),
+        'G' => Ok(Command::Go(position(rest)?)),
         'X' => {
             let mut it = rest.split_whitespace();
             let n = key(it.next().ok_or(ParseError::BadNumber)?)?;
-            let x = number(it.next().ok_or(ParseError::BadNumber)?)?;
+            let x = position(it.next().ok_or(ParseError::BadNumber)?)?;
             Ok(Command::Teach(n, x))
         }
         'O' => {
             let mut it = rest.split_whitespace();
-            let x0 = number(it.next().ok_or(ParseError::BadNumber)?)?;
+            let x0 = position(it.next().ok_or(ParseError::BadNumber)?)?;
             let octave = number(it.next().ok_or(ParseError::BadNumber)?)?;
             let pc = number(it.next().unwrap_or("0"))?;
-            if octave <= 0 || !(0..12).contains(&pc) {
+            if !(1..=OCTAVE_LIMIT).contains(&octave) || !(0..12).contains(&pc) {
                 return Err(ParseError::OutOfRange);
             }
             Ok(Command::Layout {
@@ -226,6 +239,11 @@ mod tests {
         assert_eq!(parse("Px"), Err(ParseError::BadNumber));
         assert_eq!(parse("A1"), Err(ParseError::Unknown));
         assert_eq!(parse("O 0 -5"), Err(ParseError::OutOfRange));
+        assert_eq!(parse("G -1"), Err(ParseError::OutOfRange));
+        assert_eq!(parse("G 100001"), Err(ParseError::OutOfRange));
+        assert_eq!(parse("X3 2000000"), Err(ParseError::OutOfRange));
+        assert_eq!(parse("O 0 30001"), Err(ParseError::OutOfRange));
+        assert_eq!(parse("G 99999999999"), Err(ParseError::BadNumber));
     }
 
     #[test]

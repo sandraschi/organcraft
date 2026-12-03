@@ -66,8 +66,9 @@ hat covers.
 The design chosen for this tier is in [`hardware/clicker/`](../hardware/clicker/README.md): instead
 of one plunger per key, a carriage runs along a beam that rests on the key cheeks (on felt, never
 fastened to the console) and presses one key at a time with two scotch-yoke plungers, one for the
-naturals and one for the sharps. At the bottom of the stroke the key's force passes through the
-motor shaft, so the key is held with the driver switched off: no hum in the recording. The
+naturals and one for the sharps. Each press turns the crank just past the bottom of its stroke,
+onto a stop, where the key's own spring holds it: the key stays down with the driver switched
+off, so nothing hums in the recording. The
 firmware answers `P<n>`, `R<n>` and `A` as above (each with an `ok` line once done), plus
 commands to home it and to teach key positions. Still open: a version for the pedalboard.
 

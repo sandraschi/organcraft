@@ -47,12 +47,24 @@ class P:
     sharp_press_y: float = 70.0  # where the sharp plunger presses
     rest_gap: float = 6.0  # plunger tip above the key at rest
     tip_preload: float = 3.0  # tip spring compression with the key fully down
+    tip_reserve: float = 6.0  # more spring travel, so a rig set too low still cannot force a key
     cheek_w: float = 45.0  # key cheek width (x)
     cheek_gap: float = 3.0  # from the outer key edge to the cheek
-    beam_y: float = 125.0  # beam centre line, behind the sharps
+    beam_y: float = 135.0  # beam centre line, behind the sharps
     module_plate_h: float = 80.0
-    pin_clear: float = 2.0
+    plate_gap: float = 12.0  # beam front face to carriage plate back (V-wheels in between)
+    carriage_w: float = 70.0
+    carriage_h: float = 80.0
+    over_centre_deg: float = 6.0  # the crank stops this far past bottom dead centre
     clearance: float = 0.25
+    # Module stack-up, in module coordinates (z = 0 at the bottom of the module plate).
+    yoke_slot_from_bottom: float = 70.0
+    yoke_pin_z: float = 10.0  # M2 retaining pin through the yoke, from its bottom
+    yoke_bore: float = 40.0
+    tip_foot: float = 6.0
+    tip_stem: float = 26.0
+    pin_d: float = 4.0  # shoulder of the M3 shoulder screw used as crank pin
+    disc_r: float = 16.0
     keys_list: list = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -88,28 +100,32 @@ class P:
     def crank_r(self) -> float:
         return self.stroke / 2
 
-    # Module stack-up, all in module coordinates (z = 0 at the bottom of the module plate).
-    yoke_len: float = 100.0
-    yoke_slot_from_bottom: float = 70.0
-    yoke_pin_z: float = 10.0  # M2 retaining pin through the yoke, from its bottom
-    yoke_bore: float = 30.0
-    tip_foot: float = 6.0
-    tip_stem: float = 18.0
-
     @property
     def tip_travel(self) -> float:
-        """How far the tip can slide into the yoke: the preload plus 1.5 mm in reserve."""
-        return self.tip_preload + 1.5
+        return self.tip_preload + self.tip_reserve
 
     @property
     def tip_slot(self) -> tuple[float, float]:
         """Slot in the tip stem (tip coordinates, z = 0 at the foot's face) for the M2 pin.
         Extended, the slot's top end rests on the pin; pushed in, the foot meets the yoke."""
         pin_r = 1.1
-        e_ext = -self.tip_foot - self.tip_travel  # tip origin below the yoke bottom, extended
+        e_ext = -self.tip_foot - self.tip_travel
         top = self.yoke_pin_z + pin_r - e_ext
         bottom = self.yoke_pin_z - pin_r + self.tip_foot - 3.0
         return bottom, top
+
+    @property
+    def frame_half_w(self) -> float:
+        """Half width of the yoke's window frame: the pin's sideways travel plus a 4 mm wall."""
+        return self.crank_r + self.pin_d / 2 + 0.5 + 4.0
+
+    @property
+    def frame_half_h(self) -> float:
+        return (self.pin_d + 0.2) / 2 + 4.0
+
+    @property
+    def yoke_len(self) -> float:
+        return self.yoke_slot_from_bottom + self.frame_half_h
 
     @property
     def tip_below_plate_tdc(self) -> float:
@@ -127,18 +143,52 @@ class P:
 
     @property
     def beam_z(self) -> float:
-        """Beam centre: the arm sits on top of the carriage plate (27 mm above the beam centre)."""
-        return self.arm_underside_z - 27.0
+        """Beam centre: the arm lies on top of the carriage plate."""
+        return self.arm_underside_z - (self.carriage_h / 2 - 8)
+
+    @property
+    def plate_front_y(self) -> float:
+        """World y of the carriage plate's front face (towards the player)."""
+        return self.beam_y - 10 - self.plate_gap - 6
+
+    @property
+    def belt_y(self) -> float:
+        return self.plate_front_y - 6.75
+
+    @property
+    def beam_start(self) -> float:
+        """x of the left beam end: over the centre of the left cheek."""
+        return -self.nat_pitch / 2 - self.cheek_gap - self.cheek_w / 2
 
     @property
     def beam_len(self) -> float:
-        """Beam reaches over both cheeks with 20 mm to spare at each end."""
-        return self.span + 2 * (self.cheek_gap + self.cheek_w) + 40
+        """From cheek centre to cheek centre."""
+        return self.span + 2 * self.cheek_gap + self.cheek_w
+
+    @property
+    def carriage_reach(self) -> tuple[float, float]:
+        """Lowest and highest carriage centre on the beam."""
+        return self.beam_start + self.carriage_w / 2, self.beam_start + self.beam_len - self.carriage_w / 2
 
     @property
     def travel(self) -> float:
         """Carriage travel: lowest to highest key centre."""
         return self.keys_list[-1]["x"] - self.keys_list[0]["x"]
+
+    def check(self) -> list[str]:
+        """Things that do not fit, in words."""
+        out = []
+        lo, hi = self.carriage_reach
+        if lo > self.keys_list[0]["x"] or hi < self.keys_list[-1]["x"]:
+            out.append(f"the carriage cannot reach the outer keys (reach {lo:.1f} to {hi:.1f}, keys "
+                       f"{self.keys_list[0]['x']:.1f} to {self.keys_list[-1]['x']:.1f}): cheeks too narrow "
+                       "for a carriage this wide")
+        module_back = self.sharp_press_y + 21
+        if module_back > self.belt_y - 4:
+            out.append(f"the sharp module (back edge {module_back:.0f}) is too close to the belt ({self.belt_y:.0f})")
+        if self.natural_press_y - 21 < -10:
+            out.append("the natural module overhangs the front of the keys by more than 10 mm")
+        return out
 
 
 # ---------------------------------------------------------------------------------------------
@@ -195,144 +245,148 @@ def nema17_face(cx, cz, y0, t, centre_d=22.4):
 # ---------------------------------------------------------------------------------------------
 
 
+SCREW_OUT = 8.0  # the M8 height screw sits this far outside the beam end (clear of the wheels)
+
+
 def foot(p: P):
-    """Rests on a key cheek. Felt underneath, a felt-lined lip down the outside of the cheek keeps
-    the rig from drifting sideways. An M8 screw from the beam bracket sets the height. Print one
-    as is and one mirrored."""
-    w, d, t = 44.0, 70.0, 8.0
-    base = box(w, d, t, (-w / 2, -d / 2, 0))
-    lip = box(6.0, d, 22.0, (w / 2 - 6.0, -d / 2, -22.0 + 0.01))  # outer side, x > 0
-    boss = cyl(20, 14, (0, 0, t - 0.01))
+    """A loose pad the height screw stands in: felt underneath, a felt-lined lip down the outside
+    of the cheek so the rig cannot drift sideways. The screw socket is blind, so the screw can
+    never be turned through onto the console. Print one as is and one mirrored.
+    Coordinates: x = 0 at the screw, the cheek centre is SCREW_OUT inwards (negative x)."""
+    t = 8.0
+    cheek_in = -SCREW_OUT - p.cheek_w / 2
+    cheek_out = -SCREW_OUT + p.cheek_w / 2
+    x0, x1 = cheek_in + 3.0, cheek_out + 6.0
+    d = 60.0
+    base = box(x1 - x0, d, t, (x0, -d / 2, 0))
+    lip = box(6.0, d, 22.0, (cheek_out, -d / 2, -22.0 + 0.01))
+    boss = cyl(20, 16, (0, 0, t - 0.01))
     part = union(base, lip, boss)
-    felt = box(w - 8, d - 4, 1.6, (-w / 2 + 1, -d / 2 + 2, -0.01))
-    lip_felt = box(1.6, d - 4, 20, (w / 2 - 6.0 - 1.59, -d / 2 + 2, -21.0))
-    screw = cyl(8.4, 40, (0, 0, -5))
-    nut = hexagon(13.4, 6.8, (0, 0, t + 14 - 6.8 + 0.01))
-    return diff(part, felt, lip_felt, screw, nut)
+    felt = box(x1 - x0 - 6 - 2, d - 4, 1.6, (x0 + 1, -d / 2 + 2, -0.01))
+    lip_felt = box(1.6, d - 4, 20, (cheek_out - 0.01, -d / 2 + 2, -21.0))
+    socket = cyl(8.6, 30, (0, 0, 4.0))  # blind: 4 mm of plastic stays under the screw tip
+    return diff(part, felt, lip_felt, socket)
 
 
-def beam_end(p: P):
-    """Bolted to a beam end (M5 into the tapped centre bore of the 2020 profile); a shelf with a
-    captive M8 nut carries the height-adjusting screw down to the foot."""
-    plate = box(8, 40, 40, (-8, -20, -20))
-    shelf = box(30, 40, 10, (-30, -20, -20 - 10 + 0.01))
-    part = union(plate, shelf, box(8, 6, 30, (-30, -20, -20)), box(8, 6, 30, (-30, 14, -20)))
-    m5 = cyl(5.4, 10, (-9, 0, 0), axis="x")
-    m5_head = cyl(9.5, 5, (-14, 0, 0), axis="x")
-    m8 = cyl(8.6, 14, (-18, 0, -32))
-    nut = hexagon(13.4, 6.8, (-18, 0, -30 - 0.01))
-    return diff(part, m5, m5_head, m8, nut)
-
-
-def motor_mount(p: P):
-    """NEMA 17 at the left end of the beam, belt pulley in line with the carriage belt clamp.
-    Fixed with two M5 screws and T-nuts in the beam's front slot. Holds the X end-stop switch."""
-    t = 6.0
-    plate = box(50, t, 60, (-25, 0, -10))
-    tab = box(50, 26, t, (-25, -26 + 0.01, -10))  # lies on top of the beam
-    part = union(plate, tab)
-    holes = nema17_face(0, 21, 0, t)
-    slots = [cyl(5.4, 10, (sx, -13, -12), axis="z") for sx in (-15, 15)]
-    switch = [cyl(2.2, 10, (sx, -22, -12), axis="z") for sx in (-4.75 + 20, 4.75 + 20)]  # 9.5 mm microswitch holes
-    return diff(part, *holes, *slots, *switch)
-
-
-def idler_mount(p: P):
-    """Right end of the beam: an M5 bolt through a GT2 idler (20T, 5 mm bore), slot for tension."""
-    t = 6.0
-    plate = box(40, t, 50, (-20, 0, -10))
-    tab = box(40, 26, t, (-20, -26 + 0.01, -10))
-    part = union(plate, tab)
-    slot = union(cyl(5.4, t + 2, (-6, -1, 21), axis="y"), cyl(5.4, t + 2, (6, -1, 21), axis="y"), box(12, t + 2, 5.4, (-6, -1, 18.3)))
-    holes = [cyl(5.4, 10, (sx, -13, -12), axis="z") for sx in (-12, 12)]
-    return diff(part, slot, *holes)
+def beam_end(p: P, motor: bool):
+    """One part per beam end, bolted with M5 into the profile's tapped centre bore. It carries
+    the M8 height screw over the key cheek, and outboard the X motor (left) or the idler (right),
+    with the belt in line with the carriage's clamps. Local: x = 0 at the beam end, x < 0
+    outboard, y = 0 on the beam centre line (y < 0 towards the player), z = 0 on the beam axis."""
+    plate = box(8, 20, 20, (-8, -10, -10))
+    web = box(8, 20, 30, (-8, -10, -40))
+    shelf = box(26, 20, 8, (-SCREW_OUT - 13, -10, -40))
+    belt_dy = p.belt_y - p.beam_y  # about -35
+    mz = 27.0  # pulley axis above the beam axis: the top belt run meets the clamps
+    mx = -8 - 2 - 21  # motor or idler centre, outboard
+    face_y = belt_dy + 12  # motor face behind the belt line
+    side = box(56, 6, 62, (mx - 25, face_y, -10))
+    link = box(8, -belt_dy - 10 + 12, 20, (-8, face_y, -10))
+    part = union(plate, web, shelf, side, link)
+    cuts = [cyl(5.4, 10, (-9, 0, 0), axis="x"), cyl(9.5, 6, (-14, 0, 0), axis="x")]
+    cuts += [cyl(8.6, 12, (-SCREW_OUT, 0, -42)), hexagon(13.4, 6.8, (-SCREW_OUT, 0, -32 - 6.8 + 0.01))]
+    if motor:
+        cuts.append(cyl(22.4, 10, (mx, face_y - 1, mz), axis="y"))
+        for dx in (-15.5, 15.5):
+            for dz in (-15.5, 15.5):
+                cuts.append(cyl(3.4, 10, (mx + dx, face_y - 1, mz + dz), axis="y"))
+        cuts += [cyl(2.2, 10, (sx, face_y - 1, -4), axis="y") for sx in (-2, -2 - 9.5)]  # end-stop switch
+    else:
+        cuts.append(union(cyl(5.4, 10, (mx - 5, face_y - 1, mz), axis="y"), cyl(5.4, 10, (mx + 5, face_y - 1, mz), axis="y"),
+                          box(10, 10, 5.4, (mx - 5, face_y - 1, mz - 2.7))))
+    return diff(part, *cuts)
 
 
 def carriage(p: P):
-    """Vertical plate on the beam's front face with four V-wheels (M5 upper holes, 7.2 mm lower
-    holes for eccentric spacers), two belt clamps, and an arm that carries both plunger modules."""
-    w, h, t = 90.0, 70.0, 6.0
+    """Plate in front of the beam on four V-wheels (M5 upper holes, 7.2 mm lower holes for the
+    eccentric spacers), two belt clamps on its front face, and an arm on top that reaches forward
+    over both press positions. Local: plate y 0 (front) to 6 (back, towards the beam), z = 0 on
+    the beam axis, x = 0 at the plunger axis."""
+    w, h, t = p.carriage_w, p.carriage_h, 6.0
     plate = box(w, t, h, (-w / 2, 0, -h / 2))
-    rows = 39.0  # wheel centre distance for mini V-wheels on 2020; eccentric spacers take up slack
-    holes = []
-    for sx in (-30, 30):
-        holes.append(cyl(5.3, t + 2, (sx, -1, rows / 2), axis="y"))
-        holes.append(cyl(7.2, t + 2, (sx, -1, -rows / 2), axis="y"))
-    # Belt clamps: two blocks with a 6.5 mm belt slot, closed by an M3 screw.
-    clamps = []
+    rows = 39.0  # wheel centre distance for mini V-wheels on 2020; the eccentric spacers take up slack
     cuts = []
-    for sx in (-38, 38):
-        clamps.append(box(14, 14, 12, (sx - 7, t - 0.01, 24)))
-        cuts.append(box(14 + 2, 2.0, 6.5, (sx - 8, t + 5, 26.5)))
-        cuts.append(cyl(3.2, 20, (sx, t - 1, 30), axis="y"))
-    # Arm: from the top of the plate forward (towards -y) over both plunger positions.
-    arm_len = p.beam_y - p.natural_press_y + 30
-    arm = box(40, arm_len, 8, (-20, t - arm_len, h / 2 - 8))
-    arm_holes = []
+    for sx in (-25, 25):
+        cuts.append(cyl(5.3, t + 2, (sx, -1, rows / 2), axis="y"))
+        cuts.append(cyl(7.2, t + 2, (sx, -1, -rows / 2), axis="y"))
+    clamps = []
+    belt_z = 34.0
+    for sx in (-28, 28):
+        clamps.append(box(14, 14, 12, (sx - 7, -14 + 0.01, belt_z - 6)))
+        cuts.append(box(16, 7.0, 1.8, (sx - 8, -10.5, belt_z - 0.9)))  # belt slot, teeth down
+        cuts.append(cyl(3.2, 14, (sx, -7, belt_z - 7)))  # M3 clamping screw, vertical
+    to_local = lambda y: y - p.plate_front_y  # noqa: E731
+    front = to_local(p.natural_press_y - 21 - 4)
+    arm = box(40, t - front, 8, (-20, front, h / 2 - 8))
     for y in (p.natural_press_y, p.sharp_press_y):
-        ya = y - p.beam_y + t  # nominal, in carriage coordinates; the slots give +-8 mm
-        for dx in (-12, 12):
-            arm_holes.append(cyl(3.4, 12, (dx, ya - 8, h / 2 - 10)))
-            arm_holes.append(cyl(3.4, 12, (dx, ya + 8, h / 2 - 10)))
-            arm_holes.append(box(3.4, 16, 12, (dx - 1.7, ya - 8, h / 2 - 10)))
-    part = union(plate, *clamps, arm)
-    return diff(part, *holes, *cuts, *arm_holes)
+        ya = to_local(y)
+        for dy in (-12, 12):
+            cuts.append(cyl(3.4, 12, (0, ya + dy - 6, h / 2 - 10)))
+            cuts.append(cyl(3.4, 12, (0, ya + dy + 6, h / 2 - 10)))
+            cuts.append(box(3.4, 12, 12, (-1.7, ya + dy - 6, h / 2 - 10)))
+    return diff(union(plate, *clamps, arm), *cuts)
 
 
 def module_plate(p: P):
-    """Plunger module body: the stepper face, two guides for the yoke, a pocket for the index
-    Hall switch above the crank, and a top flange with two M3 holes that hangs from the arm."""
+    """Plunger module body. The motor bolts to the back (+y) of the plate; in front of it come the
+    hub and crank disc (y -1 to -15) and then the yoke (y -16 to -26) in one tall guide at the
+    bottom. A boss on the plate stops the crank's lug just past bottom dead centre. The index Hall
+    switch sits at the side of the disc. A flange on top, with M3 nut traps, hangs the module
+    from the arm (turned 90 degrees, so the motor points sideways)."""
     t = 5.0
     H = p.module_plate_h
+    cz = H / 2
     plate = box(42, t, H, (-21, 0, 0))
-    motor_cz = H / 2
-    guides = []
-    cuts = []
-    for gz in (0.0, H - 12):
-        guides.append(box(24, 20, 12, (-12, -20 + 0.01, gz)))
-        cuts.append(box(10.6, 10.6, 14, (-5.3, -16.3, gz - 1)))
+    guide = box(24, 30 + 0.01, 20, (-12, -30, 0))
     flange = box(42, 30, 5, (-21, -25 + 0.01, H - 0.01))
-    # Index switch block above the crank rim: TO-92 lying flat, branded face down, 1.5 mm air gap
-    # to the rim, where the magnet passes at top dead centre. Legs leave through a channel.
-    rim = 16.0
-    hall = box(14, 10.02, 6, (-7, -10, motor_cz + rim + 1.5))
-    part = union(plate, *guides, flange, hall)
-    cuts += nema17_face(0, motor_cz, 0, t)
-    cuts += [cyl(3.4, 10, (dx, -12, H - 2)) for dx in (-12, 12)]
-    cuts.append(box(4.6, 5.0, 1.8, (-2.3, -6.5, motor_cz + rim + 1.5 - 0.01)))
-    cuts.append(box(4.6, 1.6, 8, (-2.3, -6.5, motor_cz + rim + 1.5)))
+    hall = box(3.5, 17, 14, (p.disc_r + 1.5, -16.5, cz - 7))
+    ang = math.radians(25)
+    stop_r = p.disc_r + 3.5  # boss edge 0.5 mm outside the rim; the lug (to r + 4) still lands on it
+    stop = cyl(6, 15.0 + 0.01, (stop_r * math.sin(ang), 0.01, cz + stop_r * math.cos(ang)), axis="y")
+    stop.apply_translation((0, -15.0, 0))
+    part = union(plate, guide, flange, hall, stop)
+    cuts = [box(10.6, 10.6, 22, (-5.3, -26.3, -1))]
+    cuts += nema17_face(0, cz, 0, t)
+    cuts += [cyl(3.4, 12, (dx, -21, H - 3)) for dx in (-12, 12)]
+    cuts += [hexagon(6.0, 2.6, (dx, -21, H - 0.01)) for dx in (-12, 12)]
+    cuts.append(box(1.8, 4.6, 5.4, (p.disc_r + 1.49, -14.3, cz - 2.7)))  # TO-92, face towards the rim
+    cuts.append(box(1.6, 4.6, 8, (p.disc_r + 1.49, -14.3, cz + 2.6)))  # legs up
     return diff(part, *cuts)
 
 
 def module_spacer(p: P):
     """Hangs the natural module lower than the sharp one by the sharp height."""
-    return diff(box(42, 30, p.sharp_h, (-21, -25, 0)), *[cyl(3.4, p.sharp_h + 2, (dx, -12, -1)) for dx in (-12, 12)])
+    return diff(box(42, 30, p.sharp_h, (-21, -25, 0)), *[cyl(3.4, p.sharp_h + 2, (dx, -21, -1)) for dx in (-12, 12)])
 
 
 def crank_disc(p: P):
-    """Crank on the motor shaft (5 mm D-shaft, M3 grub screw), M3 crank pin at crank_r, a 4 x 2 mm
-    index magnet in the rim above the pin (top dead centre)."""
-    d, t = 32.0, 6.0
+    """Crank on the motor shaft (5 mm D-shaft, M3 grub screw in the hub). The pin is an M3
+    shoulder screw with a 4 mm shoulder at crank_r; the index magnet (4 x 2 mm) sits in the rim at
+    the pin's angle; the lug opposite the pin lands on the plate's stop boss just past bottom dead
+    centre. Printed face down; mounted hub towards the motor."""
+    d, t = 2 * p.disc_r, 6.0
     disc = cyl(d, t, (0, 0, 0))
     hub = cyl(12, 8, (0, 0, t - 0.01))
-    part = union(disc, hub)
+    lug = box(6, 4.5, t, (-3, -p.disc_r - 4.0, 0))
+    part = union(disc, hub, lug)
     shaft = diff(cyl(5.2, 30, (0, 0, -1)), box(10, 10, 30, (-5, 2.0, -1)))
     grub = cyl(2.8, 10, (0, 0, t + 4), axis="y")
-    pin = cyl(2.8, 20, (0, p.crank_r, -1))  # tapped M3 by the screw itself
-    magnet = cyl(4.3, 3.0, (0, d / 2 - 2.6, t / 2), axis="y")
+    pin = cyl(2.6, 20, (0, p.crank_r, -1))
+    magnet = cyl(4.3, 3.0, (0, p.disc_r - 2.6, t / 2), axis="y")
     return diff(part, shaft, grub, pin, magnet)
 
 
 def yoke(p: P):
-    """Scotch yoke: a 10 mm square bar sliding in the guides, a horizontal slot for the crank pin,
-    and a bore at the bottom for the spring-loaded felt tip."""
-    L = p.yoke_len
-    bar = box(10, 10, L, (-5, -5, 0))
-    slot_w = 3.4 + p.pin_clear
-    slot = box(2 * p.crank_r + 6, 12, slot_w, (-(p.crank_r + 3), -6, p.yoke_slot_from_bottom - slot_w / 2))
+    """Scotch yoke: a 10 mm square bar sliding in the guide, ending in a window frame whose slot
+    takes the crank pin's 4 mm shoulder; a bore at the bottom for the sprung tip."""
+    zs = p.yoke_slot_from_bottom
+    fw, fh = p.frame_half_w, p.frame_half_h
+    bar = box(10, 10, zs - fh + 0.01, (-5, -5, 0))
+    frame = box(2 * fw, 10, 2 * fh, (-fw, -5, zs - fh))
+    slot = box(2 * (p.crank_r + p.pin_d / 2 + 0.5), 12, p.pin_d + 0.2, (-(p.crank_r + p.pin_d / 2 + 0.5), -6, zs - (p.pin_d + 0.2) / 2))
     bore = cyl(6.3, p.yoke_bore + 1, (0, 0, -1))
     cross = cyl(2.2, 12, (0, -6, p.yoke_pin_z), axis="y")
-    return diff(bar, slot, bore, cross)
+    return diff(union(bar, frame), slot, bore, cross)
 
 
 def tip(p: P):
@@ -404,48 +458,45 @@ def sheet_front(p: P):
             ax.add_patch(plt.Rectangle((k["x"] - 5.5, 0), 11, p.sharp_h, fc=EBONY, ec=INK, lw=0.3))
         else:
             ax.add_patch(plt.Rectangle((k["x"] - p.nat_pitch / 2, -18), p.nat_pitch, 18, fc=IVORY, ec=INK, lw=0.3))
-    for side in (-1, 1):
-        cx = (x0 - p.cheek_gap - p.cheek_w) if side < 0 else (x0 + p.span + p.cheek_gap)
+    bx0, bx1 = p.beam_start, p.beam_start + p.beam_len
+    for side, bend in ((-1, bx0), (1, bx1)):
+        cx = bend - p.cheek_w / 2  # cheek left edge; the beam end is over the cheek centre
         ax.add_patch(plt.Rectangle((cx, -60), p.cheek_w, 75, fc=WOOD, ec=INK, lw=0.6))
-        # foot on the cheek, lip outside
-        fx = cx + p.cheek_w / 2
+        sx = bend - side * SCREW_OUT  # screw, outboard of the beam end
         lip_x = cx - 6 if side < 0 else cx + p.cheek_w
-        ax.add_patch(plt.Rectangle((fx - 22, 15), 44, 8, fc=PRINT, ec=INK, lw=0.5))
+        ax.add_patch(plt.Rectangle((cx + 3 if side < 0 else cx - 3, 15), p.cheek_w, 8, fc=PRINT, ec=INK, lw=0.5))
         ax.add_patch(plt.Rectangle((lip_x, -7), 6, 22, fc=PRINT, ec=INK, lw=0.5))
-        ax.add_patch(plt.Rectangle((fx - 10, 23), 20, 14, fc=PRINT, ec=INK, lw=0.5))
-        ax.plot([fx, fx], [37, p.beam_z - 25], color=STEEL, lw=2.5)
-        ax.add_patch(plt.Rectangle((fx - 15, p.beam_z - 30), 30, 10, fc=PRINT, ec=INK, lw=0.5))
-    bx0 = x0 + p.span / 2 - p.beam_len / 2
+        ax.add_patch(plt.Rectangle((sx - 10, 23), 20, 16, fc=PRINT, ec=INK, lw=0.5))
+        ax.plot([sx, sx], [28, p.beam_z - 32], color=STEEL, lw=2.5)
+        ax.add_patch(plt.Rectangle((sx - 13, p.beam_z - 40), 26, 8, fc=PRINT, ec=INK, lw=0.5))
+        mx = bend - side * 31
+        ax.add_patch(plt.Rectangle((mx - 21, p.beam_z + 6), 42, 42, fc="#555555" if side < 0 else "none", ec=INK, lw=0.5))
+        ax.text(mx, p.beam_z + 52, "X motor + end-stop" if side < 0 else "belt idler", ha="center", fontsize=6)
     ax.add_patch(plt.Rectangle((bx0, p.beam_z - 10), p.beam_len, 20, fc=ALU, ec=INK, lw=0.7))
-    ax.text(bx0 + 150, p.beam_z - 3, f"2020 beam, {p.beam_len:.0f} long", ha="center", fontsize=7)
-    # motor and idler
-    ax.add_patch(plt.Rectangle((bx0 - 42, p.beam_z - 21), 42, 42, fc="#555555", ec=INK, lw=0.5))
-    ax.text(bx0 - 21, p.beam_z + 25, "X motor\n+ end-stop", ha="center", fontsize=6)
-    ax.add_patch(plt.Circle((bx0 + p.beam_len + 10, p.beam_z), 7, fc=STEEL, ec=INK, lw=0.5))
-    ax.text(bx0 + p.beam_len + 10, p.beam_z + 12, "idler", ha="center", fontsize=6)
+    ax.text(bx0 + 150, p.beam_z - 3, f"2020 beam, {p.beam_len:.0f} long, cheek centre to cheek centre", ha="center", fontsize=7)
     # carriage over a key (middle C region)
     kc = p.keys_list[min(24, p.keys - 1)]
     cx = kc["x"]
-    ax.add_patch(plt.Rectangle((cx - 45, p.beam_z - 35), 90, 70, fc=PRINT, ec=INK, lw=0.6, alpha=0.8))
+    ax.add_patch(plt.Rectangle((cx - p.carriage_w / 2, p.beam_z - p.carriage_h / 2), p.carriage_w, p.carriage_h, fc=PRINT, ec=INK, lw=0.6, alpha=0.8))
     pb = p.plate_bottom_z(0)
     ax.add_patch(plt.Rectangle((cx - 21, pb), 42, p.module_plate_h, fc=PRINT, ec=INK, lw=0.5, alpha=0.6))
     ax.add_patch(plt.Circle((cx, pb + p.module_plate_h / 2), 16, fc="none", ec=INK, lw=0.6))
     ax.add_patch(plt.Rectangle((cx - 5, p.rest_gap + p.tip_foot + p.tip_travel), 10, pb - p.rest_gap - p.tip_foot - p.tip_travel, fc=PRINT, ec=INK, lw=0.6))
     ax.add_patch(plt.Rectangle((cx - 7, p.rest_gap), 14, p.tip_foot, fc=STEEL, ec=INK, lw=0.5))
-    ax.text(cx, p.beam_z + 38, f"carriage over {kc['name']}", fontsize=7, ha="center")
-    ax.annotate("", (bx0 + 60, p.beam_z + 55), (bx0 + p.beam_len - 60, p.beam_z + 55),
+    ax.text(cx, p.beam_z + p.carriage_h / 2 + 4, f"carriage over {kc['name']}", fontsize=7, ha="center")
+    ax.annotate("", (p.keys_list[0]["x"], p.beam_z + 62), (p.keys_list[-1]["x"], p.beam_z + 62),
                 arrowprops=dict(arrowstyle="<->", color=INK, lw=0.6))
-    ax.text(bx0 + p.beam_len / 2, p.beam_z + 59, f"carriage travel {p.travel:.0f} (lowest to highest key centre)",
+    ax.text(bx0 + p.beam_len / 2, p.beam_z + 66, f"carriage travel {p.travel:.0f} (lowest to highest key centre)",
             ha="center", fontsize=7)
     dim_h(ax, x0, x0 + p.span, -40, f"manual {p.span:.0f} ({p.naturals} naturals x {p.nat_pitch:.2f})")
-    dim_h(ax, bx0, bx0 + p.beam_len, p.beam_z + 70, f"beam {p.beam_len:.0f}")
+    dim_h(ax, bx0, bx0 + p.beam_len, p.beam_z + 80, f"beam {p.beam_len:.0f}")
     dim_v(ax, bx0 + p.beam_len + 40, 0, p.beam_z, f"beam centre {p.beam_z:g} above the naturals")
     ax.text(x0 + p.span / 2, -80, "Nothing is screwed, glued or taped to the console: the rig rests on felt, "
             "and a felt-lined lip outside each cheek keeps it from drifting.", ha="center", fontsize=8)
     for k in p.keys_list[::12]:
         ax.text(k["x"], -28, f"{k['name']} ({k['midi']})", ha="center", fontsize=6)
-    ax.set_xlim(bx0 - 80, bx0 + p.beam_len + 160)
-    ax.set_ylim(-100, p.beam_z + 100)
+    ax.set_xlim(bx0 - 100, bx0 + p.beam_len + 200)
+    ax.set_ylim(-100, p.beam_z + 110)
     ax.set_aspect("equal")
     ax.axis("off")
     fig.subplots_adjust(left=0.01, right=0.99, top=0.92, bottom=0.04)
@@ -467,17 +518,20 @@ def sheet_side(p: P):
     ax.add_patch(plt.Rectangle((p.beam_y - 10, p.beam_z - 10), 20, 20, fc=ALU, ec=INK, lw=0.7))
     ax.text(p.beam_y + 14, p.beam_z, "beam", fontsize=7, va="center")
     # carriage arm
-    ax.add_patch(plt.Rectangle((p.natural_press_y - 25, p.arm_underside_z), p.beam_y - p.natural_press_y + 15, 8, fc=PRINT, ec=INK, lw=0.5))
-    ax.text(p.natural_press_y + 40, p.arm_underside_z + 12, "carriage arm (slotted: +-8 mm in y)", fontsize=6.5)
-    # carriage plate on the beam's front face, arm on top of it
-    ax.add_patch(plt.Rectangle((p.beam_y - 10 - 16, p.beam_z - 35), 6, 70, fc=PRINT, ec=INK, lw=0.5))
+    ax.add_patch(plt.Rectangle((p.natural_press_y - 25, p.arm_underside_z), p.plate_front_y + 6 - p.natural_press_y + 25, 8, fc=PRINT, ec=INK, lw=0.5))
+    ax.text(p.natural_press_y - 20, p.arm_underside_z + 12, "carriage arm (slotted: +-6 mm in y); modules turned 90 degrees, motors sideways", fontsize=6.5)
+    # carriage plate in front of the beam (V-wheels between), belt clamps on its front face
+    ax.add_patch(plt.Rectangle((p.plate_front_y, p.beam_z - p.carriage_h / 2), 6, p.carriage_h, fc=PRINT, ec=INK, lw=0.5))
+    ax.add_patch(plt.Rectangle((p.plate_front_y - 14, p.beam_z + 28), 14, 12, fc=PRINT, ec=INK, lw=0.5))
+    ax.plot([p.belt_y], [p.beam_z + 34], marker="s", color="#333333", ms=3)
+    ax.text(p.belt_y - 2, p.beam_z + 30, "belt", fontsize=6, ha="left")
     for y, ztop, label, spacer in ((p.natural_press_y, 0.0, "natural module", True), (p.sharp_press_y, p.sharp_h, "sharp module", False)):
         pb = p.plate_bottom_z(ztop)
-        ax.add_patch(plt.Rectangle((y - 19, pb), 30, p.module_plate_h, fc=PRINT, ec=INK, lw=0.5, alpha=0.6))
-        ax.add_patch(plt.Rectangle((y - 19, pb + p.module_plate_h), 30, 5, fc=PRINT, ec=INK, lw=0.5))
+        ax.add_patch(plt.Rectangle((y - 21, pb), 42, p.module_plate_h, fc=PRINT, ec=INK, lw=0.5, alpha=0.6))
+        ax.add_patch(plt.Rectangle((y - 21, pb + p.module_plate_h), 42, 5, fc=PRINT, ec=INK, lw=0.5))
         if spacer:
-            ax.add_patch(plt.Rectangle((y - 19, pb + p.module_plate_h + 5), 30, p.sharp_h, fc="#cfe3f1", ec=INK, lw=0.5))
-        ax.add_patch(plt.Circle((y + 3, pb + p.module_plate_h / 2), 16, fc="none", ec=INK, lw=0.5))
+            ax.add_patch(plt.Rectangle((y - 21, pb + p.module_plate_h + 5), 42, p.sharp_h, fc="#cfe3f1", ec=INK, lw=0.5))
+        ax.add_patch(plt.Circle((y, pb + p.module_plate_h / 2), p.disc_r, fc="none", ec=INK, lw=0.5))
         yb = ztop + p.rest_gap + p.tip_foot + p.tip_travel
         ax.add_patch(plt.Rectangle((y - 5, yb), 10, pb + 12 - yb, fc="#5d8fb8", ec=INK, lw=0.6))
         ax.add_patch(plt.Rectangle((y - 7, ztop + p.rest_gap), 14, p.tip_foot, fc=STEEL, ec=INK, lw=0.4))
@@ -488,12 +542,13 @@ def sheet_side(p: P):
     dim_h(ax, 0, p.sharp_press_y, -44, f"{p.sharp_press_y:g}")
     dim_h(ax, 0, p.sharp_front_y, -58, f"sharps start {p.sharp_front_y:g}")
     dim_h(ax, 0, p.beam_y, -72, f"beam {p.beam_y:g}")
+    dim_h(ax, 0, p.belt_y, -86, f"belt {p.belt_y:.0f}")
     dim_v(ax, -15, 0, p.beam_z, f"{p.beam_z:g}", side="left")
     ax.text(0, -100, f"Stroke {p.stroke:g} = rest gap {p.rest_gap:g} + key dip {p.key_dip:g} + tip spring preload "
             f"{p.tip_preload:g}; crank radius {p.crank_r:g}. The sharp module hangs {p.sharp_h:g} higher than the natural one.\n"
-            "Needs about 150 mm of free height above the keys: fine on a top manual or a single manual; under an "
-            "overhanging upper manual use a coupler or the robot arm.", fontsize=7.5, va="top")
-    ax.set_xlim(-60, 220)
+            "Needs about 150 mm of free height above the keys, back to the beam (y about 150): fine on a top manual "
+            "or a single manual; under an overhanging upper manual use a coupler or the robot arm.", fontsize=7.5, va="top")
+    ax.set_xlim(-60, 230)
     ax.set_ylim(-130, p.arm_underside_z + 40)
     ax.set_aspect("equal")
     ax.axis("off")
@@ -503,43 +558,60 @@ def sheet_side(p: P):
 
 def sheet_module(p: P):
     fig, ax = plt.subplots(figsize=(16.54, 11.69))
-    title_block(fig, "plunger module (scotch yoke)", p, "3 of 3: module")
+    title_block(fig, "plunger module (scotch yoke, over-centre hold)", p, "3 of 3: module")
     H = p.module_plate_h
     cz = H / 2
-    # front view of the module
-    ax.add_patch(plt.Rectangle((-21, 0), 42, H, fc=PRINT, ec=INK, lw=0.7, alpha=0.5))
-    for gz in (0, H - 12):
-        ax.add_patch(plt.Rectangle((-12, gz), 24, 12, fc=PRINT, ec=INK, lw=0.6))
-    for i, (ang, name) in enumerate(((90, "top dead centre: key up"), (-90, "bottom dead centre: key down"))):
-        ox = i * 140
-        if i:
-            ax.add_patch(plt.Rectangle((ox - 21, 0), 42, H, fc=PRINT, ec=INK, lw=0.7, alpha=0.5))
-            for gz in (0, H - 12):
-                ax.add_patch(plt.Rectangle((ox - 12, gz), 24, 12, fc=PRINT, ec=INK, lw=0.6))
-        ax.add_patch(plt.Circle((ox, cz), 16, fc="#e0e0e0", ec=INK, lw=0.6))
-        px, pz = ox + p.crank_r * math.cos(math.radians(ang)), cz + p.crank_r * math.sin(math.radians(ang))
-        ax.add_patch(plt.Circle((px, pz), 1.7, fc=STEEL, ec=INK, lw=0.4))
-        # yoke: slot centre at the pin height
+    fw, fh = p.frame_half_w, p.frame_half_h
+    oc = p.over_centre_deg
+    # Three states: key up (pin at top), key down (pin just past the bottom, lug on the stop),
+    # and the index position (pin at the side, magnet passing the Hall switch).
+    states = ((90.0, "key up: top dead centre"), (-90.0 - oc, f"key down: {oc:g} deg past bottom,\nlug resting on the stop"),
+              (0.0, "index: magnet at the Hall switch,\n90 deg after top dead centre"))
+    for i, (ang, name) in enumerate(states):
+        ox = i * 150
+        ax.add_patch(plt.Rectangle((ox - 21, 0), 42, H, fc=PRINT, ec=INK, lw=0.7, alpha=0.4))
+        ax.add_patch(plt.Rectangle((ox - 12, 0), 24, 20, fc=PRINT, ec=INK, lw=0.6))
+        ax.add_patch(plt.Rectangle((ox - 21, H), 42, 5, fc=PRINT, ec=INK, lw=0.6))
+        ax.add_patch(plt.Circle((ox, cz), p.disc_r, fc="#e0e0e0", ec=INK, lw=0.6))
+        a = math.radians(ang)
+        px, pz = ox + p.crank_r * math.cos(a), cz + p.crank_r * math.sin(a)
+        ax.add_patch(plt.Circle((px, pz), p.pin_d / 2, fc=STEEL, ec=INK, lw=0.4))
+        # magnet at the pin's angle on the rim, lug opposite
+        ax.add_patch(plt.Circle((ox + (p.disc_r - 1.5) * math.cos(a), cz + (p.disc_r - 1.5) * math.sin(a)), 1.6, fc="#c62828", ec="none"))
+        la = a + math.pi
+        ax.add_patch(plt.Circle((ox + (p.disc_r + 2) * math.cos(la), cz + (p.disc_r + 2) * math.sin(la)), 2.5, fc="#555555", ec=INK, lw=0.4))
+        # stop boss, 25 deg clockwise from the top
+        sa = math.radians(90 - 25)
+        ax.add_patch(plt.Circle((ox + (p.disc_r + 3.5) * math.cos(sa), cz + (p.disc_r + 3.5) * math.sin(sa)), 3, fc="#7a7a7a", ec=INK, lw=0.4))
+        # Hall switch at the side (3 o'clock)
+        ax.add_patch(plt.Rectangle((ox + p.disc_r + 1.5, cz - 2.7), 1.6, 5.4, fc="black"))
+        # yoke with its window frame
         ybot = pz - p.yoke_slot_from_bottom
-        ax.add_patch(plt.Rectangle((ox - 5, ybot), 10, p.yoke_len, fc="none", ec=INK, lw=0.8))
-        ax.add_patch(plt.Rectangle((ox - p.crank_r - 3, pz - 2.7), 2 * p.crank_r + 6, 5.4, fc="white", ec=INK, lw=0.5))
-        tip_e = -p.tip_foot - (p.tip_travel if i == 0 else p.tip_travel - p.tip_preload)
+        ax.add_patch(plt.Rectangle((ox - 5, ybot), 10, p.yoke_slot_from_bottom - fh, fc="none", ec=INK, lw=0.8))
+        ax.add_patch(plt.Rectangle((ox - fw, pz - fh), 2 * fw, 2 * fh, fc="none", ec=INK, lw=0.8))
+        sl = p.crank_r + p.pin_d / 2 + 0.5
+        ax.add_patch(plt.Rectangle((ox - sl, pz - (p.pin_d + 0.2) / 2), 2 * sl, p.pin_d + 0.2, fc="white", ec=INK, lw=0.4))
+        pressed = i == 1
+        tip_e = -p.tip_foot - (p.tip_reserve if pressed else p.tip_travel)
         ax.add_patch(plt.Rectangle((ox - 7, ybot + tip_e), 14, p.tip_foot, fc=STEEL, ec=INK, lw=0.4))
         ax.add_patch(plt.Rectangle((ox - 3, ybot + tip_e + p.tip_foot), 6, p.tip_stem, fc="none", ec=STEEL, lw=0.6, ls="--"))
-        ax.add_patch(plt.Rectangle((ox - 2, cz + 16.5), 4, 1.6, fc="black"))
-        ax.text(ox, -75, name, ha="center", fontsize=7)
-    dim_v(ax, 30, cz - p.crank_r, cz + p.crank_r, f"stroke {p.stroke:g}")
-    ax.text(-21, H + 30, "Left: the pin is straight above the shaft, the key is up. Right: straight below, the key is down. "
-            "In both, the force of the key\npasses through the motor shaft, so the motor needs no current to hold: "
-            "the driver is switched off and the module is silent.\n"
-            f"Tip: {p.tip_foot:g} mm felt foot on a {p.tip_stem:g} mm stem, slides {p.tip_travel:g} mm against a 5 mm spring in the "
-            f"yoke's {p.yoke_bore:g} mm bore; M2 pin {p.yoke_pin_z:g} mm up the yoke runs in the stem slot "
-            f"{p.tip_slot[0]:.1f} to {p.tip_slot[1]:.1f} mm.", fontsize=8)
-    ax.text(200, cz, "Parts: module_plate, crank_disc, yoke, tip (STL);\nmodule_spacer under the natural module only.\nBought: pancake NEMA 17 (about 20 mm long),\n"
-            "M3 x 12 crank pin with a 3 mm sleeve,\nM2 retaining pin, 5 mm compression spring,\n"
-            "DRV5023AJ index switch, 4 x 2 mm magnet.", fontsize=8, va="center")
-    ax.set_xlim(-60, 360)
-    ax.set_ylim(-90, H + 60)
+        ax.text(ox, -85, name, ha="center", va="top", fontsize=7)
+    dim_v(ax, -32, cz - p.crank_r, cz + p.crank_r, f"stroke {p.stroke:g}", side="left")
+    ax.text(-40, H + 22,
+            "Key up: the pin is straight above the shaft and nothing pushes on it. Key down: the motor turns half a turn and "
+            f"{oc:g} degrees more, until the lug opposite the pin\n"
+            "rests on the stop boss. Just past the bottom, the key's spring pushes the crank further round, against the stop: "
+            "the hold is mechanical and needs no current,\n"
+            "so the driver is switched off and the module is silent. Each press ends on the stop, so missed steps cannot add up. "
+            "Release turns back the same way it came.\n"
+            f"Tip: {p.tip_foot:g} mm felt foot on a {p.tip_stem:g} mm stem, slides {p.tip_travel:g} mm against a 5 x 25 mm spring "
+            f"in the yoke's {p.yoke_bore:g} mm bore ({p.tip_preload:g} mm preload with the key down, {p.tip_reserve:g} mm reserve); "
+            f"M2 pin {p.yoke_pin_z:g} mm up the yoke.", fontsize=7.5)
+    ax.text(420, cz, "Printed: module_plate, crank_disc, yoke, tip;\nmodule_spacer under the natural module only.\n"
+            "Bought: pancake NEMA 17 (about 20 mm long,\n20 mm shaft), M3 shoulder screw with a 4 mm\nshoulder as crank pin, "
+            "M2 x 12 retaining pin,\n5 x 25 mm compression spring, DRV5023AJ\nindex switch, 4 x 2 mm magnet.", fontsize=8, va="center")
+    ax.set_xlim(-60, 560)
+    ax.set_ylim(-110, H + 60)
     ax.set_aspect("equal")
     ax.axis("off")
     fig.subplots_adjust(left=0.02, right=0.98, top=0.92, bottom=0.03)
@@ -576,9 +648,8 @@ def render_parts(parts: dict, path: Path) -> None:
 def bom(p: P):
     return [
         ("printed", "foot.stl", 2, "print one mirrored", "felt under it and inside the lip"),
-        ("printed", "beam_end.stl", 2, "", "M5 into the beam's centre bore"),
-        ("printed", "motor_mount.stl", 1, "", "X motor and end-stop, left end"),
-        ("printed", "idler_mount.stl", 1, "", "right end"),
+        ("printed", "end_motor.stl", 1, "", "left beam end: height screw, X motor, end-stop"),
+        ("printed", "end_idler.stl", 1, "", "right beam end: height screw, belt idler"),
         ("printed", "carriage.stl", 1, "", "PETG"),
         ("printed", "module_plate.stl", 2, "", "natural and sharp module"),
         ("printed", "module_spacer.stl", 1, "", "between the arm and the natural module"),
@@ -592,14 +663,17 @@ def bom(p: P):
         ("buy", "NEMA 17 pancake stepper, about 20 mm", 2, "5 mm D-shaft", "plungers"),
         ("buy", "GT2 pulley 20T 5 mm bore + GT2 idler 20T", 1, "", ""),
         ("buy", "GT2 belt 6 mm", 1, f"{2 * p.beam_len + 200:.0f} mm", ""),
-        ("buy", "M8 threaded rod or screws", 2, "80 mm, with 2 nuts each", "height adjustment"),
+        ("buy", "M8 screw 80 mm + lock nut", 2, "", "height adjustment; the tip stands in the foot's blind socket"),
         ("buy", "microswitch with lever", 1, "", "X end-stop"),
         ("buy", "DRV5023AJ Hall switch + 4 x 2 mm magnet", 2, "", "crank index"),
-        ("buy", "M3 x 12 screw + 3 mm brass sleeve", 2, "", "crank pins"),
-        ("buy", "compression spring 5 mm OD, about 15 mm", 2, "", "tip springs: choose by key weight"),
+        ("buy", "M3 shoulder screw, 4 mm shoulder x 16", 2, "", "crank pins"),
+        ("buy", "M2 x 12 pin or screw", 2, "", "tip retainers"),
+        ("buy", "compression spring 5 mm OD x 25 mm", 2, "", "tip springs: choose by key weight"),
         ("buy", "Raspberry Pi Pico", 1, "", ""),
         ("buy", "TMC2209 driver board (step/dir)", 3, "", "StealthChop, quiet"),
-        ("buy", "12 V 2 A power supply, 5.5/2.1 jack", 1, "", ""),
+        ("buy", "12 V 2 A power supply, 5.5/2.1 jack", 1, "", "also powers the Pico through a 5 V regulator"),
+        ("buy", "5 V buck regulator + Schottky diode", 1, "", "12 V to the Pico's VSYS"),
+        ("buy", "10 k resistor", 3, "", "EN pull-ups: drivers stay off while the Pico boots"),
         ("buy", "felt 2 mm, self-adhesive", 1, "", "feet, lips, tips"),
         ("buy", "M5 T-nuts and screws, M3 and M5 screws", 1, "", "assorted"),
     ]
@@ -618,9 +692,8 @@ def main():
     base, lid = electronics_case()
     parts = {
         "foot": foot(p),
-        "beam_end": beam_end(p),
-        "motor_mount": motor_mount(p),
-        "idler_mount": idler_mount(p),
+        "end_motor": beam_end(p, True),
+        "end_idler": beam_end(p, False),
         "carriage": carriage(p),
         "module_plate": module_plate(p),
         "module_spacer": module_spacer(p),
@@ -630,8 +703,12 @@ def main():
         "case_base": base,
         "case_lid": lid,
     }
+    problems = p.check()
+    for msg in problems:
+        print(f"WARNING: {msg}")
     for name, mesh in parts.items():
         assert mesh.is_watertight, f"{name} is not watertight"
+        assert mesh.body_count == 1, f"{name} falls apart into {mesh.body_count} pieces"
         mesh.export(out / "stl" / f"{name}.stl")
     render_parts(parts, out / "drawings" / "printed_parts.png")
     with PdfPages(out / "drawings" / f"clicker_{p.keys}.pdf") as pdf:
