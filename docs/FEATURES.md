@@ -125,7 +125,8 @@ level the engine reports.
 | Keybed calibration by waypoint interpolation | organcraft-capture | Implemented |
 | Human actuator (prompt list) | organcraft-capture | Implemented |
 | Capture session, human tier: `capture --out take.wav --first 36 --last 96` prompts each key while recording, writes `take.steps.json` | organcraft-mcp | Implemented (never tried on a real organ) |
-| Plunger hat actuator (DIY keyboard hat, line protocol `P<n>`, `R<n>`, `A`) | organcraft-capture | Partial (protocol tested in memory; no firmware, never run on hardware) |
+| Plunger hat actuator (DIY keyboard hat, line protocol `P<n>`, `R<n>`, `A`) | organcraft-capture | Partial (protocol tested in memory; not yet connected to a serial port) |
+| Key clicker: carriage with two scotch-yoke plungers, drawings, printed parts, RP2040 firmware speaking the plunger protocol ([hardware/clicker](../hardware/clicker/README.md)) | hardware | Designed (firmware compiles and its logic is tested; nothing built yet) |
 | Robot arm actuator over MCP (Nori A3, saschirob) | organcraft-capture | Planned (returns `not_implemented`) |
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |

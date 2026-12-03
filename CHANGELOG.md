@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-03 Key clicker for sampling real organs in `hardware/clicker/`: a beam resting on the key cheeks (felt, a lip outside each cheek, nothing fastened to the console), a belt-driven carriage with two scotch-yoke plungers (naturals and sharps) that hold a key with the driver switched off; parametric generator for three A3 sheets, BOM, key positions and 12 printed parts; RP2040 firmware over USB serial speaking the capture plunger protocol (`P<n>`, `R<n>`, `A`) plus homing and teaching, with a host-tested logic library. Designed, not yet built.
+
 - 2026-12-03 DIY MIDI pedalboard in `hardware/pedalboard/`: parametric generator (`cad/pedalboard.py`) for A3 construction drawings, cut list, DXF templates and 11 printed parts (STL); electronics write-up with DRV5023AJ Hall switches, 74HC165 chain and a Raspberry Pi Pico; Rust (Embassy) USB MIDI firmware that compiles for the RP2040 (channel 4 keys, CC 11 swell with calibration, toe studs on channel 16); Vienna workshops with woodworking machines. Designed and checked in software, not yet built.
 
 - 2026-12-03 Hardware page (`docs/HARDWARE.md`) and a Help section: keyboards from two old synths to dual-manual waterfall organs, 30 and 32 note pedalboards ready-made or built in a maker space, swell pedals, what OrganCraft does with MIDI today and what is planned. Storytold beta request and readiness checklist (`docs/STORYTOLD_BETA_TODO.md`).

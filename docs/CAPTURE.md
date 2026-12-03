@@ -47,7 +47,7 @@ The same recorder is in the command catalog (`capture.record_start`, `capture.re
 | Tier | What | Built | Not built |
 |---|---|---|---|
 | Human | A person follows prompts on the terminal | Prompts, recording, timing file | Prompts in the app window, audible count-in |
-| Plunger hat | DIY frame on the manual, one soft plunger per key | Serial line protocol | The hat, its firmware, a serial port opener |
+| Plunger hat / key clicker | DIY machine on the manual that presses the keys; the design is the key clicker (below) | Serial line protocol; clicker drawings, printed parts and firmware (not built or run on hardware yet) | A serial port opener in `capture`, waiting for `ok P` before timing the hold |
 | Robot arm | Nori A3 or saschirob, taught a few keys | Position interpolation between taught keys | Transport to the robot's MCP server |
 
 `--tier plunger-hat` and `--tier robot-arm` exit with code 2 and `not_implemented`.
@@ -61,11 +61,15 @@ hat covers.
 - `R<n>` release plunger n
 - `A` release all
 
-A hat covering one octave is moved along the manual between passes; the plan is then run per
-octave. The tips are soft so the hat cannot mark the keys.
+### The key clicker
 
-Open design questions, not decided: solenoid or servo, per-plunger force limit, how the hat
-registers against the key cheeks, whether the pedalboard gets its own frame.
+The design chosen for this tier is in [`hardware/clicker/`](../hardware/clicker/README.md): instead
+of one plunger per key, a carriage runs along a beam that rests on the key cheeks (on felt, never
+fastened to the console) and presses one key at a time with two scotch-yoke plungers, one for the
+naturals and one for the sharps. At the bottom of the stroke the key's force passes through the
+motor shaft, so the key is held with the driver switched off: no hum in the recording. The
+firmware answers `P<n>`, `R<n>` and `A` as above (each with an `ok` line once done), plus
+commands to home it and to teach key positions. Still open: a version for the pedalboard.
 
 ## Microphones
 
