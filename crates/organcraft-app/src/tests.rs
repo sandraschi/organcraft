@@ -128,6 +128,69 @@ fn the_window_has_the_eight_craft_menus_and_every_page_draws() {
 }
 
 #[test]
+fn the_sample_set_page_shows_the_ledger_as_a_board_and_runs_commands() {
+    let dir = std::env::temp_dir().join(format!("organcraft-setpage-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ledger = dir.join("set.json");
+    let _ = std::fs::remove_file(&ledger);
+    let mut s = Session::new();
+    s.execute(
+        "sampleset.create",
+        &json!({ "ledger": ledger, "organ": "Test church" }),
+    )
+    .unwrap();
+    s.execute(
+        "sampleset.add",
+        &json!({ "ledger": ledger, "rank": "Principal 8'", "first_note": 36, "last_note": 67 }),
+    )
+    .unwrap();
+    let settings = Settings {
+        last_ledger: Some(ledger.clone()),
+        ..Settings::default()
+    };
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1400.0, 900.0))
+        .build_ui_state(
+            |ui, app: &mut OrganCraftApp| app.draw(ui),
+            OrganCraftApp::headless(settings),
+        );
+    h.state_mut().page = Page::SampleSet;
+    h.run_steps(4);
+    // The board paints its columns and cards; it records where it drew each one.
+    use craft_biz_ui::kanban;
+    for stage in organcraft_capture::ledger::Stage::ALL {
+        assert!(
+            kanban::cell_rect(&h.ctx, "sampleset-board", stage.id(), "").is_some(),
+            "no {} column",
+            stage.title()
+        );
+    }
+    assert!(kanban::card_rect(&h.ctx, "sampleset-board", "b1").is_some());
+    // Plan a second block through the form: it goes through sampleset.add.
+    for (field, text) in [
+        ("Rank", "Gedackt 8'"),
+        ("First note", "36"),
+        ("Last note", "59"),
+    ] {
+        let by = || {
+            By::new()
+                .label(field)
+                .role(egui::accesskit::Role::TextInput)
+        };
+        h.get(by()).focus();
+        h.run();
+        h.get(by()).type_text(text);
+        h.run();
+    }
+    h.get_by_label("Add block").click();
+    h.run_steps(3);
+    let back = organcraft_capture::ledger::Ledger::load(&ledger).unwrap();
+    assert_eq!(back.blocks.len(), 2, "{:?}", h.state().sampleset.message());
+    assert_eq!(back.blocks[1].rank, "Gedackt 8'");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_help_menu_has_the_standard_items() {
     let mut h = app_harness();
     h.run();
@@ -236,6 +299,7 @@ fn no_glyphs_outside_the_safe_set() {
         ("help.rs", include_str!("help.rs")),
         ("library.rs", include_str!("library.rs")),
         ("pages.rs", include_str!("pages.rs")),
+        ("sampleset_page.rs", include_str!("sampleset_page.rs")),
         ("shell.rs", include_str!("shell.rs")),
         ("skins.rs", include_str!("skins.rs")),
         ("HELP.md", help::HELP_MD),
@@ -280,6 +344,48 @@ fn shots() {
         img.save(dir.join(format!("console_skin{n}.png")))
             .expect("save");
     }
+    // The Sample Set page with an invented ledger, blocks in every stage.
+    use organcraft_capture::ledger::{Ledger, Stage, Verdict};
+    let ledger_path = dir.join("shot_sampleset.json");
+    let mut l = Ledger::new("Mock church (invented example)");
+    for (rank, div, first, last) in [
+        ("Principal 8'", "Hauptwerk", 36, 96),
+        ("Octave 4'", "Hauptwerk", 36, 96),
+        ("Gedackt 8'", "Positiv", 36, 96),
+        ("Trompete 8'", "Hauptwerk", 36, 96),
+        ("Subbass 16'", "Pedal", 36, 65),
+        ("Mixtur IV", "Hauptwerk", 36, 96),
+        ("Vox humana 8'", "Positiv", 36, 96),
+    ] {
+        l.add_block(rank, div, first, last).unwrap();
+    }
+    for id in 1..=5 {
+        l.log_take(id, &format!("takes/b{id}_a.wav")).unwrap();
+    }
+    l.judge(4, 0, Verdict::Retake, "tram at note 52").unwrap();
+    l.move_to(1, Stage::Edited).unwrap();
+    l.move_to(1, Stage::Reviewed).unwrap();
+    l.move_to(1, Stage::InOdf).unwrap();
+    l.move_to(2, Stage::Edited).unwrap();
+    l.move_to(2, Stage::Reviewed).unwrap();
+    l.move_to(3, Stage::Edited).unwrap();
+    l.save(&ledger_path).unwrap();
+    let settings = Settings {
+        last_ledger: Some(ledger_path.clone()),
+        ..Settings::default()
+    };
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1600.0, 900.0))
+        .wgpu()
+        .build_ui_state(
+            |ui, app: &mut OrganCraftApp| app.draw(ui),
+            OrganCraftApp::headless(settings),
+        );
+    h.state_mut().page = Page::SampleSet;
+    h.run_steps(4);
+    let img = h.render().expect("render");
+    img.save(dir.join("sampleset.png")).expect("save");
+    let _ = std::fs::remove_file(&ledger_path);
 }
 
 #[test]

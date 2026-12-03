@@ -7,7 +7,7 @@ only to macOS or Linux builds, some only to tests). Shown in the app under Help 
 Sample sets are not part of OrganCraft. Each keeps its own licence; the Burea and Piteå sets
 by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike 2.5.
 
-576 crates.
+584 crates.
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -87,6 +87,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | cfg_aliases | 0.2.2 | MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cgl | 0.3.2 | MIT / Apache-2.0 |
+| chrono | 0.4.45 | MIT OR Apache-2.0 |
 | clang-sys | 1.9.1 | Apache-2.0 |
 | clap | 4.6.10 | MIT OR Apache-2.0 |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |
@@ -113,6 +114,8 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | coremidi | 0.9.2 | MIT |
 | coremidi-sys | 3.2.1 | MIT |
 | cpal | 0.15.3 | Apache-2.0 |
+| craft-biz | 0.1.0 | MIT OR Apache-2.0 |
+| craft-biz-ui | 0.1.0 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 |
 | crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 |
@@ -121,6 +124,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
 | dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
 | data-url | 0.3.2 | MIT OR Apache-2.0 |
+| dejavu | 2.37.0 | MIT/Apache-2.0 |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | dify | 0.8.0 | MIT |
 | dispatch | 0.2.0 | MIT |
@@ -201,6 +205,8 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | hound | 3.5.1 | Apache-2.0 |
 | http | 1.6.0 | MIT OR Apache-2.0 |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
+| iana-time-zone | 0.1.65 | MIT OR Apache-2.0 |
+| iana-time-zone-haiku | 0.1.2 | MIT OR Apache-2.0 |
 | icu_collections | 2.4.0 | Unicode-3.0 |
 | icu_locale_core | 2.4.0 | Unicode-3.0 |
 | icu_normalizer | 2.4.0 | Unicode-3.0 |
@@ -330,6 +336,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.11.0 | Apache-2.0 OR MIT |
 | poll-promise | 0.3.0 | MIT OR Apache-2.0 |
+| pollster | 0.4.0 | Apache-2.0/MIT |
 | pollster | 1.0.3 | MIT OR Apache-2.0 |
 | polycool | 0.4.0 | MIT OR Apache-2.0 |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT |
@@ -359,6 +366,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
 | resvg | 0.45.1 | Apache-2.0 OR MIT |
+| rfd | 0.17.2 | MIT |
 | rgb | 0.8.53 | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
 | roxmltree | 0.20.0 | MIT OR Apache-2.0 |

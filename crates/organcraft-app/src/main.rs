@@ -26,6 +26,7 @@ mod music;
 mod onboard;
 mod organ_page;
 mod pages;
+mod sampleset_page;
 mod score;
 mod shell;
 mod skins;
@@ -58,12 +59,13 @@ pub(crate) enum Page {
     Llm,
     Score,
     Organ,
+    SampleSet,
     Settings,
     Help,
 }
 
 impl Page {
-    pub(crate) const ALL: [(Page, &'static str, &'static str); 11] = [
+    pub(crate) const ALL: [(Page, &'static str, &'static str); 12] = [
         (Page::Console, "Console", "F2"),
         (Page::Library, "Library", "F3"),
         (Page::Midi, "MIDI", "F4"),
@@ -73,6 +75,7 @@ impl Page {
         (Page::Llm, "LLM & AI", "F8"),
         (Page::Score, "Score", "F9"),
         (Page::Organ, "Organ", "F10"),
+        (Page::SampleSet, "Sample Set", "F11"),
         (Page::Settings, "Settings", "Ctrl+,"),
         (Page::Help, "Help Center", "Shift+F1"),
     ];
@@ -112,6 +115,8 @@ pub(crate) struct Settings {
     pub extra_folders: Vec<PathBuf>,
     /// The first-run welcome has been finished or skipped.
     pub onboarded: bool,
+    /// The sample set ledger last opened on the Sample Set page.
+    pub last_ledger: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -128,6 +133,7 @@ impl Default for Settings {
             recent: Vec::new(),
             extra_folders: Vec::new(),
             onboarded: false,
+            last_ledger: None,
         }
     }
 }
@@ -204,6 +210,7 @@ pub(crate) struct OrganCraftApp {
     pub music: music::MusicState,
     pub score: score::ScoreState,
     pub organ_page: organ_page::OrganPageState,
+    pub sampleset: sampleset_page::SampleSetState,
     pub onboard: onboard::Onboard,
     pub llm: llm_page::LlmState,
     pub chat: chat_dock::ChatDock,
@@ -252,6 +259,7 @@ impl OrganCraftApp {
             music: music::MusicState::default(),
             score: score::ScoreState::default(),
             organ_page: organ_page::OrganPageState::default(),
+            sampleset: sampleset_page::SampleSetState::default(),
             onboard: onboard::Onboard::default(),
             llm: llm_page::LlmState::default(),
             chat: chat_dock::ChatDock::default(),
@@ -625,6 +633,7 @@ impl OrganCraftApp {
             Action::ShowLlm => self.page = Page::Llm,
             Action::ShowScore => self.page = Page::Score,
             Action::ShowOrgan => self.page = Page::Organ,
+            Action::ShowSampleSet => self.page = Page::SampleSet,
             Action::ToggleChat => self.chat.open = !self.chat.open,
             Action::BundledSkills => self.show_help("Bundled Skills"),
             Action::TestNote => {
@@ -941,6 +950,7 @@ impl OrganCraftApp {
             Page::Llm => llm_page::llm_page(ui, self, &skin),
             Page::Score => score::score_page(ui, self, &skin),
             Page::Organ => organ_page::organ_page(ui, self, &skin),
+            Page::SampleSet => sampleset_page::sampleset_page(ui, self, &skin),
             Page::Settings => pages::settings(ui, self, &skin, &mut pending),
             Page::Help => help::help_center(ui, &skin, &mut self.help_tab),
         });
@@ -1110,6 +1120,33 @@ fn smoke() -> bool {
     ok
 }
 
+/// The window's fonts. A serif face suits a console: the system's Georgia when it is there.
+/// The families "semibold" and "bold" are what the craft-biz-ui board draws with; here they
+/// are the same faces as the proportional family.
+pub(crate) fn font_definitions() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\georgia.ttf") {
+        fonts.font_data.insert(
+            "georgia".to_owned(),
+            egui::FontData::from_owned(bytes).into(),
+        );
+        if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            family.insert(0, "georgia".to_owned());
+        }
+    }
+    let proportional = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for name in ["semibold", "bold"] {
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(name.into()), proportional.clone());
+    }
+    fonts
+}
+
 fn main() -> eframe::Result<()> {
     // Arguments: [organ file] [--all-stops] [--control PORT] [--page NAME] [--smoke]
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1144,7 +1181,7 @@ fn main() -> eframe::Result<()> {
                     })
                     .map(|p| p.0);
                 if page.is_none() {
-                    eprintln!("--page needs one of: console, library, midi, music, demo, find, llm, score, organ, settings, help");
+                    eprintln!("--page needs one of: console, library, midi, music, demo, find, llm, score, organ, sample, settings, help");
                     std::process::exit(2);
                 }
             }
@@ -1183,18 +1220,7 @@ fn main() -> eframe::Result<()> {
         "OrganCraft",
         options,
         Box::new(move |cc| {
-            // A serif face suits a console. Use the system's Georgia when it is there.
-            if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\georgia.ttf") {
-                let mut fonts = egui::FontDefinitions::default();
-                fonts.font_data.insert(
-                    "georgia".to_owned(),
-                    egui::FontData::from_owned(bytes).into(),
-                );
-                if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-                    family.insert(0, "georgia".to_owned());
-                }
-                cc.egui_ctx.set_fonts(fonts);
-            }
+            cc.egui_ctx.set_fonts(font_definitions());
             shell::bump_type(&cc.egui_ctx);
             let mut app = app;
             if let Some(port) = control_port {
