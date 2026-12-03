@@ -9,6 +9,8 @@ music, a MIDI library, a demo programme and an organ assistant. Alpha.
 - `organcraft.exe`: the window, runs as it is.
 - `organcraft-mcp.exe`: CLI and MCP server (stdio), 55 tools, 9 skills as resources.
 - `organcraft-v0.1.0.mcpb`: the MCP server as a Claude Desktop bundle.
+- `organcraft-0.1.0-windows-x64-portable.zip`: the two exes and the README for the craft
+  launcher; an extra, the plain exes above are the same programs.
 - `SHA256SUMS.txt`: checksums.
 
 No sample set is included. Find Organs (F7) lists 29 sets, free ones first (Lars Palo's Piteå and
