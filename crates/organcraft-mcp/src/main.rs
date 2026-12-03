@@ -107,6 +107,12 @@ enum Verb {
         /// Who presses the keys: human. (plunger-hat and robot-arm are not built.)
         #[arg(long, default_value = "human")]
         tier: String,
+        /// Sample set ledger to log the take in (see `run --cmd sampleset.show`). Needs --block.
+        #[arg(long, requires = "block")]
+        ledger: Option<PathBuf>,
+        /// Block id in the ledger that this take records.
+        #[arg(long, requires = "ledger")]
+        block: Option<u32>,
     },
     /// Run commands in order in one session: --cmd 'organ.load={"path":"x.organ"}' --cmd stop.set_all={"on":true}
     Run {
@@ -312,6 +318,7 @@ fn capture_session(
     lead_in_ms: u64,
     device: Option<String>,
     tier: &str,
+    ledger: Option<(PathBuf, u32)>,
 ) -> Result<serde_json::Value, CoreError> {
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -332,6 +339,24 @@ fn capture_session(
         &json!({ "first_note": first, "last_note": last, "hold_ms": hold_ms, "tail_ms": tail_ms, "takes": takes }),
     )?;
     let steps = plan["steps"].as_array().cloned().unwrap_or_default();
+    // Check the ledger and the block before the microphone opens, too.
+    let ledger = match ledger {
+        Some((path, block)) => {
+            let path = std::path::absolute(&path)?;
+            let show = session.execute("sampleset.show", &json!({ "ledger": path }))?;
+            let known = show["blocks"]
+                .as_array()
+                .is_some_and(|b| b.iter().any(|b| b["id"] == block));
+            if !known {
+                return Err(CoreError::BadParams(format!(
+                    "block {block} is not in {}",
+                    path.display()
+                )));
+            }
+            Some((path, block))
+        }
+        None => None,
+    };
     let started = session.execute(
         "capture.record_start",
         &json!({ "path": out, "device": device }),
@@ -374,8 +399,15 @@ fn capture_session(
         "steps": timed,
     });
     std::fs::write(&sidecar, serde_json::to_string_pretty(&record)?)?;
+    let logged = match ledger {
+        Some((path, block)) => Some(session.execute(
+            "sampleset.take",
+            &json!({ "ledger": path, "block": block, "file": std::path::absolute(out)? }),
+        )?),
+        None => None,
+    };
     Ok(
-        json!({ "success": true, "take": record["take"], "steps_file": sidecar, "prompts": steps.len() }),
+        json!({ "success": true, "take": record["take"], "steps_file": sidecar, "prompts": steps.len(), "ledger": logged }),
     )
 }
 
@@ -436,8 +468,19 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
             lead_in_ms,
             device,
             tier,
+            ledger,
+            block,
         } => capture_session(
-            &out, first, last, hold_ms, tail_ms, takes, lead_in_ms, device, &tier,
+            &out,
+            first,
+            last,
+            hold_ms,
+            tail_ms,
+            takes,
+            lead_in_ms,
+            device,
+            &tier,
+            ledger.zip(block),
         ),
         Verb::Run {
             cmd,

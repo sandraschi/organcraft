@@ -14,6 +14,7 @@ use crate::midilib::{EntryUpdate, Library, UNKNOWN_LICENCE};
 use crate::player::Player;
 use crate::recorder::{self, Recorder};
 use crate::{dispatch, midifile, Command, CoreError};
+use organcraft_capture::ledger::{self, Ledger, Stage, Verdict};
 use organcraft_capture::CapturePlan;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -81,6 +82,8 @@ const READ_ONLY: &[&str] = &[
     "capture.plan",
     "capture.inputs",
     "capture.record_status",
+    "sampleset.show",
+    "sampleset.todo",
     "midi.list",
     "midi.info",
     "player.status",
@@ -141,6 +144,13 @@ const MANUAL: Param = (
     "Manual index from organ.console, from 0.",
 );
 const NOTE: Param = ("note", "integer", true, "MIDI note number, 0 to 127.");
+const LEDGER: Param = (
+    "ledger",
+    "string",
+    true,
+    "Absolute path of the sample set ledger (.json).",
+);
+const BLOCK: Param = ("block", "integer", true, "Block id from sampleset.show.");
 
 const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "craft.health", label: "Is the server alive, and which version.", needs_organ: false, params: &[] },
@@ -190,6 +200,42 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "capture.record_status", label: "Length, peak level and dropped samples of the take being recorded.", needs_organ: false, params: &[] },
     CommandSpec { id: "capture.record_stop", label: "Stop the take, finish the file and report what was recorded.", needs_organ: false, params: &[] },
+    CommandSpec { id: "sampleset.create", label: "Start a sample set ledger: the record of what has been recorded, rejected, edited and reviewed. Never overwrites.", needs_organ: false, params: &[
+        LEDGER,
+        ("organ", "string", true, "The organ being sampled, e.g. St. Michael, Vienna."),
+    ] },
+    CommandSpec { id: "sampleset.show", label: "Every block of a sample set ledger with its stage and takes, counts per stage, and take files that are missing on disk.", needs_organ: false, params: &[LEDGER] },
+    CommandSpec { id: "sampleset.add", label: "Plan a rank over a range of notes as one block of the sample set.", needs_organ: false, params: &[
+        LEDGER,
+        ("rank", "string", true, "The stop as written on the console, e.g. Principal 8'."),
+        ("division", "string", false, "Manual or pedal, e.g. Hauptwerk."),
+        ("first_note", "integer", true, "Lowest MIDI note."),
+        ("last_note", "integer", true, "Highest MIDI note."),
+    ] },
+    CommandSpec { id: "sampleset.remove", label: "Forget a planned block that has nothing recorded.", needs_organ: false, params: &[LEDGER, BLOCK] },
+    CommandSpec { id: "sampleset.take", label: "Log a recorded take (WAV file) for a block; the block goes to Recorded.", needs_organ: false, params: &[
+        LEDGER,
+        BLOCK,
+        ("file", "string", true, "Absolute path of the WAV file."),
+    ] },
+    CommandSpec { id: "sampleset.judge", label: "Accept a take, or mark it for a retake with the reason. A block with no usable take left needs a retake.", needs_organ: false, params: &[
+        LEDGER,
+        BLOCK,
+        ("take", "integer", true, "Take index in the block, from 0."),
+        ("verdict", "string", true, "ok or retake."),
+        ("reason", "string", false, "Why it must be recorded again: a car, the blower, a key off."),
+    ] },
+    CommandSpec { id: "sampleset.move", label: "Move a block to a stage: planned, recorded, needs_retake, edited, reviewed or in_odf. Skipping a stage is refused with the reason.", needs_organ: false, params: &[
+        LEDGER,
+        BLOCK,
+        ("stage", "string", true, "planned, recorded, needs_retake, edited, reviewed or in_odf."),
+    ] },
+    CommandSpec { id: "sampleset.todo", label: "What the next visit has to record: retakes first, then planned blocks, each as a capture plan.", needs_organ: false, params: &[
+        LEDGER,
+        ("hold_ms", "integer", false, "Time each key is held, default 6000."),
+        ("tail_ms", "integer", false, "Silence after release for the room tail, default 8000."),
+        ("takes", "integer", false, "Passes over each range, default 1."),
+    ] },
     CommandSpec { id: "midi.list", label: "MIDI files in the library, with title, composer, source and licence.", needs_organ: false, params: &[QUERY] },
     CommandSpec { id: "midi.info", label: "Voices, ranges and length of one MIDI file, and which manual each voice goes to on the loaded organ.", needs_organ: false, params: &[ID, PRESET] },
     CommandSpec { id: "midi.import", label: "Add a .mid file, or every .mid in a folder, to the library. Files that do not parse are skipped and listed.", needs_organ: false, params: &[
@@ -325,6 +371,18 @@ fn p_note(p: &Value, key: &str) -> Result<u8, CoreError> {
         .ok()
         .filter(|n| *n <= 127)
         .ok_or_else(|| bad(format!("'{key}' must be a MIDI note, 0 to 127")))
+}
+
+fn p_ledger(p: &Value) -> Result<PathBuf, CoreError> {
+    let path = PathBuf::from(p_str(p, "ledger")?);
+    if !path.is_absolute() {
+        return Err(bad("'ledger' must be an absolute path"));
+    }
+    Ok(path)
+}
+
+fn p_block(p: &Value) -> Result<u32, CoreError> {
+    u32::try_from(p_u64(p, "block")?).map_err(|_| bad("'block' is not a block id"))
 }
 
 fn p_index(p: &Value, key: &str, len: usize, what: &str) -> Result<usize, CoreError> {
@@ -788,6 +846,101 @@ impl Session {
                 }
                 None => Err(bad("no take is being recorded")),
             },
+            "sampleset.create" => {
+                let path = p_ledger(p)?;
+                let ledger = Ledger::create(&path, p_str(p, "organ")?)?;
+                Ok(json!({ "ledger": path, "organ": ledger.organ }))
+            }
+            "sampleset.show" => {
+                let path = p_ledger(p)?;
+                let ledger = Ledger::load(&path)?;
+                let base = path.parent().unwrap_or_else(|| Path::new(""));
+                let missing: Vec<Value> = ledger
+                    .missing_files(base)
+                    .into_iter()
+                    .map(|(block, file)| json!({ "block": block, "file": file }))
+                    .collect();
+                let counts: serde_json::Map<String, Value> = ledger
+                    .counts()
+                    .into_iter()
+                    .map(|(s, n)| (s.id().to_string(), json!(n)))
+                    .collect();
+                Ok(
+                    json!({ "ledger": path, "organ": ledger.organ, "counts": counts, "missing_files": missing, "blocks": ledger.blocks }),
+                )
+            }
+            "sampleset.add" => {
+                let path = p_ledger(p)?;
+                let mut ledger = Ledger::load(&path)?;
+                let division = p.get("division").and_then(Value::as_str).unwrap_or("");
+                let id = ledger.add_block(
+                    p_str(p, "rank")?,
+                    division,
+                    p_note(p, "first_note")?,
+                    p_note(p, "last_note")?,
+                )?;
+                ledger.save(&path)?;
+                Ok(json!({ "block": ledger.block(id)? }))
+            }
+            "sampleset.remove" => {
+                let path = p_ledger(p)?;
+                let mut ledger = Ledger::load(&path)?;
+                let id = p_block(p)?;
+                ledger.remove_block(id)?;
+                ledger.save(&path)?;
+                Ok(json!({ "removed": id }))
+            }
+            "sampleset.take" => {
+                let path = p_ledger(p)?;
+                let mut ledger = Ledger::load(&path)?;
+                let id = p_block(p)?;
+                let file = PathBuf::from(p_str(p, "file")?);
+                if !file.is_file() {
+                    return Err(bad(format!("{} does not exist", file.display())));
+                }
+                let take = ledger.log_take(id, &ledger::take_name(&path, &file))?;
+                ledger.save(&path)?;
+                Ok(json!({ "take": take, "block": ledger.block(id)? }))
+            }
+            "sampleset.judge" => {
+                let path = p_ledger(p)?;
+                let mut ledger = Ledger::load(&path)?;
+                let id = p_block(p)?;
+                let take = usize::try_from(p_u64(p, "take")?).unwrap_or(usize::MAX);
+                let verdict = match p_str(p, "verdict")? {
+                    "ok" => Verdict::Ok,
+                    "retake" => Verdict::Retake,
+                    other => return Err(bad(format!("verdict '{other}': use ok or retake"))),
+                };
+                let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
+                ledger.judge(id, take, verdict, reason)?;
+                ledger.save(&path)?;
+                Ok(json!({ "block": ledger.block(id)? }))
+            }
+            "sampleset.move" => {
+                let path = p_ledger(p)?;
+                let mut ledger = Ledger::load(&path)?;
+                let id = p_block(p)?;
+                let name = p_str(p, "stage")?;
+                let stage = Stage::parse(name).ok_or_else(|| {
+                    bad(format!("stage '{name}': use planned, recorded, needs_retake, edited, reviewed or in_odf"))
+                })?;
+                ledger.move_to(id, stage)?;
+                ledger.save(&path)?;
+                Ok(json!({ "block": ledger.block(id)? }))
+            }
+            "sampleset.todo" => {
+                let ledger = Ledger::load(&p_ledger(p)?)?;
+                let takes = u8::try_from(p_u64_or(p, "takes", 1)?)
+                    .map_err(|_| bad("'takes' must be 1 to 255"))?;
+                let todo = ledger.todo(
+                    p_u64_or(p, "hold_ms", 6_000)?,
+                    p_u64_or(p, "tail_ms", 8_000)?,
+                    takes,
+                )?;
+                let seconds: u64 = todo.iter().map(|t| t.plan.total_ms()).sum::<u64>() / 1000;
+                Ok(json!({ "blocks": todo.len(), "total_seconds": seconds, "todo": todo }))
+            }
             "capture.tiers" => Ok(capture_tiers()),
             "capture.plan" => {
                 let plan = CapturePlan {
@@ -1179,6 +1332,108 @@ mod tests {
             s.execute("nope.nothing", &json!({})),
             Err(CoreError::UnknownCommand(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sample_set_goes_through_the_bus_from_plan_to_odf() {
+        let dir = std::env::temp_dir().join(format!("organcraft-set-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("takes")).unwrap();
+        let ledger = dir.join("set.json");
+        let _ = std::fs::remove_file(&ledger);
+        let l = ledger.to_string_lossy().into_owned();
+        let mut s = Session::new();
+        let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p);
+        assert!(matches!(
+            run(
+                &mut s,
+                "sampleset.create",
+                json!({ "ledger": "set.json", "organ": "x" })
+            ),
+            Err(CoreError::BadParams(_))
+        ));
+        run(
+            &mut s,
+            "sampleset.create",
+            json!({ "ledger": l, "organ": "Test church" }),
+        )
+        .unwrap();
+        assert!(run(
+            &mut s,
+            "sampleset.create",
+            json!({ "ledger": l, "organ": "x" })
+        )
+        .is_err());
+        let b = run(
+            &mut s,
+            "sampleset.add",
+            json!({ "ledger": l, "rank": "Principal 8'", "division": "HW", "first_note": 36, "last_note": 67 }),
+        )
+        .unwrap();
+        assert_eq!(b["block"]["id"], 1);
+        assert_eq!(b["block"]["stage"], "planned");
+        let take = dir.join("takes").join("p8.wav");
+        std::fs::write(&take, b"RIFF").unwrap();
+        assert!(run(
+            &mut s,
+            "sampleset.take",
+            json!({ "ledger": l, "block": 1, "file": dir.join("nope.wav") })
+        )
+        .is_err());
+        let t = run(
+            &mut s,
+            "sampleset.take",
+            json!({ "ledger": l, "block": 1, "file": take }),
+        )
+        .unwrap();
+        assert_eq!(t["block"]["takes"][0]["file"], "takes/p8.wav");
+        let refused = run(
+            &mut s,
+            "sampleset.move",
+            json!({ "ledger": l, "block": 1, "stage": "in_odf" }),
+        )
+        .unwrap_err();
+        assert!(refused.to_string().contains("review it first"), "{refused}");
+        let j = run(
+            &mut s,
+            "sampleset.judge",
+            json!({ "ledger": l, "block": 1, "take": 0, "verdict": "retake", "reason": "tram" }),
+        )
+        .unwrap();
+        assert_eq!(j["block"]["stage"], "needs_retake");
+        let todo = run(&mut s, "sampleset.todo", json!({ "ledger": l })).unwrap();
+        assert_eq!(todo["todo"][0]["reason"], "tram");
+        assert_eq!(todo["todo"][0]["plan"]["first_note"], 36);
+        run(
+            &mut s,
+            "sampleset.judge",
+            json!({ "ledger": l, "block": 1, "take": 0, "verdict": "ok" }),
+        )
+        .unwrap();
+        for stage in ["edited", "reviewed", "in_odf"] {
+            run(
+                &mut s,
+                "sampleset.move",
+                json!({ "ledger": l, "block": 1, "stage": stage }),
+            )
+            .unwrap();
+        }
+        assert!(run(
+            &mut s,
+            "sampleset.move",
+            json!({ "ledger": l, "block": 1, "stage": "done" })
+        )
+        .is_err());
+        assert!(run(
+            &mut s,
+            "sampleset.remove",
+            json!({ "ledger": l, "block": 1 })
+        )
+        .is_err());
+        std::fs::remove_file(&take).unwrap();
+        let show = run(&mut s, "sampleset.show", json!({ "ledger": l })).unwrap();
+        assert_eq!(show["counts"]["in_odf"], 1);
+        assert_eq!(show["missing_files"][0]["file"], "takes/p8.wav");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

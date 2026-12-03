@@ -9,6 +9,9 @@
 //! line protocol are real and tested against an in-memory writer. No hat firmware exists yet
 //! and the protocol has never driven hardware. The robot actuator has no transport yet and
 //! says so with `not_implemented`. Microphone recording is Planned.
+//!
+//! [`ledger`] keeps the sample set's progress across visits: blocks (a rank over a range of
+//! notes), their takes and verdicts, and the stage each block has reached.
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -21,6 +24,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod ledger;
+
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum CaptureError {
     #[error("not_implemented: {0}")]
@@ -31,6 +36,8 @@ pub enum CaptureError {
     Link(String),
     #[error("invalid capture plan: {0}")]
     InvalidPlan(&'static str),
+    #[error("sample set: {0}")]
+    Ledger(String),
 }
 
 /// How the keys get pressed during a capture session, cheapest first.
