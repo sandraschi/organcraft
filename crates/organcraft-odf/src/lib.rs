@@ -15,3 +15,4 @@
 pub mod odf;
 pub mod riff;
 pub mod temperament;
+pub mod writer;

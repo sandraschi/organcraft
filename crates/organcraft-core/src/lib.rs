@@ -13,6 +13,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod arrange;
+pub mod builder;
 pub mod bus;
 pub mod catalogue;
 pub mod chat;

@@ -37,7 +37,7 @@ level the engine reports.
 | ODF reader: windchest routing, enclosures, tremulant parameters, couplers | organcraft-odf | Implemented |
 | ODF reader, new style: stops that borrow pipes from one or more `Rank` sections, gain in decibels, pitch tuning per rank and pipe, organ-wide level | organcraft-odf | Implemented (all ranks of multi-rank stops sound) |
 | ODF reader: switch logic, combinations, alternative attacks | organcraft-odf | Planned (stops are drawn directly) |
-| ODF writer | organcraft-odf | Planned |
+| ODF writer (`write_odf_text`, `capture.build_odf`) and `.orgue` packager (`capture.package`) | organcraft-odf, -core | Implemented (round-trip tested into `load_organ` and `Sampler`) |
 | Organ packages (`.orgue`): several organs per package, `package.orgue::Organ.organ` | organcraft-core | Implemented |
 | WavPack-compressed samples (via the `wavicle` crate), decoded on all cores | organcraft-core | Implemented (mono and stereo, lossless) |
 | Temperaments built from their definitions (6), live concert pitch (`A4`) and transposition (`organ.tuning`) | organcraft-odf, -dsp, -core | Implemented |
@@ -136,7 +136,7 @@ level the engine reports.
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
 | Cutting a take into per-pipe files, several microphone perspectives at once | - | Planned |
-| Loop point search, release marking | organcraft-ai | Planned |
+| Loop point search, release marker detection, pitch correction, WAV `smpl`/`cue ` stamping (`capture.analyze_pipe`) | organcraft-ai, -core | Implemented |
 
 ## 9. CLI, MCP and agents
 

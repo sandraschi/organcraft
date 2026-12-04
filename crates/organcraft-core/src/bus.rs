@@ -224,6 +224,23 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "capture.record_status", label: "Length, peak level and dropped samples of the take being recorded.", needs_organ: false, params: &[] },
     CommandSpec { id: "capture.record_stop", label: "Stop the take, finish the file and report what was recorded.", needs_organ: false, params: &[] },
+    CommandSpec { id: "capture.analyze_pipe", label: "Analyze a recorded pipe WAV for pitch, release onset, and sustain loops; optionally write smpl/cue markers.", needs_organ: false, params: &[
+        PATH,
+        ("midi_note", "integer", true, "Target MIDI note (0 to 127)."),
+        ("release_hint", "integer", false, "Optional expected release frame from a capture timing file."),
+        ("write_markers", "boolean", false, "If true, stamp smpl loop and cue release chunks into the WAV (default false)."),
+    ] },
+    CommandSpec { id: "capture.build_odf", label: "Write a GrandOrgue .organ definition file from a JSON OdfWriteSpec.", needs_organ: false, params: &[
+        ("out_path", "string", true, "Output path for the .organ file."),
+        ("spec", "object", true, "OdfWriteSpec JSON (church_name, builder, manuals, stops, pipes)."),
+    ] },
+    CommandSpec { id: "capture.package", label: "Package an organ folder (.organ + WAVs) into a GrandOrgue .orgue archive with organindex.ini.", needs_organ: false, params: &[
+        ("organ_dir", "string", true, "Folder containing the .organ file and sample WAVs."),
+        ("organ_file", "string", true, "Filename of the .organ definition inside organ_dir."),
+        ("out_path", "string", true, "Destination .orgue file path."),
+        ("church_name", "string", false, "Church/organ name for organindex.ini."),
+        ("builder", "string", false, "Organ builder name for organindex.ini."),
+    ] },
     CommandSpec { id: "sampleset.create", label: "Start a sample set ledger: the record of what has been recorded, rejected, edited and reviewed. Never overwrites.", needs_organ: false, params: &[
         LEDGER,
         ("organ", "string", true, "The organ being sampled, e.g. St. Michael, Vienna."),
@@ -1145,6 +1162,50 @@ impl Session {
                 Ok(json!({ "gain": gain }))
             }
             "capture.inputs" => Ok(serde_json::to_value(recorder::inputs()?)?),
+            "capture.analyze_pipe" => {
+                let path = p_path(p)?;
+                let midi = p_note(p, "midi_note")?;
+                let hint = p
+                    .get("release_hint")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize);
+                let write_markers = p
+                    .get("write_markers")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let rep = crate::builder::analyze_pipe_wav(&path, midi, hint, write_markers)?;
+                Ok(serde_json::to_value(rep)?)
+            }
+            "capture.build_odf" => {
+                let out_path = PathBuf::from(p_str(p, "out_path")?);
+                let spec_val = p.get("spec").ok_or_else(|| bad("missing 'spec'"))?;
+                let spec: organcraft_odf::writer::OdfWriteSpec =
+                    serde_json::from_value(spec_val.clone())
+                        .map_err(|e| bad(format!("invalid ODF spec: {e}")))?;
+                let bytes = crate::builder::write_odf_file(&spec, &out_path)?;
+                Ok(json!({ "out_path": out_path, "bytes": bytes }))
+            }
+            "capture.package" => {
+                let organ_dir = PathBuf::from(p_str(p, "organ_dir")?);
+                let organ_file = p_str(p, "organ_file")?;
+                let out_path = PathBuf::from(p_str(p, "out_path")?);
+                let church = p
+                    .get("church_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("OrganCraft Organ");
+                let builder = p
+                    .get("builder")
+                    .and_then(Value::as_str)
+                    .unwrap_or("OrganCraft");
+                let (entries, bytes) = crate::builder::package_orgue(
+                    &organ_dir,
+                    organ_file,
+                    church,
+                    builder,
+                    &out_path,
+                )?;
+                Ok(json!({ "out_path": out_path, "entries": entries, "bytes": bytes }))
+            }
             "capture.record_start" => {
                 let path = p_path(p)?;
                 if self.recorder.is_some() {
