@@ -38,6 +38,7 @@ pub const TALK_TOOLS: &[&str] = &[
     "midi.list",
     "midi.info",
     "demo.list",
+    "melody.list",
     "registration.presets",
     "registration.preview",
     "music.catalogue",
@@ -55,6 +56,7 @@ pub const TALK_STOP_TOOLS: &[&str] = &["player.stop", "engine.panic"];
 /// Tools added in `AmSpieltisch` mode.
 pub const PLAY_EXTRA_TOOLS: &[&str] = &[
     "demo.play",
+    "melody.play",
     "midi.play",
     "player.pause",
     "player.tempo",
@@ -120,6 +122,7 @@ pub fn voice_system_prompt(state: &str, mode: VoiceMode) -> String {
         "Deine Stimme ist tief, ruhig und unhastig (Vorgabe: {style}). "
     ));
     p.push_str("Bevor du ein Werkzeug aufrufst, das lange dauert, sage ein kurzes Wort, etwa dass du es gleich tust. ");
+    p.push_str("Für Geschichten aus deinem Leben, deinen Stationen, deiner Familie und deinen Werken (etwa den Brandenburgischen Konzerten) lies bei Bedarf das Wissen organcraft-bach-life-and-works mit organcraft_skill_read; bekannte Themen und Motive kannst du mit melody_list nachschlagen und im Modus Am Spieltisch nach einem Ja mit melody_play unmittelbar auf der Orgel anspielen. ");
     p.push_str(&format!("{} {STOP_RULE}\n", mode_rules(mode)));
     p
 }
@@ -449,13 +452,13 @@ pub(crate) mod tests {
     #[test]
     fn allowed_names_follow_the_mode() {
         let talk = allowed_names(VoiceMode::Gespraech);
-        assert_eq!(talk.len(), 16);
-        assert_eq!(PLAY_EXTRA_TOOLS.len(), 11);
+        assert_eq!(talk.len(), 17);
+        assert_eq!(PLAY_EXTRA_TOOLS.len(), 12);
         for id in PLAY_EXTRA_TOOLS {
             assert!(!talk.contains(&crate::chat::tool_name(id)));
         }
-        assert_eq!(allowed_names(VoiceMode::AmSpieltisch).len(), 27);
-        assert_eq!(voice_tools().len(), 27);
+        assert_eq!(allowed_names(VoiceMode::AmSpieltisch).len(), 29);
+        assert_eq!(voice_tools().len(), 29);
     }
 
     #[test]
@@ -582,8 +585,8 @@ pub(crate) mod tests {
         assert_eq!(b["tool_port"], 4242);
         assert_eq!(b["voice"], "Algenib");
         assert_eq!(b["audio_mode"], "speaker");
-        assert_eq!(b["tools"].as_array().unwrap().len(), 27);
-        assert_eq!(b["allowed_tools"].as_array().unwrap().len(), 16);
+        assert_eq!(b["tools"].as_array().unwrap().len(), 29);
+        assert_eq!(b["allowed_tools"].as_array().unwrap().len(), 17);
         assert!(!b["system_instruction"].as_str().unwrap().is_empty());
     }
 
@@ -705,7 +708,7 @@ pub(crate) mod tests {
         let seen = seen.lock().unwrap();
         let (line, b) = &seen[0];
         assert!(line.starts_with("POST /api/v1/live/update"));
-        assert_eq!(b["allowed_tools"].as_array().unwrap().len(), 27);
+        assert_eq!(b["allowed_tools"].as_array().unwrap().len(), 29);
         assert!(!b["note"].as_str().unwrap().is_empty());
     }
 

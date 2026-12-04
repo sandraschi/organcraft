@@ -41,6 +41,10 @@ const FILES: &[(&str, &str)] = &[
         "organcraft-theatre-and-hammond",
         include_str!("../../../skills/organcraft-theatre-and-hammond/SKILL.md"),
     ),
+    (
+        "organcraft-bach-life-and-works",
+        include_str!("../../../skills/organcraft-bach-life-and-works/SKILL.md"),
+    ),
 ];
 
 /// Limits from the fleet skills standard.
@@ -102,7 +106,7 @@ mod tests {
     #[test]
     fn skills_meet_the_fleet_limits_and_name_themselves() {
         let skills = all();
-        assert_eq!(skills.len(), 9);
+        assert_eq!(skills.len(), 10);
         let mut total = 0;
         for s in &skills {
             assert!(

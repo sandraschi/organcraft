@@ -21,6 +21,7 @@ pub mod combinations;
 pub mod control;
 pub mod engine;
 pub mod llm;
+pub mod melodies;
 pub mod midi_map;
 pub mod midifile;
 pub mod midilib;

@@ -12,8 +12,17 @@ use organcraft_core::midilib::{EntryUpdate, MidiEntry, UNKNOWN_LICENCE};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// The grandorgue-mcp Bach collection on Goliath; offered as a one-click import when present.
-const BACH_DEPOT: &str = r"D:\Dev\repos\grandorgue-mcp\midi_depot";
+/// Optional local Bach MIDI depot (set `ORGANCRAFT_BACH_DEPOT` or place a sibling `../grandorgue-mcp/midi_depot`).
+fn bach_depot_dir() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ORGANCRAFT_BACH_DEPOT") {
+        let pb = PathBuf::from(p);
+        if pb.is_dir() {
+            return Some(pb);
+        }
+    }
+    let sibling = PathBuf::from("../grandorgue-mcp/midi_depot");
+    sibling.is_dir().then_some(sibling)
+}
 
 pub(crate) enum After {
     Keep,
@@ -612,7 +621,7 @@ fn import_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             import(app, &path, &composer);
         }
     });
-    if std::path::Path::new(BACH_DEPOT).is_dir() {
+    if let Some(depot) = bach_depot_dir() {
         ui.add_space(10.0);
         card(ui, skin, false, |ui| {
             ui.label(
@@ -620,9 +629,9 @@ fn import_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                     .color(skin.text)
                     .size(16.0),
             );
-            note(ui, skin, &format!("{BACH_DEPOT}: about 200 files (fugues, preludes, inventions, chorales, Brandenburgs, Goldberg Variations). The sequencers' licences are unknown, so they are for personal use."));
+            note(ui, skin, &format!("{}: about 200 files (fugues, preludes, inventions, chorales, Brandenburgs, Goldberg Variations). The sequencers' licences are unknown, so they are for personal use.", depot.display()));
             if ui.button("Import the Bach collection").clicked() {
-                import(app, std::path::Path::new(BACH_DEPOT), "J. S. Bach");
+                import(app, &depot, "J. S. Bach");
             }
         });
     }

@@ -96,6 +96,7 @@ const READ_ONLY: &[&str] = &[
     "registration.presets",
     "registration.preview",
     "demo.list",
+    "melody.list",
     "organcraft.skill_list",
     "organcraft.skill_read",
     "llm.status",
@@ -423,6 +424,12 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
         ("id", "string", true, "Demo id from demo.list."),
         TEMPO,
+    ] },
+    CommandSpec { id: "melody.list", label: "Built-in Bach themes and motifs (Brandenburg Concertos, Air, Jesu Joy, Wachet auf, WTC, B-A-C-H, Toccata) playable offline.", needs_organ: false, params: &[] },
+    CommandSpec { id: "melody.play", label: "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given.", needs_organ: true, params: &[
+        ("id", "string", true, "Melody id from melody.list (e.g. brandenburg_3, air_bwv1068, bach_motif)."),
+        PRESET,
+        ("tempo_bpm", "integer", false, "Optional tempo override in BPM (30 to 240)."),
     ] },
 ];
 
@@ -2023,6 +2030,33 @@ impl Session {
                 )?;
                 v["demo"] = json!(demo);
                 v["licence"] = json!(piece.licence);
+                Ok(v)
+            }
+            "melody.list" => Ok(json!({ "melodies": crate::melodies::all() })),
+            "melody.play" => {
+                let mid = p_str(p, "id")?.to_owned();
+                let preset_override = preset_param(p)?;
+                let bpm_override = match p.get("tempo_bpm") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let b = v
+                            .as_u64()
+                            .ok_or_else(|| bad("'tempo_bpm' must be an integer (30 to 240)"))?;
+                        if !(30..=240).contains(&b) {
+                            return Err(bad("'tempo_bpm' must be between 30 and 240"));
+                        }
+                        Some(b as u16)
+                    }
+                };
+                let info = crate::melodies::get(&mid)
+                    .ok_or_else(|| bad(format!("no melody '{mid}'; see melody.list")))?;
+                self.organ()?;
+                let bytes = crate::melodies::to_midi_bytes(&mid, bpm_override)
+                    .ok_or_else(|| bad(format!("could not synthesize melody '{mid}'")))?;
+                let preset = preset_override.or_else(|| Preset::from_id(info.suggested_preset));
+                let title = format!("J. S. Bach: {} ({})", info.title, info.bwv);
+                let mut v = self.play_bytes(&bytes, &title, preset, 1.0)?;
+                v["melody"] = json!(info);
                 Ok(v)
             }
             other => Err(CoreError::UnknownCommand(other.to_string())),
