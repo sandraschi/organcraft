@@ -12,6 +12,7 @@
 
 use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
 use organcraft_dsp::reverb::ChurchReverb;
 use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, Sampler};
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
@@ -68,6 +69,10 @@ enum Msg {
         fast: bool,
     },
     TwDrive(f32),
+    Ir {
+        ir: Option<Arc<PreparedIr>>,
+        wet: f32,
+    },
 }
 
 /// Snapshot of the built-in Hammond tonewheel + Doppler Leslie state.
@@ -467,6 +472,7 @@ struct Control {
     organ: Option<LoadedOrgan>,
     tx: rtrb::Producer<Msg>,
     trash_rx: rtrb::Consumer<Arc<PipeSample>>,
+    ir_trash_rx: rtrb::Consumer<Arc<PreparedIr>>,
     drawn: Vec<bool>,
     /// Keys physically held, per manual.
     held: Vec<[bool; 128]>,
@@ -480,6 +486,9 @@ struct Control {
     a4_hz: f64,
     transpose: i8,
     reverb: (f32, f32, f32),
+    ir_path: Option<PathBuf>,
+    ir_wet: f32,
+    crescendo: f32,
     tonewheel: TonewheelState,
     midi_map: crate::midi_map::MidiMap,
     learn_target: Option<crate::midi_map::MidiTarget>,
@@ -487,13 +496,18 @@ struct Control {
 }
 
 impl Control {
-    fn empty(tx: rtrb::Producer<Msg>, trash_rx: rtrb::Consumer<Arc<PipeSample>>) -> Self {
+    fn empty(
+        tx: rtrb::Producer<Msg>,
+        trash_rx: rtrb::Consumer<Arc<PipeSample>>,
+        ir_trash_rx: rtrb::Consumer<Arc<PreparedIr>>,
+    ) -> Self {
         let midi_map =
             crate::midi_map::MidiMap::load_or_default(&crate::midi_map::MidiMap::default_path());
         Self {
             organ: None,
             tx,
             trash_rx,
+            ir_trash_rx,
             drawn: Vec::new(),
             held: Vec::new(),
             sounding: Vec::new(),
@@ -504,6 +518,9 @@ impl Control {
             a4_hz: 440.0,
             transpose: 0,
             reverb: (0.0, 0.87, 0.45),
+            ir_path: None,
+            ir_wet: 0.0,
+            crescendo: 0.0,
             tonewheel: TonewheelState::default(),
             midi_map,
             learn_target: None,
@@ -513,6 +530,7 @@ impl Control {
 
     fn drain_trash(&mut self) {
         while self.trash_rx.pop().is_ok() {}
+        while self.ir_trash_rx.pop().is_ok() {}
     }
 
     /// Make `organ` the playing instrument: stops in, couplers and tremulants off, swell open.
@@ -1048,6 +1066,7 @@ impl Engine {
         }
         let (tx, mut rx) = rtrb::RingBuffer::<Msg>::new(RING);
         let (mut trash_tx, trash_rx) = rtrb::RingBuffer::<Arc<PipeSample>>::new(RING);
+        let (mut ir_trash_tx, ir_trash_rx) = rtrb::RingBuffer::<Arc<PreparedIr>>::new(16);
         let shared = Arc::new(Shared {
             voices: AtomicUsize::new(0),
             peak_bits: AtomicU32::new(0),
@@ -1056,6 +1075,7 @@ impl Engine {
         let sh = shared.clone();
         let mut sampler = Sampler::new(VOICES, sample_rate as f32);
         let mut reverb = ChurchReverb::new(sample_rate as f32);
+        let mut convolver = StereoConvolver::new();
         let mut tonewheel = TonewheelEngine::new(sample_rate as f32);
         let mut cabinet = DualRotorCabinet::default();
         let mut tw_enabled = false;
@@ -1121,6 +1141,12 @@ impl Engine {
                                 tonewheel.set_percussion(on, third, fast);
                             }
                             Msg::TwDrive(d) => tonewheel.set_drive(d),
+                            Msg::Ir { ir, wet } => {
+                                convolver.set_wet(wet);
+                                if let Some(old) = convolver.set_ir(ir) {
+                                    let _ = ir_trash_tx.push(old);
+                                }
+                            }
                         }
                     }
                     let master = f32::from_bits(sh.master_bits.load(Ordering::Relaxed));
@@ -1141,7 +1167,11 @@ impl Engine {
                                 frame[1] += tr * 1.5;
                             }
                         }
-                        reverb.process(mix);
+                        if convolver.is_active() {
+                            convolver.process(mix);
+                        } else {
+                            reverb.process(mix);
+                        }
                         for (out, m) in block.chunks_exact_mut(ch).zip(mix.as_chunks::<2>().0) {
                             let (l, r) = (soft_limit(m[0] * master), soft_limit(m[1] * master));
                             peak = peak.max(l.abs()).max(r.abs());
@@ -1160,7 +1190,7 @@ impl Engine {
             )
             .map_err(|e| CoreError::Audio(e.to_string()))?;
         stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
-        let control = Arc::new(Mutex::new(Control::empty(tx, trash_rx)));
+        let control = Arc::new(Mutex::new(Control::empty(tx, trash_rx, ir_trash_rx)));
         Ok(Self {
             control,
             shared,
@@ -1501,6 +1531,104 @@ impl Engine {
         let d = drive.clamp(0.0, 1.0);
         c.tonewheel.drive = d;
         c.push(Msg::TwDrive(d));
+    }
+
+    /// Load a real church/hall impulse-response WAV into the partitioned FFT convolver.
+    /// Returns `(ir_frames, fft_partitions)`.
+    pub fn load_ir(&self, path: &Path, wet: f32) -> Result<(usize, usize), CoreError> {
+        let bytes = std::fs::read(path)?;
+        let (buf, _) = decode_wav(&bytes)?;
+        let f32_pcm: Vec<f32> = buf.pcm.iter().map(|&s| f32::from(s) / 32_768.0).collect();
+        let ir = PreparedIr::from_stereo(&f32_pcm).ok_or_else(|| {
+            CoreError::BadParams("impulse response WAV is empty or silent".into())
+        })?;
+        let info = (ir.frames(), ir.partitions());
+        let w = wet.clamp(0.0, 1.0);
+        let mut c = lock(&self.control);
+        c.ir_path = Some(path.to_path_buf());
+        c.ir_wet = w;
+        c.push(Msg::Ir {
+            ir: Some(ir),
+            wet: w,
+        });
+        Ok(info)
+    }
+
+    /// Clear the active convolution IR and return to dry or algorithmic `ChurchReverb`.
+    pub fn clear_ir(&self) {
+        let mut c = lock(&self.control);
+        c.ir_path = None;
+        c.ir_wet = 0.0;
+        c.push(Msg::Ir { ir: None, wet: 0.0 });
+    }
+
+    /// Active convolution IR path and wet mix.
+    pub fn ir_status(&self) -> (Option<PathBuf>, f32) {
+        let c = lock(&self.control);
+        (c.ir_path.clone(), c.ir_wet)
+    }
+
+    /// Progressive 16-stage Crescendo pedal (`0.0` = off/clear, `1.0` = full tutti).
+    /// Ranks every stop from quiet 8' flues up through principals, mixtures, and reeds.
+    pub fn set_crescendo(&self, position: f32) -> usize {
+        let pos = position.clamp(0.0, 1.0);
+        let mut c = lock(&self.control);
+        c.crescendo = pos;
+        let ranked: Vec<usize> = match &c.organ {
+            Some(org) => {
+                let mut pairs: Vec<(u32, usize)> = org
+                    .stops
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let fam = crate::arrange::family(&s.label);
+                        let ft = crate::arrange::footage(&s.label).unwrap_or(8.0);
+                        let tier: u32 = match fam {
+                            crate::arrange::Family::String => 10,
+                            crate::arrange::Family::Flute if ft >= 8.0 => 20,
+                            crate::arrange::Family::Flute => 35,
+                            crate::arrange::Family::Principal if ft >= 8.0 => 45,
+                            crate::arrange::Family::Principal if ft >= 4.0 => 55,
+                            crate::arrange::Family::Principal => 65,
+                            crate::arrange::Family::Mutation => 75,
+                            crate::arrange::Family::Mixture => 85,
+                            crate::arrange::Family::Reed => 95,
+                            _ => 50,
+                        };
+                        (tier * 100 + i as u32, i)
+                    })
+                    .collect();
+                pairs.sort_unstable();
+                pairs.into_iter().map(|(_, i)| i).collect()
+            }
+            None => return 0,
+        };
+        let target_count = if pos < 0.02 {
+            0
+        } else {
+            ((pos * ranked.len() as f32).ceil() as usize).min(ranked.len())
+        };
+        for (rank_pos, &stop_idx) in ranked.iter().enumerate() {
+            c.stop(stop_idx, rank_pos < target_count);
+        }
+        let coupler_count = c.couplers_on.len();
+        let draw_couplers = pos >= 0.72;
+        for i in 0..coupler_count {
+            let is_unison_off = c
+                .organ
+                .as_ref()
+                .and_then(|o| o.def.couplers.get(i))
+                .is_some_and(|k| k.unison_off);
+            if !is_unison_off {
+                c.coupler(i, draw_couplers);
+            }
+        }
+        target_count
+    }
+
+    /// Current Crescendo pedal position (`0.0..=1.0`).
+    pub fn crescendo(&self) -> f32 {
+        lock(&self.control).crescendo
     }
 
     /// Snapshot the current registration (drawn stops, couplers, tremulants) by ODF group id.

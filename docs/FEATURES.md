@@ -52,6 +52,7 @@ level the engine reports.
 | Separate release sample files by key hold duration (`MaxKeyPressTime`) | organcraft-odf, -dsp, -core | Implemented |
 | Enclosure (swell) per windchest: amplitude + wooden-shutter low-pass darkening, by slider or MIDI controller 11 or 7 | organcraft-dsp, -core | Implemented |
 | Built-in stereo church acoustic reverb (Dry / Chapel / Parish / Cathedral presets + wet slider, zero-alloc Schroeder-Moorer DSP, `organ.reverb`) | organcraft-dsp, -core, -app | Implemented |
+| Partitioned FFT stereo convolution reverb for real church `.wav` impulse responses (512-frame blocks, up to 5.46 s IR, zero-alloc audio thread, `organ.ir_load` / `organ.ir_clear`) | organcraft-dsp, -core, -app | Implemented |
 | Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
 | Tremulant | organcraft-dsp, -core | Partial (synthesised level and pitch modulation from Period and AmpModDepth; not the recorded wave tremulant) |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
@@ -71,7 +72,7 @@ level the engine reports.
 | Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
 | MIDI learn and per-box expression CC (`midi.learn`, `midi.map_list`, `midi.map_clear`, persisted to `midi_map.json`) | organcraft-core | Implemented |
 | MIDI hot-plug rescan (`midi.rescan`) | organcraft-core | Implemented |
-| Combinations (generals, divisionals, stepper, General Cancel, per-organ JSON persistence) and registration Undo/Redo (`combo.*`, console thumb-piston rail: Set, GC, G1-G10, Prev/Next/+Cue, Undo/Redo) | organcraft-core, -app | Implemented |
+| Combinations (generals, divisionals, stepper, General Cancel, 16-stage progressive Crescendo pedal, per-organ JSON persistence) and registration Undo/Redo (`combo.*`, console thumb-piston rail + Crescendo slider) | organcraft-core, -app | Implemented |
 
 ## 4. Console and window
 

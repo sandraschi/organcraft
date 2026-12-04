@@ -523,6 +523,11 @@ impl OrganCraftApp {
                 can_undo,
                 can_redo,
                 reverb_wet: e.reverb().0,
+                crescendo: e.crescendo(),
+                ir_name: e
+                    .ir_status()
+                    .0
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())),
                 temperament,
                 a4_hz,
                 tw_enabled: tw.enabled,
@@ -1031,6 +1036,15 @@ impl OrganCraftApp {
                 }
                 Act::ReverbPreset(name) => {
                     self.exec("organ.reverb", &json!({ "preset": name }));
+                }
+                Act::Crescendo(pos) => {
+                    self.exec(
+                        "combo.crescendo",
+                        &json!({ "position": f64::from(pos).clamp(0.0, 1.0) }),
+                    );
+                }
+                Act::ClearIr => {
+                    self.exec("organ.ir_clear", &json!({}));
                 }
                 Act::Tuning(temp, a4_hz) => {
                     self.exec(

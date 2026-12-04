@@ -21,6 +21,8 @@ pub(crate) struct Snapshot {
     pub can_undo: bool,
     pub can_redo: bool,
     pub reverb_wet: f32,
+    pub crescendo: f32,
+    pub ir_name: Option<String>,
     pub temperament: String,
     pub a4_hz: f64,
     pub tw_enabled: bool,
@@ -39,6 +41,8 @@ pub(crate) enum Act {
     Enclosure(usize, f32),
     ReverbWet(f32),
     ReverbPreset(&'static str),
+    Crescendo(f32),
+    ClearIr,
     Tuning(&'static str, f64),
     TwMode(bool),
     TwDrawbar(usize, u8),
@@ -574,6 +578,31 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
             .changed()
         {
             acts.push(Act::ReverbWet(rev));
+        }
+        if let Some(ir) = &snap.ir_name {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(format!("IR: {ir}"))
+                        .color(skin.accent)
+                        .size(11.0),
+                );
+                if ui.small_button("Clear IR").clicked() {
+                    acts.push(Act::ClearIr);
+                }
+            });
+        }
+        let mut cresc = snap.crescendo;
+        let cresc_caption = ui.label(
+            egui::RichText::new("Crescendo")
+                .color(skin.muted)
+                .size(12.0),
+        );
+        if ui
+            .add(egui::Slider::new(&mut cresc, 0.0..=1.0).show_value(false))
+            .labelled_by(cresc_caption.id)
+            .changed()
+        {
+            acts.push(Act::Crescendo(cresc));
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {

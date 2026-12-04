@@ -10,3 +10,4 @@ description = "Lock-free DSP building blocks: windchest model, tonewheel engine,
 workspace = true
 
 [dependencies]
+rustfft = "6"

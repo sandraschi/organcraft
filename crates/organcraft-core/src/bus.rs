@@ -190,6 +190,14 @@ const CATALOG: &[CommandSpec] = &[
         ("room_size", "number", false, "Room decay size 0.1 to 0.98."),
         ("damping", "number", false, "High-frequency stone damping 0.0 to 0.95."),
     ] },
+    CommandSpec { id: "organ.ir_load", label: "Load a real church/hall stereo WAV impulse response into the partitioned FFT convolver.", needs_organ: true, params: &[
+        PATH,
+        ("wet", "number", false, "Wet mix 0.0 to 1.0 (default 0.35)."),
+    ] },
+    CommandSpec { id: "organ.ir_clear", label: "Clear the loaded convolution impulse response.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.crescendo", label: "Set the progressive Crescendo pedal (0.0 clear to 1.0 full tutti).", needs_organ: true, params: &[
+        ("position", "number", true, "Crescendo pedal position 0.0 to 1.0."),
+    ] },
     CommandSpec { id: "combo.list", label: "Saved generals, divisionals, stepper cues, and undo/redo state for the loaded organ.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.store", label: "Store the current registration into a general, divisional, or stepper slot and save to disk.", needs_organ: true, params: &[
         ("kind", "string", true, "general, divisional, or stepper."),
@@ -1050,6 +1058,32 @@ impl Session {
                 }
                 e.set_reverb(wet, room, damp);
                 Ok(json!({ "wet": wet, "room_size": room, "damping": damp }))
+            }
+            "organ.ir_load" => {
+                let e = self.organ()?;
+                let path = p_path(p)?;
+                let wet = p
+                    .get("wet")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.35)
+                    .clamp(0.0, 1.0) as f32;
+                let (frames, partitions) = e.load_ir(&path, wet)?;
+                Ok(json!({ "path": path, "wet": wet, "frames": frames, "partitions": partitions }))
+            }
+            "organ.ir_clear" => {
+                let e = self.organ()?;
+                e.clear_ir();
+                Ok(json!({ "cleared": true }))
+            }
+            "combo.crescendo" => {
+                let pos = p_f64(p, "position")?;
+                if !(0.0..=1.0).contains(&pos) {
+                    return Err(bad("'position' must be between 0.0 and 1.0"));
+                }
+                let before = self.organ()?.registration();
+                self.undo.push(before);
+                let drawn = self.organ()?.set_crescendo(pos as f32);
+                Ok(json!({ "position": pos, "stops_drawn": drawn }))
             }
             "combo.list" => {
                 let _ = self.organ()?;
