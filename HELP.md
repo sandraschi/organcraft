@@ -151,8 +151,18 @@ All output is JSON. Errors go to stderr with exit code 1 (2 for something not bu
 Draw one stop on the organ, then run
 `organcraft-mcp capture --out D:\takes\principal8.wav --first 36 --last 96` and press and
 release each key when the terminal says so. You get the recording and a timing file beside it.
-`run --cmd capture.inputs` lists the microphones and interfaces. Cutting a recording into single
-pipes is not built yet. Details: `docs/CAPTURE.md`.
+`run --cmd capture.inputs` lists the microphones and interfaces. After slicing, run
+`capture.analyze_pipe` (pitch correction, release cue, click-free sustain loops, optional
+`smpl`/`cue ` stamping), `capture.build_odf` (writes a GrandOrgue `.organ` definition), and
+`capture.package` (packs the organ folder into a `.orgue` archive). Details: `docs/CAPTURE.md`.
+
+### Live Tuning & Combinations
+
+- `organ.tuning` switches live temperament (`equal`, `pythagorean`, `meantone`, `werckmeister`,
+  `vallotti`, `just`), concert pitch (`a4_hz`, 350 to 520), and semitone transposition (-12 to 12).
+- `combo.list`, `combo.store`, `combo.recall`, `combo.stepper_next`, `combo.stepper_prev`,
+  `combo.general_cancel`, `combo.undo`, and `combo.redo` manage per-organ generals, divisionals,
+  stepper cues, and 64-step registration undo/redo (persisted under `%LOCALAPPDATA%\organcraft\combinations\`).
 
 ### Keyboards, pedalboards and swell pedals
 

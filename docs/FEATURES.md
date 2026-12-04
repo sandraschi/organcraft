@@ -51,6 +51,7 @@ level the engine reports.
 | Engine: load pipes to RAM as `i16` stereo (16/24-bit PCM, 32-bit float/int), audio out, all MIDI inputs opened and counted | organcraft-core | Implemented |
 | Separate release sample files by key hold duration (`MaxKeyPressTime`) | organcraft-odf, -dsp, -core | Implemented |
 | Enclosure (swell) per windchest: amplitude + wooden-shutter low-pass darkening, by slider or MIDI controller 11 or 7 | organcraft-dsp, -core | Implemented |
+| Built-in stereo church acoustic reverb (Dry / Chapel / Parish / Cathedral presets + wet slider, zero-alloc Schroeder-Moorer DSP, `organ.reverb`) | organcraft-dsp, -core, -app | Implemented |
 | Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
 | Tremulant | organcraft-dsp, -core | Partial (synthesised level and pitch modulation from Period and AmpModDepth; not the recorded wave tremulant) |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
@@ -135,7 +136,7 @@ level the engine reports.
 | Sample Set page (F11): the ledger as a board (craft-biz-ui kanban), drag to move, refused moves say why, takes accepted or marked for a retake, blocks planned, next visit listed | organcraft-app | Implemented (drawn and driven in tests; not yet looked at on screen) |
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
-| Cutting a take into per-pipe files, several microphone perspectives at once | - | Planned |
+| Cutting a multi-note take into per-pipe WAVs (`capture.slice_take`) | organcraft-ai, -core | Implemented (multi-perspective mic alignment Planned) |
 | Loop point search, release marker detection, pitch correction, WAV `smpl`/`cue ` stamping (`capture.analyze_pipe`) | organcraft-ai, -core | Implemented |
 
 ## 9. CLI, MCP and agents

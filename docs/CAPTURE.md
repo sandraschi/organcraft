@@ -82,12 +82,17 @@ these commands), and locking. One writer at a time: if the window and a `capture
 write the ledger at the same moment, one of the two changes is lost. Several people editing one
 ledger at once is not supported.
 
-## After the take (partly built)
+## After the take
 
-- Built: `organcraft-ai` can slice a signal at silences and estimate a pitch; `organcraft-odf`
-  can write loop and release markers into a WAV.
-- Not built: cutting a take into one file per pipe using the steps file, loop point search,
-  release marking, and writing the `.organ` definition for the new set.
+- Built:
+  - `organcraft-ai` slices a signal at silences, estimates pitch (`estimate_f0_autocorr`), detects
+    release onset (`find_release_frame`), and searches for click-free sustain loops (`find_loops`).
+  - `organcraft-odf` writes `smpl`/`cue ` RIFF markers (`write_sampler_meta`) and GrandOrgue
+    `.organ` definitions (`write_odf_text`).
+  - Command bus pipeline: `capture.analyze_pipe` (pitch, release, loops, optional WAV stamping),
+    `capture.build_odf` (`.organ` generation), and `capture.package` (`.orgue` archive with
+    `organindex.ini`). End-to-end tested into `load_organ` and `Sampler`.
+- Not built yet: automatic multi-perspective microphone alignment (dry + wet mic mixes).
 
 ## Three ways to press the keys
 
