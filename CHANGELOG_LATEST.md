@@ -1,38 +1,26 @@
-## OrganCraft 0.1.0 (2026-12-03)
+## OrganCraft 0.2.0 (2026-12-04)
 
-First release: a pure-Rust pipe organ for Windows that plays GrandOrgue sample sets, with sheet
-music, a MIDI library, a demo programme and an organ assistant. Alpha.
+Major audio engine, console ergonomics, CLAP DAW plug-in, B3 tonewheel + Doppler Leslie, Church
+Reverb, and end-to-end sample-set creation release. 94 commands, 174 tests, 0 clippy warnings.
 
-**Downloads**
+**Highlights**
 
-- `organcraft-0.1.0-setup.exe`: per-user installer (no admin rights), Start menu entry.
-- `organcraft.exe`: the window, runs as it is.
-- `organcraft-mcp.exe`: CLI and MCP server (stdio), 55 tools, 9 skills as resources.
-- `organcraft-v0.1.0.mcpb`: the MCP server as a Claude Desktop bundle.
-- `organcraft-0.1.0-windows-x64-portable.zip`: the two exes and the README for the craft
-  launcher; an extra, the plain exes above are the same programs.
-- `SHA256SUMS.txt`: checksums.
-
-No sample set is included. Find Organs (F7) lists 29 sets, free ones first (Lars Palo's Piteå and
-Burea sets are CC BY-SA).
-
-**What it does**
-
-- Plays GrandOrgue sets: old and rank-based ODF, `.orgue` packages, WavPack, couplers, swell,
-  tremulant; all MIDI inputs with a zero-config channel plan. Largest tried: Piteå Extended,
-  61 stops, 3254 pipes, 4.9 GB.
-- Console with drawknobs, keyboards and a real pedalboard; three skins, Ctrl+wheel zoom.
-- Music: MIDI library with import, edit, delete; 185 free Mutopia organ pieces; arranger puts the
-  voices on manuals and pedal with six registration presets; player with pause and live tempo.
-- Score (F9): the piece as sheet music with a cursor that follows the playing.
-- Demo programme of 14 famous pieces.
-- Chat sidebar with tools, six voices (Johann Sebastian speaks Baroque German) and read aloud
-  through SpeechCraft or speech-mcp. Ollama, LM Studio and five cloud providers.
-- MCP and CLI over the same 55 commands; live control of the open window.
-
-**Known limits**
-
-- Windows only. Sheet music is read from MIDI, so it is a reading of a performance.
-- Cloud LLM providers tested against recorded replies only. Capture (recording a real organ) is
-  untried on a real organ. Some ODF features (multi-rank stops, switches, combinations) are
-  missing. The binaries are not code-signed, so Windows SmartScreen may warn.
+- **Audio & ODF fidelity**: `i16` stereo PCM (halves RAM usage, ~2.3 GB on Pitea Extended),
+  4-point Catmull-Rom cubic interpolation, zero-alloc audio-thread drop return, multi-rank stops,
+  multi-release by key hold duration (`MaxKeyPressTime`), multi-loop sustain, wooden-shutter
+  swell low-pass darkening, `UnisonOff` couplers, 2048 voices, transparent soft-knee limiter.
+- **Live tuning & acoustics**: Live temperament switching (Equal, Werckmeister III, Vallotti,
+  Meantone, Pythagorean, Just), concert pitch (`A=415/440/465 Hz`), transpose (`organ.tuning`),
+  and built-in zero-alloc stereo `ChurchReverb` (`Dry`, `Chapel`, `Parish`, `Cathedral`).
+- **Combinations & console ergonomics**: Thumb-piston rail (`Set`, `GC`, `G1..G10`, `Prev`/`Next`/
+  `+Cue`, `Undo`/`Redo`) persisted per organ, audio device & buffer-size selector, MIDI hot-plug
+  rescan, and MIDI Learn with per-box expression CC.
+- **B3 Tonewheel + Doppler Leslie**: Authentic 12-gear-ratio 91-wheel generator, 9 drawbars,
+  single-trigger 2nd/3rd harmonic percussion, key-click, warm tube overdrive, and 800 Hz 2-way
+  crossover stereo Doppler rotating speaker cabinet (in both standalone app and `OrganCraft.clap`).
+- **CLAP 1.2.2 DAW plug-in (`OrganCraft.clap`)**: Verified in `clap-validator` (34/34),
+  SoundCraft 0.21 (45/45), and REAPER 7.86 (63/63); MIDI Program Change combinations/presets,
+  opt-in localhost control port (`ORGANCRAFT_CLAP_CONTROL`), and full CLAP vs VST3 guide.
+- **Sample-set creation pipeline**: `capture.slice_take`, `capture.analyze_pipe` (pitch
+  correction, release cue, click-free sustain loops, `smpl`/`cue ` stamping), `capture.build_odf`,
+  and `capture.package` (`.orgue` archive with `organindex.ini`).
