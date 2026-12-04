@@ -216,3 +216,15 @@ Session engine (tokio, in speechcraft-core or a new crate):
 - Whether mid-session instruction updates exist in the API or the note goes as a text turn.
 - Tests: protocol and tool relay against recorded Live JSON and an in-memory control port;
   gating logic as pure functions; one manual end-to-end run with Sandra.
+
+## Amendment 2026-12-04 (final-review fix wave)
+
+- `player.stop` and `engine.panic` moved from the Am Spieltisch additions into the Gespraech
+  set: stopping only makes things quieter, so he may halt the organ in a plain conversation
+  too, without asking. Gespraech now offers 16 tools, Am Spieltisch adds 11, 27 in total.
+  Every Gespraech tool is read-only except these two (tested in `voice.rs`).
+- `/api/v1/live/start` answers at once with 202 `{success, session_id, since}`; the session
+  comes up afterwards (`session started` event with `session_id` and `input_device`, or
+  `error` plus `session ended`). Clients poll events from `since` and ignore `session`
+  events of other sessions. SpeechCraft ends a session (`app_gone`) when nobody polled
+  events or status for 15 s.

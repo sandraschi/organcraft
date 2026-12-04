@@ -1298,6 +1298,12 @@ impl Engine {
             .collect()
     }
 
+    /// Voices sounding now, release tails included. Lock-free and without side effects
+    /// (unlike `status`, which resets the peak meter), so it can be read every frame.
+    pub fn voices(&self) -> usize {
+        self.shared.voices.load(Ordering::Relaxed)
+    }
+
     /// Measured state. Reading it resets the peak meter.
     pub fn status(&self) -> EngineStatus {
         let mut c = lock(&self.control);

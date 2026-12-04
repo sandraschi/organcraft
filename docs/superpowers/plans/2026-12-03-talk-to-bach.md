@@ -381,3 +381,15 @@
 
 - Spec coverage: SpeechCraft generic sessions (Tasks 1 to 7), control-port relay (3, 6), two conversation modes (8, 9, 10, 11), two audio modes with gating and hold-to-talk (2, 6, 10, 11), transcript in dock and on disk (4, 11), key stays in SpeechCraft (6, constraints), voice.* commands (10), speech.say guard (10), error cases (Review Focus, 6, 7, 9), elapsed time (11), manual E2E (7, 12).
 - Mid-session instruction update: the spec leaves it to the builder; this plan sends the mode note as a text turn (Task 6 `note`), which works on every Live model.
+
+## Amendment 2026-12-04 (final-review fix wave)
+
+- `player.stop` and `engine.panic` moved from the Am Spieltisch additions into the Gespraech
+  set: stopping only makes things quieter, so he may halt the organ in a plain conversation
+  too, without asking. Gespraech now offers 16 tools, Am Spieltisch adds 11, 27 in total.
+  Every Gespraech tool is read-only except these two (tested in `voice.rs`).
+- `/api/v1/live/start` answers at once with 202 `{success, session_id, since}`; the session
+  comes up afterwards (`session started` event with `session_id` and `input_device`, or
+  `error` plus `session ended`). Clients poll events from `since` and ignore `session`
+  events of other sessions. SpeechCraft ends a session (`app_gone`) when nobody polled
+  events or status for 15 s.

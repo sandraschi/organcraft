@@ -4,14 +4,13 @@
 //! `apply` turns SpeechCraft's events into transcript lines and the state line.
 
 use crate::actions;
-use crate::shell::ERROR;
 use crate::skins::Skin;
 use crate::tasks::Task;
 use crate::OrganCraftApp;
 use eframe::egui::{self, RichText};
 use organcraft_core::control::{self, ControlCloser};
 use organcraft_core::llm::Msg;
-use organcraft_core::voice::{AudioMode, LiveClient, VoiceMode, VoiceSession};
+use organcraft_core::voice::{self, AudioMode, LiveClient, Started, VoiceMode, VoiceSession};
 use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
@@ -21,6 +20,9 @@ const POLL: Duration = Duration::from_millis(150);
 /// How often the panel checks whether SpeechCraft is there while no conversation runs.
 const AVAILABILITY_EVERY: Duration = Duration::from_secs(5);
 const START_LABEL: &str = "Mit Johann Sebastian sprechen";
+const CLEANUP_LABEL: &str = "Laufendes Gespr\u{e4}ch beenden";
+const CONNECTING: &str = "Verbinde ...";
+const LISTENING: &str = "h\u{f6}rt zu";
 const UNAVAILABLE: &str = "SpeechCraft l\u{e4}uft nicht. Starten: speechcraft-mcp --serve";
 /// Transcript file entries of the spoken conversation carry this provider and model.
 const TRANSCRIPT_PROVIDER: &str = "voice";
@@ -37,6 +39,8 @@ pub(crate) enum Role {
 enum Intent {
     Start,
     Stop,
+    /// End a conversation of ours that SpeechCraft may still run after a failed start.
+    Cleanup,
     Mode(VoiceMode),
     Audio(AudioMode),
 }
@@ -50,7 +54,7 @@ enum Cmd {
 
 /// What the worker thread sends back.
 enum Reply {
-    Started(Result<String, String>),
+    Started(Result<Started, String>),
     Mode(Result<VoiceMode, String>),
     Audio(Result<AudioMode, String>),
     Events(Result<(Vec<Value>, u64, Value), String>),
@@ -100,15 +104,19 @@ impl Worker {
                     let _ = reply_tx.send(r);
                     ctx.request_repaint();
                 };
+                let mut since = since;
                 if let Some(s) = start {
                     let r = client.start(s.port, &s.state, s.mode, s.audio);
-                    let ok = r.is_ok();
-                    send(Reply::Started(r));
-                    if !ok {
-                        return;
+                    match &r {
+                        // Poll from the start's cursor: nothing of an earlier session.
+                        Ok(started) => since = started.since,
+                        Err(_) => {
+                            send(Reply::Started(r));
+                            return;
+                        }
                     }
+                    send(Reply::Started(r));
                 }
-                let mut since = since;
                 loop {
                     match cmd_rx.recv_timeout(POLL) {
                         // The window went away: end the conversation too.
@@ -141,8 +149,21 @@ impl Worker {
 pub(crate) struct VoicePanel {
     /// The live transcript, both sides, oldest first.
     pub(crate) lines: Vec<(Role, String)>,
-    /// The state line: hoert zu, spricht, denkt, wartet, verbindet neu.
+    /// The state line: hört zu, spricht, denkt, wartet, verbindet neu.
     pub(crate) state: String,
+    /// The session this panel follows; `session` events of any other session are ignored.
+    session_id: Option<String>,
+    /// SpeechCraft accepted the start but has not reported `session started` yet.
+    connecting: bool,
+    /// `session started` arrived in the last `apply`.
+    just_started: bool,
+    /// The microphone SpeechCraft uses, from `session started`.
+    input_device: Option<String>,
+    /// The last error event's text, for the end message.
+    last_error: Option<String>,
+    /// A failed start may have left a conversation of ours running: offer to end it.
+    offer_cleanup: bool,
+    cleaning: Option<Task<bool>>,
     /// When the running conversation began.
     pub(crate) started: Option<Instant>,
     /// Lines still growing (no `final` yet), one flag per entry of `lines`.
@@ -182,6 +203,13 @@ impl Default for VoicePanel {
         Self {
             lines: Vec::new(),
             state: String::new(),
+            session_id: None,
+            connecting: false,
+            just_started: false,
+            input_device: None,
+            last_error: None,
+            offer_cleanup: false,
+            cleaning: None,
             started: None,
             open: Vec::new(),
             finals: Vec::new(),
@@ -208,7 +236,7 @@ impl Default for VoicePanel {
 /// The state line's words for a SpeechCraft state, None for a state it does not know.
 fn state_text(state: &str, reason: Option<&str>) -> Option<&'static str> {
     Some(match (state, reason) {
-        ("listening", _) => "hoert zu",
+        ("listening", _) => LISTENING,
         ("speaking", _) => "spricht",
         ("thinking", _) => "denkt",
         ("gated", Some("external")) => "wartet (Orgel spielt)",
@@ -231,6 +259,24 @@ fn tool_text(d: &Value) -> String {
         other => other,
     };
     format!("Werkzeug {what}: {how}")
+}
+
+/// Why the conversation ended, in German. For a failed start (`mic`, `speaker`, `connect`)
+/// the error SpeechCraft sent says it best.
+fn end_text(reason: &str, last_error: Option<&str>) -> String {
+    match reason {
+        "app_gone" => "OrganCraft war nicht erreichbar".to_owned(),
+        "connection_lost" => "Verbindung zu Gemini verloren".to_owned(),
+        "stopped" => "beendet".to_owned(),
+        "no_key" => "Kein Gemini-Schl\u{fc}ssel in SpeechCraft (speechcraft-mcp --set-gemini-key)"
+            .to_owned(),
+        "mic" => last_error.map_or_else(
+            || "Mikrofon \u{f6}ffnet nicht. Mikrofon w\u{e4}hlen: SPEECHCRAFT_LIVE_MIC".to_owned(),
+            str::to_owned,
+        ),
+        "speaker" | "connect" => last_error.map_or_else(|| reason.to_owned(), str::to_owned),
+        other => other.to_owned(),
+    }
 }
 
 /// Elapsed time as `mm:ss` (minutes keep counting past 59).
@@ -270,11 +316,29 @@ impl VoicePanel {
                 }
                 "tool" => self.last_tool = Some(tool_text(d)),
                 "session" => {
-                    if d["event"] == "ended" {
-                        self.ended = Some(d["reason"].as_str().unwrap_or("beendet").to_owned());
+                    // Events of an earlier or another session are not ours.
+                    if let (Some(theirs), Some(ours)) =
+                        (d["session_id"].as_str(), self.session_id.as_deref())
+                    {
+                        if theirs != ours {
+                            continue;
+                        }
+                    }
+                    match d["event"].as_str() {
+                        Some("ended") => {
+                            self.ended = Some(d["reason"].as_str().unwrap_or("stopped").to_owned());
+                        }
+                        Some("started") => {
+                            self.just_started = true;
+                            self.input_device = d["input_device"].as_str().map(str::to_owned);
+                        }
+                        _ => {}
                     }
                 }
-                "error" => self.notice = d["message"].as_str().map(str::to_owned),
+                "error" => {
+                    self.notice = d["message"].as_str().map(str::to_owned);
+                    self.last_error.clone_from(&self.notice);
+                }
                 _ => {}
             }
         }
@@ -330,6 +394,12 @@ impl VoicePanel {
         self.last_tool = None;
         self.notice = None;
         self.poll_error = None;
+        self.session_id = None;
+        self.connecting = false;
+        self.just_started = false;
+        self.input_device = None;
+        self.last_error = None;
+        self.offer_cleanup = false;
     }
 
     /// The panel itself, drawn at the top of the chat dock. Clicks become intents that
@@ -355,6 +425,13 @@ impl VoicePanel {
                     if r.clicked() {
                         self.pending.push(Intent::Start);
                     }
+                    if self.offer_cleanup
+                        && ui
+                            .add_enabled(self.cleaning.is_none(), egui::Button::new(CLEANUP_LABEL))
+                            .clicked()
+                    {
+                        self.pending.push(Intent::Cleanup);
+                    }
                 }
                 ui.add_enabled_ui(self.busy.is_none(), |ui| self.switches(ui, active));
                 if let Some(b) = self.busy {
@@ -367,7 +444,7 @@ impl VoicePanel {
                     self.session_ui(ui, skin);
                 }
                 if let Some(e) = self.poll_error.as_ref().or(self.notice.as_ref()) {
-                    ui.add(egui::Label::new(RichText::new(e).color(ERROR)).wrap());
+                    ui.add(egui::Label::new(RichText::new(e).color(skin.error)).wrap());
                 }
             });
         ui.add_space(4.0);
@@ -400,6 +477,13 @@ impl VoicePanel {
     }
 
     fn session_ui(&mut self, ui: &mut egui::Ui, skin: &Skin) {
+        if self.connecting {
+            // Until SpeechCraft reports the session started, only ending it makes sense.
+            if ui.button("Beenden").clicked() {
+                self.pending.push(Intent::Stop);
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             let state = if self.state.is_empty() {
                 "ist verbunden"
@@ -416,6 +500,13 @@ impl VoicePanel {
                 );
             }
         });
+        if let Some(mic) = &self.input_device {
+            ui.label(
+                RichText::new(format!("Mikrofon: {mic}"))
+                    .color(skin.muted)
+                    .size(12.0),
+            );
+        }
         ui.horizontal_wrapped(|ui| {
             if self.audio == AudioMode::Speaker {
                 let r = ui.add(
@@ -476,6 +567,10 @@ pub(crate) fn run_pending(app: &mut OrganCraftApp, ctx: &egui::Context) {
         match intent {
             Intent::Start => start(app, ctx),
             Intent::Stop => stop(app, None),
+            Intent::Cleanup => {
+                let client = app.session.live_client();
+                app.voice.cleaning = Some(Task::spawn(ctx, move || client.stop_if_ours()));
+            }
             Intent::Mode(m) => send(app, Cmd::Mode(m)),
             Intent::Audio(a) => send(app, Cmd::Audio(a)),
         }
@@ -529,7 +624,7 @@ pub(crate) fn start(app: &mut OrganCraftApp, ctx: &egui::Context) {
     };
     v.worker = Some(Worker::spawn(client.clone(), Some(args), 0, ctx));
     v.client = Some(client);
-    v.busy = Some("Verbinde mit SpeechCraft ...");
+    v.busy = Some(CONNECTING);
 }
 
 /// End the conversation here at once (so `speech.say` works again) and let the worker tell
@@ -544,6 +639,11 @@ pub(crate) fn stop(app: &mut OrganCraftApp, why: Option<String>) {
     v.started = None;
     v.talking = false;
     v.state.clear();
+    v.session_id = None;
+    v.connecting = false;
+    if v.busy == Some(CONNECTING) {
+        v.busy = None;
+    }
     if why.is_some() {
         v.notice = why;
     }
@@ -567,8 +667,23 @@ fn close_voice_port(app: &mut OrganCraftApp) {
 pub(crate) fn tick(app: &mut OrganCraftApp, ctx: &egui::Context) {
     receive(app);
     follow(app, ctx);
+    if let Some(r) = app.voice.cleaning.as_ref().and_then(Task::poll) {
+        let v = &mut app.voice;
+        v.cleaning = None;
+        v.offer_cleanup = false;
+        v.notice = Some(match r {
+            Ok(true) => "Das laufende Gespr\u{e4}ch wurde beendet.".to_owned(),
+            Ok(false) => {
+                "SpeechCraft f\u{fc}hrt kein Gespr\u{e4}ch f\u{fc}r OrganCraft.".to_owned()
+            }
+            Err(e) => e,
+        });
+    }
+    // The organ sounds while the player plays or any voice still rings (held keys, key.play,
+    // release tails after engine.panic): the mic gate stays closed then.
     let player = app.session.player().status();
-    let sounding = player.playing && !player.paused;
+    let ringing = app.session.engine().is_some_and(|e| e.voices() > 0);
+    let sounding = (player.playing && !player.paused) || ringing;
     if let (Some(client), Some(v)) = (app.voice.client.as_ref(), app.session.voice_mut()) {
         v.sync_gate(client, sounding);
     }
@@ -621,15 +736,17 @@ fn receive(app: &mut OrganCraftApp) {
     }
     for r in replies {
         match r {
-            Reply::Started(Ok(id)) => {
+            Reply::Started(Ok(started)) => {
+                // Accepted; the session is up once its `started` event arrives.
                 let v = &mut app.voice;
-                v.busy = None;
-                v.started = Some(Instant::now());
-                "hoert zu".clone_into(&mut v.state);
-                app.session
-                    .set_voice(Some(VoiceSession::new(id, v.mode, v.audio)));
+                v.session_id = Some(started.id.clone());
+                v.connecting = true;
+                let mut s = VoiceSession::new(started.id, v.mode, v.audio);
+                s.since = started.since;
+                app.session.set_voice(Some(s));
             }
             Reply::Started(Err(e)) => {
+                app.voice.offer_cleanup = voice::offers_cleanup(&e);
                 app.voice.notice = Some(e);
                 app.voice.busy = None;
                 app.voice.worker = None;
@@ -665,10 +782,17 @@ fn receive(app: &mut OrganCraftApp) {
                 if let Some(s) = app.session.voice_mut() {
                     s.since = next;
                 }
-                if status.get("active").and_then(Value::as_bool) == Some(false)
-                    && app.voice.ended.is_none()
-                {
-                    app.voice.ended = Some("SpeechCraft hat keine laufende Sitzung mehr".into());
+                let v = &mut app.voice;
+                if std::mem::take(&mut v.just_started) && v.connecting {
+                    v.connecting = false;
+                    if v.busy == Some(CONNECTING) {
+                        v.busy = None;
+                    }
+                    v.started = Some(Instant::now());
+                    LISTENING.clone_into(&mut v.state);
+                }
+                if v.ended.is_none() && v.session_id.is_some() && !ours_running(&status, v) {
+                    v.ended = Some("SpeechCraft hat keine laufende Sitzung mehr".into());
                 }
             }
             Reply::Events(Err(e)) => app.voice.poll_error = Some(e),
@@ -689,9 +813,26 @@ fn receive(app: &mut OrganCraftApp) {
         }
     }
     if let Some(reason) = app.voice.ended.take() {
-        if app.session.voice().is_some() {
-            stop(app, Some(format!("Gespr\u{e4}ch beendet: {reason}")));
+        if app.voice.session_id.is_some() {
+            let text = end_text(&reason, app.voice.last_error.as_deref());
+            let why = if app.voice.connecting {
+                text
+            } else {
+                format!("Gespr\u{e4}ch beendet: {text}")
+            };
+            stop(app, Some(why));
         }
+    }
+}
+
+/// SpeechCraft's status still shows this panel's session (active, same id when it has one).
+fn ours_running(status: &Value, v: &VoicePanel) -> bool {
+    if status.get("active").and_then(Value::as_bool) != Some(true) {
+        return false;
+    }
+    match (status["session_id"].as_str(), v.session_id.as_deref()) {
+        (Some(theirs), Some(ours)) => theirs == ours,
+        _ => true,
     }
 }
 
@@ -700,17 +841,21 @@ fn follow(app: &mut OrganCraftApp, ctx: &egui::Context) {
     let busy = app.voice.busy.is_some();
     match app.session.voice() {
         Some(s) if app.voice.worker.is_none() && !busy => {
-            let (since, mode, audio) = (s.since, s.mode, s.audio);
+            let (since, mode, audio, id) = (s.since, s.mode, s.audio, s.id.clone());
             let client = app.session.live_client();
             let v = &mut app.voice;
             v.clear_conversation();
             v.mode = mode;
             v.audio = audio;
-            v.started = Some(Instant::now());
+            // Started elsewhere (voice.start): up once its `started` event arrives.
+            v.session_id = Some(id);
+            v.connecting = true;
+            v.busy = Some(CONNECTING);
             v.worker = Some(Worker::spawn(client.clone(), None, since, ctx));
             v.client = Some(client);
         }
-        None if app.voice.started.is_some() && !busy => stop(app, None),
+        // Ended elsewhere (voice.stop), also while still connecting.
+        None if app.voice.session_id.is_some() => stop(app, None),
         _ => {}
     }
 }
@@ -797,7 +942,66 @@ mod tests {
         p.apply(&[json!({ "seq": 2, "kind": "state", "data": { "state": "gated", "reason": "external" } })]);
         assert_eq!(p.state, "wartet (Orgel spielt)");
         p.apply(&[json!({ "seq": 3, "kind": "state", "data": { "state": "listening" } })]);
-        assert_eq!(p.state, "hoert zu");
+        assert_eq!(p.state, "h\u{f6}rt zu");
+    }
+
+    #[test]
+    fn state_words_carry_their_umlauts() {
+        assert_eq!(state_text("listening", None), Some("h\u{f6}rt zu"));
+        assert!(!state_text("listening", None).unwrap().contains("oe"));
+    }
+
+    #[test]
+    fn another_sessions_end_is_ignored() {
+        let mut p = VoicePanel {
+            session_id: Some("new".into()),
+            ..VoicePanel::default()
+        };
+        p.apply(&[json!({ "seq": 5, "kind": "session", "data": { "event": "ended", "reason": "stopped", "session_id": "old" } })]);
+        assert!(p.ended.is_none(), "the earlier session's end is not ours");
+        p.apply(&[json!({ "seq": 6, "kind": "session", "data": { "event": "started", "session_id": "new", "input_device": "Microphone (NVIDIA Broadcast)" } })]);
+        assert!(p.just_started);
+        assert_eq!(
+            p.input_device.as_deref(),
+            Some("Microphone (NVIDIA Broadcast)")
+        );
+        p.apply(&[json!({ "seq": 7, "kind": "session", "data": { "event": "ended", "reason": "stopped", "session_id": "new" } })]);
+        assert_eq!(p.ended.as_deref(), Some("stopped"));
+    }
+
+    #[test]
+    fn end_reasons_read_as_german() {
+        assert_eq!(
+            end_text("app_gone", None),
+            "OrganCraft war nicht erreichbar"
+        );
+        assert_eq!(
+            end_text("connection_lost", None),
+            "Verbindung zu Gemini verloren"
+        );
+        assert_eq!(end_text("stopped", None), "beendet");
+        assert!(end_text("no_key", None).contains("--set-gemini-key"));
+        let mic = "Mikrofon X \u{f6}ffnet nicht (von anderer App belegt?).";
+        assert_eq!(end_text("mic", Some(mic)), mic);
+        assert!(end_text("mic", None).contains("SPEECHCRAFT_LIVE_MIC"));
+        assert_eq!(end_text("weird", None), "weird");
+    }
+
+    #[test]
+    fn a_status_for_another_session_is_not_ours() {
+        let p = VoicePanel {
+            session_id: Some("s2".into()),
+            ..VoicePanel::default()
+        };
+        assert!(ours_running(
+            &json!({"active": true, "session_id": "s2"}),
+            &p
+        ));
+        assert!(!ours_running(
+            &json!({"active": true, "session_id": "s1"}),
+            &p
+        ));
+        assert!(!ours_running(&json!({"active": false}), &p));
     }
 
     #[test]

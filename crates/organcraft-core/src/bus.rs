@@ -1565,12 +1565,19 @@ impl Session {
                     .get("state")
                     .and_then(Value::as_str)
                     .map_or_else(|| self.voice_state(), str::to_owned);
-                let id = self
+                // SpeechCraft answers at once and connects afterwards; its events from `since`
+                // on show `session started` or the error that ended it.
+                let started = self
                     .live_client()
                     .start(port, &state, mode, audio)
                     .map_err(CoreError::Control)?;
-                self.voice = Some(crate::voice::VoiceSession::new(id.clone(), mode, audio));
-                Ok(json!({ "session_id": id, "mode": mode, "audio": audio }))
+                let mut v = crate::voice::VoiceSession::new(started.id.clone(), mode, audio);
+                v.since = started.since;
+                self.voice = Some(v);
+                Ok(json!({
+                    "session_id": started.id, "since": started.since,
+                    "mode": mode, "audio": audio,
+                }))
             }
             "voice.stop" => {
                 self.live_client().stop();

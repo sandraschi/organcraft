@@ -28,7 +28,8 @@ pub enum AudioMode {
     Headphones,
 }
 
-/// Read-only tools offered in every mode.
+/// Tools offered in every mode: read-only, plus the two that only make things quieter
+/// (`player.stop`, `engine.panic`), so he can stop the organ in a plain conversation too.
 pub const TALK_TOOLS: &[&str] = &[
     "craft.status",
     "organ.console",
@@ -44,13 +45,17 @@ pub const TALK_TOOLS: &[&str] = &[
     "temperament.table",
     "organcraft.skill_list",
     "organcraft.skill_read",
+    "player.stop",
+    "engine.panic",
 ];
+
+/// The only tools in `TALK_TOOLS` that change something: both make the organ quieter.
+pub const TALK_STOP_TOOLS: &[&str] = &["player.stop", "engine.panic"];
 
 /// Tools added in `AmSpieltisch` mode.
 pub const PLAY_EXTRA_TOOLS: &[&str] = &[
     "demo.play",
     "midi.play",
-    "player.stop",
     "player.pause",
     "player.tempo",
     "registration.apply",
@@ -60,8 +65,12 @@ pub const PLAY_EXTRA_TOOLS: &[&str] = &[
     "tremulant.set",
     "enclosure.set",
     "key.play",
-    "engine.panic",
 ];
+
+/// Halting is always allowed and never asked about, in either mode.
+const STOP_RULE: &str =
+    "Anhalten ist immer erlaubt: Sagt der Nutzer Stopp, oder klingt etwas falsch, \
+     halte sofort an (player_stop oder engine_panic), ohne vorher zu fragen.";
 
 fn ids_for(mode: VoiceMode) -> Vec<&'static str> {
     let mut ids: Vec<&'static str> = TALK_TOOLS.to_vec();
@@ -111,7 +120,7 @@ pub fn voice_system_prompt(state: &str, mode: VoiceMode) -> String {
         "Deine Stimme ist tief, ruhig und unhastig (Vorgabe: {style}). "
     ));
     p.push_str("Bevor du ein Werkzeug aufrufst, das lange dauert, sage ein kurzes Wort, etwa dass du es gleich tust. ");
-    p.push_str(&format!("{}\n", mode_rules(mode)));
+    p.push_str(&format!("{} {STOP_RULE}\n", mode_rules(mode)));
     p
 }
 
@@ -120,13 +129,11 @@ fn mode_rules(mode: VoiceMode) -> &'static str {
         VoiceMode::Gespraech => {
             "GESPRÄCH. Du darfst mit deinen Werkzeugen nachschlagen (Zustand, Stücke, Registrierungen, Wissen), \
              dann beschreiben, erklären und Vorschläge machen, aber du darfst nichts spielen und nichts ändern; \
-             in diesem Modus stehen dir nur Werkzeuge zum Nachschlagen zur Verfügung."
+             in diesem Modus stehen dir nur Werkzeuge zum Nachschlagen und zum Anhalten zur Verfügung."
         }
         VoiceMode::AmSpieltisch => {
             "AM SPIELTISCH. Frage, bevor du etwas spielst oder am Spieltisch änderst, \
-             und handle erst nach einem klaren Ja des Nutzers. Ohne dieses Ja bleibst du bei Vorschlägen. \
-             Anhalten ist davon ausgenommen: Sagt der Nutzer Stopp, oder klingt etwas falsch, \
-             halte sofort an (player_stop oder engine_panic), ohne vorher zu fragen."
+             und handle erst nach einem klaren Ja des Nutzers. Ohne dieses Ja bleibst du bei Vorschlägen."
         }
     }
 }
@@ -134,7 +141,7 @@ fn mode_rules(mode: VoiceMode) -> &'static str {
 /// One German line sent to the model when the mode is switched.
 pub fn mode_note(mode: VoiceMode) -> String {
     match mode {
-        VoiceMode::Gespraech => "Der Nutzer hat auf Gespräch umgestellt: Du darfst weiterhin mit deinen Werkzeugen nachschlagen, erklären und vorschlagen, aber nichts spielen und nichts ändern.".to_string(),
+        VoiceMode::Gespraech => "Der Nutzer hat auf Gespräch umgestellt: Du darfst weiterhin mit deinen Werkzeugen nachschlagen, erklären und vorschlagen, aber nichts spielen und nichts ändern. Sagt der Nutzer Stopp, halte sofort an.".to_string(),
         VoiceMode::AmSpieltisch => "Der Nutzer hat auf Am Spieltisch umgestellt: Du darfst spielen und die Registrierung ändern, aber erst nach einem klaren Ja.".to_string(),
     }
 }
@@ -146,6 +153,27 @@ pub fn mode_note(mode: VoiceMode) -> String {
 /// Every call to SpeechCraft is bounded by this, so a dead or hanging SpeechCraft never freezes us.
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const NO_ANSWER: &str = "SpeechCraft antwortet nicht";
+/// The app name OrganCraft starts sessions under.
+const APP: &str = "organcraft";
+
+fn busy_with(owner: &str) -> String {
+    format!("SpeechCraft spricht schon mit {owner}")
+}
+
+/// A start SpeechCraft accepted: the session id and the event cursor to poll from. The
+/// session is not up yet; its `session started` (or `ended`) event follows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    pub id: String,
+    pub since: u64,
+}
+
+/// True when a failed start may have left a conversation of ours running in SpeechCraft
+/// (no answer in time, or SpeechCraft says it already talks with OrganCraft): then the window
+/// offers to end it.
+pub fn offers_cleanup(err: &str) -> bool {
+    err == NO_ANSWER || err == busy_with(APP)
+}
 
 /// Starts and controls the live voice session that SpeechCraft runs, over local HTTP.
 #[derive(Clone)]
@@ -191,7 +219,7 @@ impl LiveClient {
         match status {
             200..=299 => Ok(v),
             409 => Err(match v["owner"].as_str() {
-                Some(owner) => format!("SpeechCraft spricht schon mit {owner}"),
+                Some(owner) => busy_with(owner),
                 None => v["error"].as_str().map_or_else(
                     || format!("SpeechCraft meldet HTTP {status}"),
                     str::to_owned,
@@ -214,16 +242,17 @@ impl LiveClient {
         })
     }
 
-    /// Start a session; returns the session id.
+    /// Ask SpeechCraft to start a session. It answers at once (202; 200 from older versions)
+    /// and connects afterwards, so this stays within the 2 s bound.
     pub fn start(
         &self,
         tool_port: u16,
         state: &str,
         mode: VoiceMode,
         audio: AudioMode,
-    ) -> Result<String, String> {
+    ) -> Result<Started, String> {
         let body = json!({
-            "app": "organcraft",
+            "app": APP,
             "system_instruction": voice_system_prompt(state, mode),
             "voice": "Algenib",
             "tools": voice_tools(),
@@ -232,10 +261,30 @@ impl LiveClient {
             "audio_mode": audio,
         });
         let v = self.call_ok("/api/v1/live/start", Some(&body))?;
-        v["session_id"]
+        let id = v["session_id"]
             .as_str()
             .map(str::to_owned)
-            .ok_or_else(|| "SpeechCraft lieferte keine Sitzung".to_string())
+            .ok_or_else(|| "SpeechCraft lieferte keine Sitzung".to_string())?;
+        Ok(Started {
+            id,
+            since: v["since"].as_u64().unwrap_or(0),
+        })
+    }
+
+    /// SpeechCraft's live status object.
+    pub fn status(&self) -> Result<Value, String> {
+        self.call_ok("/api/v1/live/status", None)
+    }
+
+    /// End SpeechCraft's running session only if OrganCraft owns it; true when one was ended.
+    pub fn stop_if_ours(&self) -> Result<bool, String> {
+        let st = self.status()?;
+        if st["active"] == true && st["app"] == APP {
+            self.stop();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     /// Fire and forget.
@@ -360,10 +409,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn talk_tools_are_all_read_only() {
+    fn talk_tools_are_read_only_except_the_two_that_stop() {
         for id in TALK_TOOLS {
             let spec = catalog().iter().find(|c| c.id == *id).unwrap();
+            if TALK_STOP_TOOLS.contains(id) {
+                continue;
+            }
             assert!(spec.read_only(), "{id} changes something");
+        }
+        for id in TALK_STOP_TOOLS {
+            assert!(TALK_TOOLS.contains(id), "{id} not offered in Gespraech");
+            assert!(!PLAY_EXTRA_TOOLS.contains(id), "{id} listed twice");
         }
     }
 
@@ -393,7 +449,8 @@ pub(crate) mod tests {
     #[test]
     fn allowed_names_follow_the_mode() {
         let talk = allowed_names(VoiceMode::Gespraech);
-        assert_eq!(talk.len(), 14);
+        assert_eq!(talk.len(), 16);
+        assert_eq!(PLAY_EXTRA_TOOLS.len(), 11);
         for id in PLAY_EXTRA_TOOLS {
             assert!(!talk.contains(&crate::chat::tool_name(id)));
         }
@@ -413,6 +470,11 @@ pub(crate) mod tests {
         assert!(!g.contains("erst nach einem klaren Ja"));
         assert!(g.contains("mit deinen Werkzeugen nachschlagen"));
         assert!(mode_note(VoiceMode::Gespraech).contains("nachschlagen"));
+        assert!(
+            g.contains("halte sofort an"),
+            "stopping is allowed in Gespraech too"
+        );
+        assert!(mode_note(VoiceMode::Gespraech).contains("halte sofort an"));
         assert!(!g.contains('\u{2014}'));
         assert!(!mode_note(VoiceMode::Gespraech).contains('\u{2014}'));
     }
@@ -498,11 +560,21 @@ pub(crate) mod tests {
 
     #[test]
     fn start_posts_session_parameters() {
-        let (base, seen) = fake(200, r#"{"success":true,"session_id":"s1"}"#, false);
-        let id = LiveClient::new(&base)
+        let (base, seen) = fake(
+            202,
+            r#"{"success":true,"session_id":"s1","since":41}"#,
+            false,
+        );
+        let started = LiveClient::new(&base)
             .start(4242, "state", VoiceMode::Gespraech, AudioMode::Speaker)
             .unwrap();
-        assert_eq!(id, "s1");
+        assert_eq!(
+            started,
+            Started {
+                id: "s1".into(),
+                since: 41
+            }
+        );
         let seen = seen.lock().unwrap();
         let (line, b) = &seen[0];
         assert!(line.starts_with("POST /api/v1/live/start"));
@@ -511,7 +583,7 @@ pub(crate) mod tests {
         assert_eq!(b["voice"], "Algenib");
         assert_eq!(b["audio_mode"], "speaker");
         assert_eq!(b["tools"].as_array().unwrap().len(), 27);
-        assert_eq!(b["allowed_tools"].as_array().unwrap().len(), 14);
+        assert_eq!(b["allowed_tools"].as_array().unwrap().len(), 16);
         assert!(!b["system_instruction"].as_str().unwrap().is_empty());
     }
 
@@ -526,6 +598,42 @@ pub(crate) mod tests {
             .start(1, "s", VoiceMode::Gespraech, AudioMode::Headphones)
             .unwrap_err();
         assert_eq!(e, "SpeechCraft spricht schon mit smbcraft");
+    }
+
+    #[test]
+    fn start_200_from_an_older_speechcraft_still_works() {
+        let (base, _) = fake(200, r#"{"success":true,"session_id":"s2"}"#, false);
+        let started = LiveClient::new(&base)
+            .start(1, "s", VoiceMode::Gespraech, AudioMode::Speaker)
+            .unwrap();
+        assert_eq!(started.id, "s2");
+        assert_eq!(started.since, 0);
+    }
+
+    #[test]
+    fn cleanup_is_offered_only_when_our_own_session_may_still_run() {
+        assert!(offers_cleanup("SpeechCraft antwortet nicht"));
+        assert!(offers_cleanup("SpeechCraft spricht schon mit organcraft"));
+        assert!(!offers_cleanup("SpeechCraft spricht schon mit smbcraft"));
+        assert!(!offers_cleanup("kein Schluessel"));
+    }
+
+    #[test]
+    fn stop_if_ours_leaves_another_apps_session_alone() {
+        let (base, seen) = fake(200, r#"{"active":true,"app":"smbcraft"}"#, false);
+        assert!(!LiveClient::new(&base).stop_if_ours().unwrap());
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().all(|(l, _)| !l.contains("/live/stop")));
+    }
+
+    #[test]
+    fn stop_if_ours_stops_an_organcraft_session() {
+        let (base, seen) = fake(200, r#"{"active":true,"app":"organcraft"}"#, false);
+        assert!(LiveClient::new(&base).stop_if_ours().unwrap());
+        let seen = seen.lock().unwrap();
+        assert!(seen
+            .iter()
+            .any(|(l, _)| l.starts_with("POST /api/v1/live/stop")));
     }
 
     #[test]

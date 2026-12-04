@@ -11,6 +11,8 @@ pub(crate) struct Skin {
     pub text: Color32,
     pub muted: Color32,
     pub accent: Color32,
+    /// Error and warning text; at least 4.5:1 on the panel band.
+    pub error: Color32,
     pub knob_on: Color32,
     pub knob_off: Color32,
     pub knob_ring: Color32,
@@ -37,6 +39,7 @@ pub(crate) const SKINS: [Skin; 3] = [
         text: rgb(243, 232, 205),
         muted: rgb(196, 174, 138),
         accent: rgb(218, 178, 62),
+        error: rgb(255, 128, 112),
         knob_on: rgb(252, 246, 228),
         knob_off: rgb(170, 152, 122),
         knob_ring: rgb(24, 15, 10),
@@ -57,6 +60,7 @@ pub(crate) const SKINS: [Skin; 3] = [
         text: rgb(238, 240, 244),
         muted: rgb(170, 176, 188),
         accent: rgb(96, 176, 255),
+        error: rgb(255, 122, 122),
         knob_on: rgb(236, 240, 248),
         knob_off: rgb(150, 156, 170),
         knob_ring: rgb(8, 9, 12),
@@ -77,6 +81,7 @@ pub(crate) const SKINS: [Skin; 3] = [
         text: rgb(18, 18, 18),
         muted: rgb(62, 58, 50),
         accent: rgb(150, 84, 0),
+        error: rgb(170, 24, 24),
         knob_on: rgb(255, 255, 255),
         knob_off: rgb(196, 192, 182),
         knob_ring: rgb(40, 36, 30),
@@ -154,7 +159,7 @@ pub(crate) fn contrast(a: Color32, b: Color32) -> f32 {
 }
 
 /// Every pair of text and background a skin actually draws, with a name for reports.
-pub(crate) fn text_pairs(s: &Skin) -> [(&'static str, Color32, Color32); 7] {
+pub(crate) fn text_pairs(s: &Skin) -> [(&'static str, Color32, Color32); 8] {
     [
         ("text on panel", s.text, s.band),
         ("text on console", s.text, s.bg),
@@ -163,6 +168,7 @@ pub(crate) fn text_pairs(s: &Skin) -> [(&'static str, Color32, Color32); 7] {
         ("drawn knob label", s.knob_text, s.knob_on),
         ("retired knob label", s.knob_text, s.knob_off),
         ("accent on panel", s.accent, s.band),
+        ("error on panel", s.error, s.band),
     ]
 }
 
