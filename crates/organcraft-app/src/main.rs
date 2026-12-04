@@ -502,9 +502,14 @@ impl OrganCraftApp {
         let (generals_set, stepper_index, stepper_count, can_undo, can_redo) =
             self.session.combo_summary();
         let setter_active = self.setter_active;
-        self.session
-            .engine()
-            .map_or_else(Snapshot::default, |e| Snapshot {
+        self.session.engine().map_or_else(Snapshot::default, |e| {
+            let (temp, a4_hz, _) = e.tuning();
+            let tw = e.tonewheel_state();
+            let temperament = serde_json::to_value(temp)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "equal".to_owned());
+            Snapshot {
                 stops: e.stops(),
                 manuals: e.manuals(),
                 couplers: e.couplers(),
@@ -518,7 +523,16 @@ impl OrganCraftApp {
                 can_undo,
                 can_redo,
                 reverb_wet: e.reverb().0,
-            })
+                temperament,
+                a4_hz,
+                tw_enabled: tw.enabled,
+                tw_drawbars: tw.drawbars,
+                tw_rotary_fast: tw.rotary_fast,
+                tw_perc_on: tw.perc_on,
+                tw_perc_third: tw.perc_third,
+                tw_drive: tw.drive,
+            }
+        })
     }
 
     fn apply_appearance(&mut self, ctx: &egui::Context) {
@@ -1014,6 +1028,33 @@ impl OrganCraftApp {
                         "organ.reverb",
                         &json!({ "wet": f64::from(v).clamp(0.0, 1.0) }),
                     );
+                }
+                Act::ReverbPreset(name) => {
+                    self.exec("organ.reverb", &json!({ "preset": name }));
+                }
+                Act::Tuning(temp, a4_hz) => {
+                    self.exec(
+                        "organ.tuning",
+                        &json!({ "temperament": temp, "a4_hz": a4_hz }),
+                    );
+                }
+                Act::TwMode(on) => {
+                    self.exec("tonewheel.mode", &json!({ "on": on }));
+                }
+                Act::TwDrawbar(i, pos) => {
+                    self.exec("tonewheel.drawbar", &json!({ "index": i, "position": pos }));
+                }
+                Act::TwRotary(fast) => {
+                    self.exec("tonewheel.rotary", &json!({ "fast": fast }));
+                }
+                Act::TwPerc(on, third) => {
+                    self.exec(
+                        "tonewheel.percussion",
+                        &json!({ "on": on, "third": third, "fast": true }),
+                    );
+                }
+                Act::TwDrive(d) => {
+                    self.exec("tonewheel.drive", &json!({ "drive": f64::from(d) }));
                 }
                 Act::AllStops(on) => {
                     self.exec("stop.set_all", &json!({ "on": on }));

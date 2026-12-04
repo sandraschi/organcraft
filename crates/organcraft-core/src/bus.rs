@@ -81,6 +81,7 @@ const READ_ONLY: &[&str] = &[
     "combo.list",
     "audio.devices",
     "midi.map_list",
+    "tonewheel.state",
     "capture.tiers",
     "capture.plan",
     "capture.inputs",
@@ -218,6 +219,23 @@ const CATALOG: &[CommandSpec] = &[
         ("cancel", "boolean", false, "If true, cancel any armed MIDI learn."),
     ] },
     CommandSpec { id: "midi.map_clear", label: "Clear all learned MIDI CC bindings.", needs_organ: false, params: &[] },
+    CommandSpec { id: "tonewheel.state", label: "Current state of the built-in Hammond tonewheel + Doppler Leslie synth.", needs_organ: false, params: &[] },
+    CommandSpec { id: "tonewheel.mode", label: "Enable or disable the built-in Hammond tonewheel + Doppler Leslie synth (works with or without a pipe organ loaded).", needs_organ: false, params: &[ON] },
+    CommandSpec { id: "tonewheel.drawbar", label: "Set one tonewheel drawbar (index 0..8 for 16' to 1', position 0..8).", needs_organ: false, params: &[
+        INDEX,
+        ("position", "integer", true, "Drawbar position 0 (in) to 8 (full out)."),
+    ] },
+    CommandSpec { id: "tonewheel.rotary", label: "Switch Leslie rotary cabinet speed (fast = true, slow = false).", needs_organ: false, params: &[
+        ("fast", "boolean", true, "True for fast tremolo rotor, false for slow chorale."),
+    ] },
+    CommandSpec { id: "tonewheel.percussion", label: "Configure B3 single-trigger harmonic percussion (2nd or 3rd harmonic, fast or slow decay).", needs_organ: false, params: &[
+        ON,
+        ("third", "boolean", false, "True for 3rd harmonic, false for 2nd (default false)."),
+        ("fast", "boolean", false, "True for fast decay, false for slow (default true)."),
+    ] },
+    CommandSpec { id: "tonewheel.drive", label: "Set warm tube preamp overdrive (0.0 clean to 1.0 rock saturation).", needs_organ: false, params: &[
+        ("drive", "number", true, "Overdrive amount 0.0 to 1.0."),
+    ] },
     CommandSpec { id: "key.press", label: "Hold a key down until key.release or engine.panic.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.release", label: "Release a held key.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.play", label: "Press a key, hold it, release it, and report the level heard while it was held.", needs_organ: true, params: &[
@@ -1241,6 +1259,56 @@ impl Session {
                 }
                 Ok(json!({ "cleared": true }))
             }
+            "tonewheel.state" => {
+                let st = self
+                    .engine
+                    .as_ref()
+                    .map(Engine::tonewheel_state)
+                    .unwrap_or_default();
+                Ok(serde_json::to_value(st)?)
+            }
+            "tonewheel.mode" => {
+                let on = p_bool(p, "on")?;
+                let e = self.start_engine()?;
+                e.set_tonewheel_mode(on);
+                Ok(serde_json::to_value(e.tonewheel_state())?)
+            }
+            "tonewheel.drawbar" => {
+                let i = p_index(p, "index", 9, "drawbar")?;
+                let pos = p
+                    .get("position")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| bad("missing 'position'"))?;
+                if pos > 8 {
+                    return Err(bad("'position' must be 0 to 8"));
+                }
+                let e = self.start_engine()?;
+                e.set_tonewheel_drawbar(i, pos as u8);
+                Ok(serde_json::to_value(e.tonewheel_state())?)
+            }
+            "tonewheel.rotary" => {
+                let fast = p_bool(p, "fast")?;
+                let e = self.start_engine()?;
+                e.set_tonewheel_rotary(fast);
+                Ok(serde_json::to_value(e.tonewheel_state())?)
+            }
+            "tonewheel.percussion" => {
+                let on = p_bool(p, "on")?;
+                let third = p.get("third").and_then(Value::as_bool).unwrap_or(false);
+                let fast = p.get("fast").and_then(Value::as_bool).unwrap_or(true);
+                let e = self.start_engine()?;
+                e.set_tonewheel_percussion(on, third, fast);
+                Ok(serde_json::to_value(e.tonewheel_state())?)
+            }
+            "tonewheel.drive" => {
+                let drive = p_f64(p, "drive")?;
+                if !(0.0..=1.0).contains(&drive) {
+                    return Err(bad("'drive' must be between 0.0 and 1.0"));
+                }
+                let e = self.start_engine()?;
+                e.set_tonewheel_drive(drive as f32);
+                Ok(serde_json::to_value(e.tonewheel_state())?)
+            }
             "key.press" | "key.release" => {
                 let e = self.organ()?;
                 let m = p_index(p, "manual", e.manuals().len(), "manual")?;
@@ -1318,11 +1386,7 @@ impl Session {
                     .and_then(Value::as_str)
                     .unwrap_or("OrganCraft");
                 let (entries, bytes) = crate::builder::package_orgue(
-                    &organ_dir,
-                    organ_file,
-                    church,
-                    builder,
-                    &out_path,
+                    &organ_dir, organ_file, church, builder, &out_path,
                 )?;
                 Ok(json!({ "out_path": out_path, "entries": entries, "bytes": bytes }))
             }
@@ -1330,10 +1394,7 @@ impl Session {
                 let path = p_path(p)?;
                 let out_dir = PathBuf::from(p_str(p, "out_dir")?);
                 let first_midi = p_note(p, "first_midi")?;
-                let threshold = p
-                    .get("threshold")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.01) as f32;
+                let threshold = p.get("threshold").and_then(Value::as_f64).unwrap_or(0.01) as f32;
                 let write_markers = p
                     .get("write_markers")
                     .and_then(Value::as_bool)

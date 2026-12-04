@@ -129,33 +129,70 @@ pub fn tonewheel_frequency_hz(index: usize) -> f64 {
     20.0 * (num / den) * f64::from(octave + 1).exp2()
 }
 
-/// 91 free-running sine generators using mechanical gear-ratio pitches, mixed through nine drawbars.
+/// 91 free-running sine generators using mechanical gear-ratio pitches, mixed through nine
+/// drawbars, with B3 single-trigger 2nd/3rd harmonic percussion, key-click, and warm tube drive.
 #[derive(Debug, Clone)]
 pub struct TonewheelEngine {
+    sample_rate: f32,
     phases: [f32; TONEWHEELS],
     increments: [f32; TONEWHEELS],
     drawbars: [u8; DRAWBARS],
     active_keys: [bool; 128],
+    held_count: usize,
+    perc_on: bool,
+    perc_third: bool,
+    perc_fast: bool,
+    perc_env: f32,
+    click_env: f32,
+    click_rng: u32,
+    drive: f32,
 }
 
 impl TonewheelEngine {
     pub fn new(sample_rate: f32) -> Self {
+        let sr = sample_rate.max(1.0);
         let mut increments = [0.0f32; TONEWHEELS];
         for (i, inc) in increments.iter_mut().enumerate() {
             let hz = tonewheel_frequency_hz(i) as f32;
-            *inc = TAU * hz / sample_rate.max(1.0);
+            *inc = TAU * hz / sr;
         }
         Self {
+            sample_rate: sr,
             phases: [0.0; TONEWHEELS],
             increments,
             drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
             active_keys: [false; 128],
+            held_count: 0,
+            perc_on: false,
+            perc_third: false,
+            perc_fast: true,
+            perc_env: 0.0,
+            click_env: 0.0,
+            click_rng: 0x1234_5678,
+            drive: 0.0,
         }
     }
 
     pub fn set_key(&mut self, note: u8, active: bool) {
         if let Some(k) = self.active_keys.get_mut(usize::from(note)) {
+            if *k == active {
+                return;
+            }
+            let was_empty = self.held_count == 0;
             *k = active;
+            if active {
+                self.held_count += 1;
+                // B3 percussion is single-trigger: fires when the first key goes down.
+                if was_empty && self.perc_on {
+                    self.perc_env = 1.0;
+                }
+                // Subtle mechanical busbar key-click on every key-down when any drawbar is out.
+                if self.drawbars.iter().any(|&d| d > 0) {
+                    self.click_env = 1.0;
+                }
+            } else {
+                self.held_count = self.held_count.saturating_sub(1);
+            }
         }
     }
 
@@ -163,6 +200,21 @@ impl TonewheelEngine {
         if let Some(d) = self.drawbars.get_mut(index) {
             *d = position.min(8);
         }
+    }
+
+    /// Configure B3 single-trigger harmonic percussion (`third`: 3rd harmonic vs 2nd; `fast`: short decay).
+    pub fn set_percussion(&mut self, on: bool, third: bool, fast: bool) {
+        self.perc_on = on;
+        self.perc_third = third;
+        self.perc_fast = fast;
+        if !on {
+            self.perc_env = 0.0;
+        }
+    }
+
+    /// Set warm tube preamp overdrive (`0.0` = clean, `1.0` = saturated rock organ).
+    pub fn set_drive(&mut self, drive: f32) {
+        self.drive = drive.clamp(0.0, 1.0);
     }
 
     /// Wheel index for a key and drawbar, folded back by octaves at both ends of the generator.
@@ -184,6 +236,12 @@ impl TonewheelEngine {
                 *p -= TAU;
             }
         }
+        if self.held_count == 0 {
+            self.perc_env = 0.0;
+            self.click_env = 0.0;
+            return 0.0;
+        }
+        let perc_bar = if self.perc_third { 4 } else { 3 };
         let mut mix = 0.0f32;
         for note in LOWEST_KEY..LOWEST_KEY + 61 {
             if !self.active_keys[usize::from(note)] {
@@ -195,6 +253,34 @@ impl TonewheelEngine {
                         * 0.05;
                 }
             }
+            if self.perc_env > 1e-4 {
+                mix += self.phases[Self::wheel_for(note, perc_bar)].sin() * self.perc_env * 0.06;
+            }
+        }
+        if self.perc_env > 0.0 {
+            let tau_s = if self.perc_fast { 0.18 } else { 0.45 };
+            self.perc_env *= (-1.0 / (tau_s * self.sample_rate)).exp();
+            if self.perc_env < 1e-5 {
+                self.perc_env = 0.0;
+            }
+        }
+        if self.click_env > 0.0 {
+            self.click_rng = self
+                .click_rng
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            let noise = ((self.click_rng >> 8) as f32 / 8_388_608.0) - 1.0;
+            mix += noise * self.click_env * 0.015;
+            self.click_env *= (-1.0 / (0.0025 * self.sample_rate)).exp();
+            if self.click_env < 1e-4 {
+                self.click_env = 0.0;
+            }
+        }
+        if self.drive > 1e-4 {
+            let d = self.drive;
+            let bias = 0.08 * d;
+            let g = 1.0 + d * 6.0;
+            mix = ((mix * g + bias).tanh() - bias.tanh()) / (1.0 + d * 1.6);
         }
         mix
     }
@@ -268,6 +354,9 @@ impl DualRotorCabinet {
         // 800 Hz 1-pole complementary crossover: low -> bass drum, high -> treble horn.
         let xover_alpha = 1.0 - (-TAU * 800.0 / sr).exp();
         self.xover_lp += xover_alpha * (input - self.xover_lp);
+        if self.xover_lp.abs() < 1e-20 {
+            self.xover_lp = 0.0;
+        }
         let low = self.xover_lp;
         let high = input - low;
 
@@ -294,7 +383,11 @@ impl DualRotorCabinet {
         let d_amp_l = 0.80 + 0.20 * self.drum_phase.cos();
         let d_amp_r = 0.80 - 0.20 * self.drum_phase.cos();
 
-        (h_l * h_amp_l + d_l * d_amp_l, h_r * h_amp_r + d_r * d_amp_r)
+        let flush = |v: f32| if v.abs() < 1e-20 { 0.0 } else { v };
+        (
+            flush(h_l * h_amp_l + d_l * d_amp_l),
+            flush(h_r * h_amp_r + d_r * d_amp_r),
+        )
     }
 }
 
@@ -371,6 +464,9 @@ mod tests {
             let (l, r) = c.process_sample(x, sr);
             max_diff = max_diff.max((l - r).abs());
         }
-        assert!(max_diff > 0.3, "expected strong stereo Doppler spread, got {max_diff}");
+        assert!(
+            max_diff > 0.3,
+            "expected strong stereo Doppler spread, got {max_diff}"
+        );
     }
 }

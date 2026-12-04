@@ -14,6 +14,7 @@ use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::reverb::ChurchReverb;
 use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, Sampler};
+use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
 use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -51,6 +52,48 @@ enum Msg {
         room_size: f32,
         damping: f32,
     },
+    TwMode(bool),
+    TwKey {
+        note: u8,
+        down: bool,
+    },
+    TwDrawbar {
+        index: usize,
+        position: u8,
+    },
+    TwRotary(bool),
+    TwPercussion {
+        on: bool,
+        third: bool,
+        fast: bool,
+    },
+    TwDrive(f32),
+}
+
+/// Snapshot of the built-in Hammond tonewheel + Doppler Leslie state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TonewheelState {
+    pub enabled: bool,
+    pub drawbars: [u8; DRAWBARS],
+    pub rotary_fast: bool,
+    pub perc_on: bool,
+    pub perc_third: bool,
+    pub perc_fast: bool,
+    pub drive: f32,
+}
+
+impl Default for TonewheelState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
+            rotary_fast: false,
+            perc_on: false,
+            perc_third: false,
+            perc_fast: true,
+            drive: 0.0,
+        }
+    }
 }
 
 /// What loading an organ actually did.
@@ -437,6 +480,7 @@ struct Control {
     a4_hz: f64,
     transpose: i8,
     reverb: (f32, f32, f32),
+    tonewheel: TonewheelState,
     midi_map: crate::midi_map::MidiMap,
     learn_target: Option<crate::midi_map::MidiTarget>,
     dropped: u64,
@@ -444,9 +488,8 @@ struct Control {
 
 impl Control {
     fn empty(tx: rtrb::Producer<Msg>, trash_rx: rtrb::Consumer<Arc<PipeSample>>) -> Self {
-        let midi_map = crate::midi_map::MidiMap::load_or_default(
-            &crate::midi_map::MidiMap::default_path(),
-        );
+        let midi_map =
+            crate::midi_map::MidiMap::load_or_default(&crate::midi_map::MidiMap::default_path());
         Self {
             organ: None,
             tx,
@@ -461,6 +504,7 @@ impl Control {
             a4_hz: 440.0,
             transpose: 0,
             reverb: (0.0, 0.87, 0.45),
+            tonewheel: TonewheelState::default(),
             midi_map,
             learn_target: None,
             dropped: 0,
@@ -625,6 +669,15 @@ impl Control {
 
     fn key(&mut self, manual: usize, note: u8, down: bool) {
         let n = usize::from(note & 0x7F);
+        if self.tonewheel.enabled {
+            self.push(Msg::TwKey {
+                note: n as u8,
+                down,
+            });
+            if self.organ.is_none() {
+                return;
+            }
+        }
         let Some(held) = self.held.get_mut(manual) else {
             return;
         };
@@ -766,15 +819,28 @@ impl Control {
         match status & 0xF0 {
             0x90 | 0x80 => {
                 let down = status & 0xF0 == 0x90 && data2 > 0;
+                if self.tonewheel.enabled {
+                    self.push(Msg::TwKey {
+                        note: *data1 & 0x7F,
+                        down,
+                    });
+                }
                 if let Some(manual) = self.manual_for_channel(channel) {
                     self.key(manual, *data1, down);
                 }
             }
             0xB0 => {
                 let cc = *data1 & 0x7F;
+                if cc == 1 && self.tonewheel.enabled {
+                    let fast = data2 >= 64;
+                    self.tonewheel.rotary_fast = fast;
+                    self.push(Msg::TwRotary(fast));
+                }
                 if let Some(target) = self.learn_target.take() {
                     self.midi_map.bind(Some(channel), cc, target);
-                    let _ = self.midi_map.save(&crate::midi_map::MidiMap::default_path());
+                    let _ = self
+                        .midi_map
+                        .save(&crate::midi_map::MidiMap::default_path());
                 }
                 let targets = self.midi_map.targets_for_cc(channel, cc);
                 if !targets.is_empty() {
@@ -924,9 +990,7 @@ impl Engine {
     /// List all available system audio output devices.
     pub fn audio_devices() -> Vec<AudioDeviceInfo> {
         let host = cpal::default_host();
-        let default_name = host
-            .default_output_device()
-            .and_then(|d| d.name().ok());
+        let default_name = host.default_output_device().and_then(|d| d.name().ok());
         let Ok(devices) = host.output_devices() else {
             return Vec::new();
         };
@@ -960,10 +1024,7 @@ impl Engine {
             Some(want) if !want.trim().is_empty() => host
                 .output_devices()
                 .map_err(|e| CoreError::Audio(e.to_string()))?
-                .find(|d| {
-                    d.name()
-                        .is_ok_and(|n| n.eq_ignore_ascii_case(want.trim()))
-                })
+                .find(|d| d.name().is_ok_and(|n| n.eq_ignore_ascii_case(want.trim())))
                 .ok_or_else(|| CoreError::Audio(format!("audio device not found: {want}")))?,
             _ => host
                 .default_output_device()
@@ -995,8 +1056,12 @@ impl Engine {
         let sh = shared.clone();
         let mut sampler = Sampler::new(VOICES, sample_rate as f32);
         let mut reverb = ChurchReverb::new(sample_rate as f32);
+        let mut tonewheel = TonewheelEngine::new(sample_rate as f32);
+        let mut cabinet = DualRotorCabinet::default();
+        let mut tw_enabled = false;
         let mut scratch = vec![0.0f32; 2 * 8192];
         let ch = usize::from(channels.max(1));
+        let sr_f = sample_rate as f32;
         let stream = dev
             .build_output_stream(
                 &stream_cfg,
@@ -1009,7 +1074,12 @@ impl Engine {
                                 }
                             }
                             Msg::Off { id } => sampler.note_off(id),
-                            Msg::AllOff => sampler.all_off(),
+                            Msg::AllOff => {
+                                sampler.all_off();
+                                for n in 0..128u8 {
+                                    tonewheel.set_key(n, false);
+                                }
+                            }
                             Msg::Group {
                                 group,
                                 gain,
@@ -1034,6 +1104,23 @@ impl Engine {
                             } => {
                                 reverb.set_params(wet, room_size, damping);
                             }
+                            Msg::TwMode(on) => {
+                                tw_enabled = on;
+                                if !on {
+                                    for n in 0..128u8 {
+                                        tonewheel.set_key(n, false);
+                                    }
+                                }
+                            }
+                            Msg::TwKey { note, down } => tonewheel.set_key(note, down),
+                            Msg::TwDrawbar { index, position } => {
+                                tonewheel.set_drawbar(index, position);
+                            }
+                            Msg::TwRotary(fast) => cabinet.set_fast(fast),
+                            Msg::TwPercussion { on, third, fast } => {
+                                tonewheel.set_percussion(on, third, fast);
+                            }
+                            Msg::TwDrive(d) => tonewheel.set_drive(d),
                         }
                     }
                     let master = f32::from_bits(sh.master_bits.load(Ordering::Relaxed));
@@ -1046,6 +1133,14 @@ impl Engine {
                         voices = sampler.process_retiring(mix, |retired| {
                             let _ = trash_tx.push(retired);
                         });
+                        if tw_enabled {
+                            for frame in mix.as_chunks_mut::<2>().0 {
+                                let mono = tonewheel.process_sample();
+                                let (tl, tr) = cabinet.process_sample(mono, sr_f);
+                                frame[0] += tl * 1.5;
+                                frame[1] += tr * 1.5;
+                            }
+                        }
                         reverb.process(mix);
                         for (out, m) in block.chunks_exact_mut(ch).zip(mix.as_chunks::<2>().0) {
                             let (l, r) = (soft_limit(m[0] * master), soft_limit(m[1] * master));
@@ -1342,7 +1437,12 @@ impl Engine {
     }
 
     /// Current MIDI CC bindings and any armed learn target.
-    pub fn midi_map(&self) -> (crate::midi_map::MidiMap, Option<crate::midi_map::MidiTarget>) {
+    pub fn midi_map(
+        &self,
+    ) -> (
+        crate::midi_map::MidiMap,
+        Option<crate::midi_map::MidiTarget>,
+    ) {
         let c = lock(&self.control);
         (c.midi_map.clone(), c.learn_target)
     }
@@ -1352,6 +1452,55 @@ impl Engine {
         let mut c = lock(&self.control);
         c.midi_map.clear();
         let _ = c.midi_map.save(&crate::midi_map::MidiMap::default_path());
+    }
+
+    /// Snapshot of the built-in Hammond tonewheel + Doppler Leslie state.
+    pub fn tonewheel_state(&self) -> TonewheelState {
+        lock(&self.control).tonewheel.clone()
+    }
+
+    /// Enable or disable the built-in Hammond tonewheel + Doppler Leslie synth.
+    pub fn set_tonewheel_mode(&self, enabled: bool) {
+        let mut c = lock(&self.control);
+        c.tonewheel.enabled = enabled;
+        c.push(Msg::TwMode(enabled));
+    }
+
+    /// Set one tonewheel drawbar (`0..9`, position `0..=8`).
+    pub fn set_tonewheel_drawbar(&self, index: usize, position: u8) {
+        if index < DRAWBARS {
+            let mut c = lock(&self.control);
+            let pos = position.min(8);
+            c.tonewheel.drawbars[index] = pos;
+            c.push(Msg::TwDrawbar {
+                index,
+                position: pos,
+            });
+        }
+    }
+
+    /// Switch Leslie rotary cabinet speed (`true` = fast, `false` = slow).
+    pub fn set_tonewheel_rotary(&self, fast: bool) {
+        let mut c = lock(&self.control);
+        c.tonewheel.rotary_fast = fast;
+        c.push(Msg::TwRotary(fast));
+    }
+
+    /// Configure B3 single-trigger harmonic percussion.
+    pub fn set_tonewheel_percussion(&self, on: bool, third: bool, fast: bool) {
+        let mut c = lock(&self.control);
+        c.tonewheel.perc_on = on;
+        c.tonewheel.perc_third = third;
+        c.tonewheel.perc_fast = fast;
+        c.push(Msg::TwPercussion { on, third, fast });
+    }
+
+    /// Set warm tube preamp overdrive (`0.0..=1.0`).
+    pub fn set_tonewheel_drive(&self, drive: f32) {
+        let mut c = lock(&self.control);
+        let d = drive.clamp(0.0, 1.0);
+        c.tonewheel.drive = d;
+        c.push(Msg::TwDrive(d));
     }
 
     /// Snapshot the current registration (drawn stops, couplers, tremulants) by ODF group id.

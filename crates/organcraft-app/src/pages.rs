@@ -213,22 +213,83 @@ fn ports(ui: &mut egui::Ui, app: &OrganCraftApp, skin: &Skin) {
 
 pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     heading(ui, skin, "MIDI");
-    note(
-        ui,
-        skin,
-        "Every MIDI input is opened when OrganCraft starts. The light flashes on every message.",
-    );
+    ui.horizontal(|ui| {
+        note(
+            ui,
+            skin,
+            "Every MIDI input is opened at start. Plug in a new device and click Rescan.",
+        );
+        if ui.button("Rescan MIDI inputs").clicked() {
+            app.exec("midi.rescan", &serde_json::json!({}));
+        }
+    });
     ui.add_space(8.0);
     ports(ui, app, skin);
     ui.add_space(14.0);
     ui.label(RichText::new("Channel plan").color(skin.text).size(18.0));
     channel_plan(ui, app, skin);
     ui.add_space(14.0);
-    note(
-        ui,
-        skin,
-        "Not built yet: a message monitor, MIDI learn, stops by MIDI, inputs plugged in after start.",
+    ui.label(
+        RichText::new("MIDI Learn and CC bindings")
+            .color(skin.text)
+            .size(18.0),
     );
+    let (midi_map, learning) = app
+        .session
+        .engine()
+        .map(|e| e.midi_map())
+        .unwrap_or_default();
+    let bindings = &midi_map.bindings;
+    if let Some(target) = learning {
+        note(
+            ui,
+            skin,
+            &format!("Listening for next MIDI CC to bind to {:?}...", target),
+        );
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Learn Swell 1").clicked() {
+            app.exec(
+                "midi.learn",
+                &serde_json::json!({ "kind": "enclosure", "index": 0 }),
+            );
+        }
+        if ui.button("Learn Swell 2").clicked() {
+            app.exec(
+                "midi.learn",
+                &serde_json::json!({ "kind": "enclosure", "index": 1 }),
+            );
+        }
+        if ui.button("Learn Reverb").clicked() {
+            app.exec("midi.learn", &serde_json::json!({ "kind": "reverb" }));
+        }
+        if ui.button("Learn GC").clicked() {
+            app.exec(
+                "midi.learn",
+                &serde_json::json!({ "kind": "general_cancel" }),
+            );
+        }
+        if learning.is_some() && ui.button("Cancel Learn").clicked() {
+            app.exec("midi.learn", &serde_json::json!({ "cancel": true }));
+        }
+        if !bindings.is_empty() && ui.button("Clear bindings").clicked() {
+            app.exec("midi.map_clear", &serde_json::json!({}));
+        }
+    });
+    if bindings.is_empty() {
+        note(
+            ui,
+            skin,
+            "No custom CC bindings yet (CC 7 and CC 11 move all swell boxes together).",
+        );
+    } else {
+        for b in bindings {
+            let ch = b
+                .channel
+                .map_or_else(|| "any".to_owned(), |c| format!("{}", c + 1));
+            note(ui, skin, &format!("Ch {ch} CC {} -> {:?}", b.cc, b.target));
+        }
+    }
 }
 
 pub(crate) const SECTIONS: [&str; 7] = [
@@ -384,11 +445,34 @@ fn audio(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             );
         }
     }
-    note(
-        ui,
-        skin,
-        "OrganCraft plays through the system's default output. Choosing another device and the buffer size is planned.",
-    );
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Buffer size").color(skin.muted));
+        for frames in [128u32, 256, 512, 1024] {
+            if ui.button(format!("{frames} frames")).clicked() {
+                app.exec(
+                    "audio.configure",
+                    &serde_json::json!({ "buffer_frames": frames }),
+                );
+            }
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Output device").color(skin.muted));
+        for dev in organcraft_core::engine::Engine::audio_devices() {
+            let label = if dev.is_default {
+                format!("{} (default)", dev.name)
+            } else {
+                dev.name.clone()
+            };
+            if ui.button(label).clicked() {
+                app.exec(
+                    "audio.configure",
+                    &serde_json::json!({ "device": dev.name }),
+                );
+            }
+        }
+    });
     ui.horizontal(|ui| {
         let mut m = app.settings.master;
         let caption = ui.label(RichText::new("Master volume").color(skin.muted));

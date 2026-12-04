@@ -55,9 +55,9 @@ level the engine reports.
 | Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
 | Tremulant | organcraft-dsp, -core | Partial (synthesised level and pitch modulation from Period and AmpModDepth; not the recorded wave tremulant) |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
-| Tonewheel generator with 9 drawbars and authentic 12-gear-ratio mechanical pitches (91 wheels, octave foldback) | organcraft-dsp, -clap | Implemented (plays in `OrganCraft.clap`; standalone app tonewheel console Planned) |
-| Dual-rotor rotating speaker cabinet (800 Hz horn/drum crossover, independent mechanical inertia, amplitude + stereo Doppler pitch-shift delay lines) | organcraft-dsp, -clap | Implemented |
-| Audio device choice and fixed buffer size (`audio.devices`, `audio.configure`) | organcraft-core | Implemented |
+| Tonewheel generator with 9 drawbars, authentic 12-gear-ratio mechanical pitches (91 wheels, octave foldback), B3 single-trigger 2nd/3rd harmonic percussion, key-click, and warm tube overdrive (`tonewheel.*` + Console B3 bar) | organcraft-dsp, -core, -app, -clap | Implemented |
+| Dual-rotor rotating speaker cabinet (800 Hz horn/drum crossover, independent mechanical inertia, amplitude + stereo Doppler pitch-shift delay lines) | organcraft-dsp, -core, -app, -clap | Implemented |
+| Audio device choice and fixed buffer size (`audio.devices`, `audio.configure` + Settings > Audio UI) | organcraft-core, -app | Implemented |
 | CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary, Program Change 0/1-64/126/127 for GC/Generals/presets/Stepper), 15 automatable params, JSON state save/load, opt-in localhost control port (`ORGANCRAFT_CLAP_CONTROL`), zero-config tonewheel or a GrandOrgue set (folder or package) from `ORGANCRAFT_ORGAN` or the saved state, Foundations registration on every keyboard by default | organcraft-clap | Implemented, tested by rendering in REAPER 7.86 (63 checks), SoundCraft 0.21 (45 checks) and clap-validator 0.4.1 (34 passed, 0 failed) on Windows, see [DAW_TESTS.md](DAW_TESTS.md) and [CLAP_AND_VST3.md](CLAP_AND_VST3.md); embedded `CLAP_EXT_GUI` window Planned |
 
 ## 3. MIDI input

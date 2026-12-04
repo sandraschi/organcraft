@@ -21,6 +21,14 @@ pub(crate) struct Snapshot {
     pub can_undo: bool,
     pub can_redo: bool,
     pub reverb_wet: f32,
+    pub temperament: String,
+    pub a4_hz: f64,
+    pub tw_enabled: bool,
+    pub tw_drawbars: [u8; 9],
+    pub tw_rotary_fast: bool,
+    pub tw_perc_on: bool,
+    pub tw_perc_third: bool,
+    pub tw_drive: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +38,13 @@ pub(crate) enum Act {
     Tremulant(usize, bool),
     Enclosure(usize, f32),
     ReverbWet(f32),
+    ReverbPreset(&'static str),
+    Tuning(&'static str, f64),
+    TwMode(bool),
+    TwDrawbar(usize, u8),
+    TwRotary(bool),
+    TwPerc(bool, bool),
+    TwDrive(f32),
     AllStops(bool),
     Panic,
     Load(PathBuf),
@@ -443,6 +458,8 @@ pub(crate) fn console(
         ui.add_space(10.0);
     }
     piston_rail(ui, skin, snap, acts);
+    ui.add_space(6.0);
+    tuning_and_tonewheel_bar(ui, skin, snap, acts);
     ui.add_space(10.0);
     let keyboards = snap.manuals.iter().filter(|m| !m.1).count();
     for (mi, (name, is_pedal, first, keys)) in snap.manuals.iter().enumerate().rev() {
@@ -659,6 +676,109 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
             acts.push(Act::Redo);
         }
     });
+}
+
+/// Compact Tuning, Church Reverb preset, and Tonewheel (B3 + Doppler Leslie) bar.
+fn tuning_and_tonewheel_bar(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new("TUNING")
+                .color(skin.accent)
+                .size(12.0)
+                .strong(),
+        );
+        for (id, label) in [
+            ("equal", "Equal"),
+            ("werckmeister", "Werckmeister"),
+            ("vallotti", "Vallotti"),
+            ("meantone", "Meantone"),
+        ] {
+            let active = snap.temperament.eq_ignore_ascii_case(id)
+                || (id == "werckmeister" && snap.temperament.contains("werckmeister"))
+                || (id == "meantone" && snap.temperament.contains("meantone"));
+            if ui.selectable_label(active, label).clicked() {
+                acts.push(Act::Tuning(id, snap.a4_hz.max(350.0)));
+            }
+        }
+        ui.separator();
+        for hz in [415.0, 440.0, 465.0] {
+            let active = (snap.a4_hz - hz).abs() < 0.5;
+            let temp = if snap.temperament.contains("werckmeister") {
+                "werckmeister"
+            } else if snap.temperament.contains("vallotti") {
+                "vallotti"
+            } else if snap.temperament.contains("meantone") {
+                "meantone"
+            } else {
+                "equal"
+            };
+            if ui.selectable_label(active, format!("A={hz:.0}")).clicked() {
+                acts.push(Act::Tuning(temp, hz));
+            }
+        }
+        ui.separator();
+        ui.label(
+            egui::RichText::new("ROOM")
+                .color(skin.accent)
+                .size(12.0)
+                .strong(),
+        );
+        for (id, label) in [
+            ("dry", "Dry"),
+            ("chapel", "Chapel"),
+            ("parish", "Parish"),
+            ("cathedral", "Cathedral"),
+        ] {
+            if ui.button(label).clicked() {
+                acts.push(Act::ReverbPreset(id));
+            }
+        }
+        ui.separator();
+        let mut tw = snap.tw_enabled;
+        if ui.toggle_value(&mut tw, "B3 Tonewheel").changed() {
+            acts.push(Act::TwMode(tw));
+        }
+    });
+    if snap.tw_enabled {
+        const LABELS: [&str; 9] = [
+            "16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'", "1'",
+        ];
+        ui.horizontal_wrapped(|ui| {
+            let mut fast = snap.tw_rotary_fast;
+            if ui.toggle_value(&mut fast, "Leslie Fast").changed() {
+                acts.push(Act::TwRotary(fast));
+            }
+            let mut p2 = snap.tw_perc_on && !snap.tw_perc_third;
+            if ui.toggle_value(&mut p2, "Perc 2nd").changed() {
+                acts.push(Act::TwPerc(p2, false));
+            }
+            let mut p3 = snap.tw_perc_on && snap.tw_perc_third;
+            if ui.toggle_value(&mut p3, "Perc 3rd").changed() {
+                acts.push(Act::TwPerc(p3, true));
+            }
+            let mut drv = snap.tw_drive;
+            let drv_lbl = ui.label(egui::RichText::new("Drive").color(skin.muted).size(12.0));
+            if ui
+                .add(egui::Slider::new(&mut drv, 0.0..=1.0).show_value(false))
+                .labelled_by(drv_lbl.id)
+                .changed()
+            {
+                acts.push(Act::TwDrive(drv));
+            }
+            ui.separator();
+            for (i, name) in LABELS.iter().enumerate() {
+                let mut pos = snap.tw_drawbars[i];
+                let lbl = ui.label(egui::RichText::new(*name).color(skin.muted).size(11.0));
+                if ui
+                    .add(egui::DragValue::new(&mut pos).range(0..=8))
+                    .labelled_by(lbl.id)
+                    .changed()
+                {
+                    acts.push(Act::TwDrawbar(i, pos));
+                }
+            }
+        });
+    }
 }
 
 #[cfg(test)]
