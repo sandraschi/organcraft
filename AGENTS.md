@@ -83,6 +83,10 @@ Fleet rules apply first: `mcp-central-docs/standards/CRAFT_FLEET_RULES.md`. Spec
    master gain on the engine directly (`engine.gain` needs a loaded organ), and the app loads
    organs on a worker thread with `load_organ_with_progress` and `Session::install_loaded`
    (same end state as `organ.load`, but the window keeps drawing).
+   The window also drives voice start, stop and the mode and audio switches through
+   `voice::LiveClient` on a worker thread (`voice_panel.rs`) rather than `Session::execute`,
+   so no SpeechCraft call blocks a frame; it hands the result to the session with
+   `Session::set_voice` (same end state as `voice.start`, `voice.stop` and `voice.mode`).
 7. Window actions live in one table, `crates/organcraft-app/src/actions.rs`; menus, palette and
    shortcuts are generated from it. Help text lives only in `HELP.md`. No symbol glyphs in
    source or help (tested): draw icons with the painter.
