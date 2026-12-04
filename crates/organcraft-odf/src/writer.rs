@@ -156,7 +156,11 @@ pub fn write_odf_text(spec: &OdfWriteSpec) -> String {
         let _ = writeln!(out, "Name={}", m.name);
         let _ = writeln!(out, "NumberOfLogicalKeys={}", m.keys);
         let _ = writeln!(out, "FirstAccessibleKeyLogicalKeyNumber=1");
-        let _ = writeln!(out, "FirstAccessibleKeyMIDINoteNumber={}", m.first_midi_note);
+        let _ = writeln!(
+            out,
+            "FirstAccessibleKeyMIDINoteNumber={}",
+            m.first_midi_note
+        );
         let _ = writeln!(out, "NumberOfStops={}", m.stops.len());
         for (i, s) in m.stops.iter().enumerate() {
             let sid = next_stop_id;

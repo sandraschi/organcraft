@@ -143,7 +143,10 @@ pub fn find_release_frame(
     let plateau_start = (plateau_end / 4).min(plateau_end.saturating_sub(1));
     let mut plateau_vals: Vec<f32> = rms[plateau_start..plateau_end].to_vec();
     plateau_vals.sort_by(f32::total_cmp);
-    let plateau = plateau_vals.get(plateau_vals.len() / 2).copied().unwrap_or(0.0);
+    let plateau = plateau_vals
+        .get(plateau_vals.len() / 2)
+        .copied()
+        .unwrap_or(0.0);
     if plateau <= 1e-5 {
         return None;
     }
@@ -204,7 +207,9 @@ pub fn find_loops(
         return Vec::new();
     }
 
-    let min_len = ((0.30 * sample_rate) as usize).min(avail * 35 / 100).max(corr_win * 2);
+    let min_len = ((0.30 * sample_rate) as usize)
+        .min(avail * 35 / 100)
+        .max(corr_win * 2);
     let start_zone_end = start + avail * 35 / 100;
     let end_zone_start = start + avail * 55 / 100;
 
@@ -264,7 +269,9 @@ pub fn find_loops(
                 let pos = ends.partition_point(|&e| e < target);
                 for idx in [pos.saturating_sub(1), pos] {
                     if let Some(&e) = ends.get(idx) {
-                        if e >= s + min_len && e.abs_diff(target) <= (period * 0.25).ceil() as usize + 2 {
+                        if e >= s + min_len
+                            && e.abs_diff(target) <= (period * 0.25).ceil() as usize + 2
+                        {
                             let score = score_pair(s, e);
                             candidates.push(LoopCandidate {
                                 start_frame: s,
@@ -332,7 +339,11 @@ pub fn analyze_pipe(
         samples
     };
     let rms = window_rms(sustain_slice);
-    let rms_db = if rms > 1e-9 { 20.0 * rms.log10() } else { -180.0 };
+    let rms_db = if rms > 1e-9 {
+        20.0 * rms.log10()
+    } else {
+        -180.0
+    };
     let f0_hz = estimate_f0_autocorr(
         &sustain_slice[..sustain_slice.len().min((0.35 * sample_rate) as usize)],
         sample_rate,
@@ -443,7 +454,11 @@ mod tests {
         );
         // At least one high-correlation loop before the release.
         let best = a.loops.first().expect("loop found");
-        assert!(best.score > 0.98, "expected seamless loop, got {}", best.score);
+        assert!(
+            best.score > 0.98,
+            "expected seamless loop, got {}",
+            best.score
+        );
         assert!(best.end_frame < rel);
         assert!(best.end_frame - best.start_frame >= (0.30 * sr) as usize);
     }

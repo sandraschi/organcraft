@@ -52,7 +52,8 @@ pub fn analyze_pipe_wav(
     for pair in buf.pcm.as_chunks::<2>().0 {
         mono.push((f32::from(pair[0]) + f32::from(pair[1])) / 65_536.0);
     }
-    let analysis = organcraft_ai::analyze_pipe(&mono, sample_rate as f32, target_midi, release_hint);
+    let analysis =
+        organcraft_ai::analyze_pipe(&mono, sample_rate as f32, target_midi, release_hint);
 
     let mut markers_written = false;
     if write_markers {
@@ -131,8 +132,8 @@ pub fn package_orgue(
     }
     let file = std::fs::File::create(out_orgue)?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
     // 1. Write organindex.ini so GrandOrgue and OrganCraft discover the organ inside the package.
     let index = format!(
@@ -279,7 +280,10 @@ mod tests {
         let pipe_dir = root.join("Principal");
         std::fs::create_dir_all(&pipe_dir).unwrap();
 
-        let notes = [(60u8, 261.6256f32, "060-C.wav"), (64u8, 329.6276f32, "064-E.wav")];
+        let notes = [
+            (60u8, 261.6256f32, "060-C.wav"),
+            (64u8, 329.6276f32, "064-E.wav"),
+        ];
         let mut pipes = Vec::new();
         for (midi, hz, name) in notes {
             let wav_path = pipe_dir.join(name);
@@ -338,8 +342,14 @@ mod tests {
 
         // Play the stamped pipe in Sampler: sustain loops + release tail + clean finish.
         let pipe = loaded.stops[0].pipe(60).expect("pipe 60 loaded").clone();
-        assert!(!pipe.loops.is_empty(), "smpl loop round-tripped into Sampler");
-        assert!(!pipe.releases.is_empty(), "cue release round-tripped into Sampler");
+        assert!(
+            !pipe.loops.is_empty(),
+            "smpl loop round-tripped into Sampler"
+        );
+        assert!(
+            !pipe.releases.is_empty(),
+            "cue release round-tripped into Sampler"
+        );
         let mut sampler = Sampler::new(8, 48_000.0);
         sampler.note_on(1, pipe);
         let mut mix = vec![0.0f32; 48_000 * 2];
