@@ -36,7 +36,8 @@ level the engine reports.
 | ODF reader: pipes inside stops, divided stops, `REF` borrowing, per-pipe gain | organcraft-odf | Implemented |
 | ODF reader: windchest routing, enclosures, tremulant parameters, couplers | organcraft-odf | Implemented |
 | ODF reader, new style: stops that borrow pipes from one or more `Rank` sections, gain in decibels, pitch tuning per rank and pipe, organ-wide level | organcraft-odf | Implemented (all ranks of multi-rank stops sound) |
-| ODF reader: switch logic, combinations, alternative attacks | organcraft-odf | Planned (stops are drawn directly) |
+| ODF reader: `[SwitchNNN]` logic (`Function=And/Or/Not/Xor/Nand/Nor`, `switch.set`) and alternative attacks (`PipeNNNAttackCount` round-robin) | organcraft-odf, -dsp, -core | Implemented |
+| ODF reader: combinations from ODF, recorded wave tremulants | organcraft-odf | Planned |
 | ODF writer (`write_odf_text`, `capture.build_odf`) and `.orgue` packager (`capture.package`) | organcraft-odf, -core | Implemented (round-trip tested into `load_organ` and `Sampler`) |
 | Organ packages (`.orgue`): several organs per package, `package.orgue::Organ.organ` | organcraft-core | Implemented |
 | WavPack-compressed samples (via the `wavicle` crate), decoded on all cores | organcraft-core | Implemented (mono and stereo, lossless) |

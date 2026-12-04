@@ -146,12 +146,27 @@ foreach ($f in $exes) {
     Write-Ok "$(Split-Path -Leaf $f): $([math]::Round((Get-Item $dst).Length / 1MB, 1)) MB"
     $assets += $dst
 }
+# Build and stage the CLAP 1.2.2 DAW plug-in if the crate is present.
+$clapCrate = Join-Path $RepoRoot 'crates\organcraft-clap\Cargo.toml'
+$clapDll = $null
+if (Test-Path $clapCrate) {
+    cargo build --release -p organcraft-clap; Need $LASTEXITCODE 'cargo build organcraft-clap'
+    $clapSrc = Join-Path $binDir 'organcraft_clap.dll'
+    if (Test-Path $clapSrc) {
+        $clapDst = Join-Path $Dist 'OrganCraft.clap'
+        Copy-Item $clapSrc $clapDst -ErrorAction Stop
+        Write-Ok "OrganCraft.clap: $([math]::Round((Get-Item $clapDst).Length / 1MB, 1)) MB"
+        $assets += $clapDst
+        $clapDll = 'organcraft_clap.dll'
+    }
+}
 if ($wantInstaller) {
     $setup = Join-Path $Dist "$Name-$Version-setup.exe"
     $defs = @("/DPRODUCT_NAME=$($cfg.Display)", "/DPRODUCT_ID=$Name", "/DPRODUCT_VERSION=$Version",
         "/DAPP_EXE=$($cfg.AppBin).exe", "/DBIN_DIR=$binDir", "/DSRC_DIR=$RepoRoot",
         "/DOUT_FILE=$setup", "/DWEB_SITE=$($cfg.Repository)")
     if ($cfg.CliBin) { $defs += "/DCLI_EXE=$($cfg.CliBin).exe" }
+    if ($clapDll) { $defs += "/DCLAP_DLL=$clapDll" }
     & $makensis /V2 @defs (Join-Path $RepoRoot 'installer\craft-installer.nsi'); Need $LASTEXITCODE 'makensis'
     if (-not (Test-Path $setup)) { Fail "makensis reported success but $setup is missing" }
     Write-Ok "installer: $(Split-Path -Leaf $setup), $([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB"

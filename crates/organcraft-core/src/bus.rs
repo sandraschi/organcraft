@@ -175,6 +175,7 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "stop.set_all", label: "Draw or retire every stop.", needs_organ: true, params: &[ON] },
     CommandSpec { id: "coupler.set", label: "Switch one coupler.", needs_organ: true, params: &[INDEX, ON] },
     CommandSpec { id: "tremulant.set", label: "Switch one tremulant.", needs_organ: true, params: &[INDEX, ON] },
+    CommandSpec { id: "switch.set", label: "Toggle one ODF [SwitchNNN] console switch (introductions, appels, logic switches).", needs_organ: true, params: &[INDEX, ON] },
     CommandSpec { id: "enclosure.set", label: "Move one swell enclosure.", needs_organ: true, params: &[
         INDEX,
         ("position", "number", true, "0.0 closed to 1.0 open."),
@@ -1004,6 +1005,13 @@ impl Session {
                 };
                 self.undo.push(before);
                 Ok(json!({ "tremulant": i, "on": on }))
+            }
+            "switch.set" => {
+                let e = self.organ()?;
+                let i = p_index(p, "index", e.switches().len(), "switch")?;
+                let on = p_bool(p, "on")?;
+                e.set_switch(i, on);
+                Ok(json!({ "switch": i, "on": on }))
             }
             "enclosure.set" => {
                 let e = self.organ()?;

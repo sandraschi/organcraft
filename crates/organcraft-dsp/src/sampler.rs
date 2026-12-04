@@ -98,11 +98,14 @@ pub struct ReleaseSample {
     pub max_key_press_ms: Option<u32>,
 }
 
-/// One pipe, ready to play: sustain PCM, loop ranges, release tails, gain, tuning and windchest.
+/// One pipe, ready to play: sustain PCM, optional alt-attack buffers, loop ranges, release tails,
+/// gain, tuning and windchest.
 #[derive(Debug, Clone)]
 pub struct PipeSample {
-    /// Attack and sustain PCM buffer.
+    /// Primary attack and sustain PCM buffer.
     pub sustain: SampleBuf,
+    /// Optional alternative attack buffers (`PipeNNNAttack001..NNN`) rotated round-robin per note-on.
+    pub alt_sustains: Box<[SampleBuf]>,
     /// Valid `(loop_start, loop_end_exclusive)` ranges inside `sustain`. Empty means one-shot.
     pub loops: Box<[(usize, usize)]>,
     /// Release tails sorted ascending by `max_key_press_ms`, with `None` (default/long) last.
@@ -147,6 +150,7 @@ struct Voice {
     id: u64,
     age: u64,
     held_frames: u64,
+    attack_idx: Option<usize>,
     loop_idx: usize,
     sus_pos: f64,
     sus_gain: f32,
@@ -263,11 +267,18 @@ impl Sampler {
                     .map(|(i, _)| i)
             })
             .unwrap_or(0);
+        let attack_idx = if sample.alt_sustains.is_empty() {
+            None
+        } else {
+            let total = 1 + sample.alt_sustains.len();
+            ((self.counter as usize) % total).checked_sub(1)
+        };
         let displaced = self.voices[slot].sample.take();
         self.voices[slot] = Voice {
             sample: Some(sample),
             id,
             age: self.counter,
+            attack_idx,
             sus_gain: 1.0,
             ..Voice::default()
         };
@@ -364,22 +375,28 @@ impl Sampler {
                         v.held_frames += 1;
                     }
                     if v.sus_gain > 0.0 {
-                        let (a, b) = s.sustain.frame(v.sus_pos);
+                        let sus_buf = v
+                            .attack_idx
+                            .and_then(|idx| s.alt_sustains.get(idx))
+                            .unwrap_or(&s.sustain);
+                        let (a, b) = sus_buf.frame(v.sus_pos);
                         l += a * v.sus_gain;
                         r += b * v.sus_gain;
                         v.sus_pos += step;
                         if looped {
                             let (_ls, le) = s.loops[v.loop_idx.min(s.loops.len() - 1)];
-                            if v.sus_pos >= le as f64 {
-                                let over = v.sus_pos - le as f64;
+                            let eff_le = le.min(sus_buf.frames);
+                            if v.sus_pos >= eff_le as f64 {
+                                let over = v.sus_pos - eff_le as f64;
                                 if s.loops.len() > 1 {
                                     v.loop_idx = (v.loop_idx + 1) % s.loops.len();
                                 }
                                 let (ns, ne) = s.loops[v.loop_idx];
-                                let nlen = (ne.saturating_sub(ns)).max(1) as f64;
+                                let nlen =
+                                    (ne.min(sus_buf.frames).saturating_sub(ns)).max(1) as f64;
                                 v.sus_pos = ns as f64 + over.rem_euclid(nlen);
                             }
-                        } else if v.sus_pos >= s.sustain.frames as f64 {
+                        } else if v.sus_pos >= sus_buf.frames as f64 {
                             v.sus_gain = 0.0;
                         }
                     }
@@ -459,6 +476,7 @@ mod tests {
         };
         Arc::new(PipeSample {
             sustain,
+            alt_sustains: Vec::new().into_boxed_slice(),
             loops: if with_loop {
                 vec![(100, 900)].into_boxed_slice()
             } else {
@@ -481,6 +499,7 @@ mod tests {
         }
         Arc::new(PipeSample {
             sustain: SampleBuf::from_interleaved(pcm.into()),
+            alt_sustains: Vec::new().into_boxed_slice(),
             loops: vec![(0, frames)].into_boxed_slice(),
             releases: Vec::new().into_boxed_slice(),
             gain: 1.0,
@@ -563,6 +582,7 @@ mod tests {
         let sustain = SampleBuf::from_interleaved(vec![to_i16(0.5); 2_000 * 2].into());
         let sample = Arc::new(PipeSample {
             sustain,
+            alt_sustains: Vec::new().into_boxed_slice(),
             loops: vec![(100, 900)].into_boxed_slice(),
             releases: vec![
                 ReleaseSample {

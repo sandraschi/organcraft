@@ -132,8 +132,67 @@ pub struct PipeDef {
     pub gain_db: f32,
     /// `PipeNNNPitchTuning` plus `PipeNNNPitchCorrection`, in cents.
     pub pitch_cents: f32,
+    /// Alternative attack sample paths (`PipeNNNAttackCount` / `PipeNNNAttackMMM`).
+    pub alt_attacks: Vec<String>,
     /// Separate release samples sorted by `max_key_press_ms` ascending (`None` last).
     pub releases: Vec<ReleaseDef>,
+}
+
+/// Logic function combining a stop with its referenced `[SwitchNNN]` entries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchFunction {
+    #[default]
+    Input,
+    And,
+    Or,
+    Not,
+    Xor,
+    Nand,
+    Nor,
+}
+
+impl SwitchFunction {
+    /// Parse an ODF `Function=...` value (case-insensitive).
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "and" => Self::And,
+            "or" => Self::Or,
+            "not" => Self::Not,
+            "xor" => Self::Xor,
+            "nand" => Self::Nand,
+            "nor" => Self::Nor,
+            _ => Self::Input,
+        }
+    }
+
+    /// Evaluate whether a stop is effectively sounding given its drawn knob state and switches.
+    pub fn eval(self, drawn: bool, switch_refs: &[u32], switches_on: &[bool]) -> bool {
+        if switch_refs.is_empty() || self == Self::Input {
+            return drawn;
+        }
+        let get = |id: u32| {
+            id.checked_sub(1)
+                .and_then(|i| switches_on.get(i as usize))
+                .copied()
+                .unwrap_or(false)
+        };
+        match self {
+            Self::Input => drawn,
+            Self::And => drawn && switch_refs.iter().all(|&id| get(id)),
+            Self::Or => drawn || switch_refs.iter().any(|&id| get(id)),
+            Self::Not => drawn && !switch_refs.iter().any(|&id| get(id)),
+            Self::Xor => {
+                let mut acc = drawn;
+                for &id in switch_refs {
+                    acc ^= get(id);
+                }
+                acc
+            }
+            Self::Nand => !(drawn && switch_refs.iter().all(|&id| get(id))),
+            Self::Nor => !(drawn || switch_refs.iter().any(|&id| get(id))),
+        }
+    }
 }
 
 /// One sounding rank belonging to a stop (the stop's own pipes or one `[RankNNN]` slice).
@@ -155,6 +214,10 @@ pub struct RankSlice {
 pub struct StopDetail {
     /// Logical key number the first accessible pipe sits on (divided stops start mid-keyboard).
     pub first_key_number: u32,
+    /// Logic function combining this stop with `switch_refs`.
+    pub function: SwitchFunction,
+    /// 1-based `[SwitchNNN]` indices referenced by this stop.
+    pub switch_refs: Vec<u32>,
     /// All sounding ranks of this stop (one for legacy stops, `NumberOfRanks` for new-style stops).
     pub ranks: Vec<RankSlice>,
 }
@@ -166,6 +229,7 @@ pub struct ResolvedPipe {
     pub gain: f32,
     pub pitch_correction_cents: f32,
     pub windchest_group: u32,
+    pub alt_attacks: Vec<String>,
     pub releases: Vec<ReleaseDef>,
 }
 
@@ -203,6 +267,9 @@ pub struct OrganDef {
     pub manuals: Vec<Manual>,
     pub tremulants: Vec<Control>,
     pub enclosures: Vec<Control>,
+    /// `[SwitchNNN]` console switches and their `DefaultToEngaged` initial state.
+    pub switches: Vec<Control>,
+    pub switch_defaults: Vec<bool>,
     pub rank_sections: u32,
     pub logical_pipes: u32,
     /// Sounding data per stop, keyed by the stop's section name as used in `Control::group`.
@@ -266,6 +333,7 @@ impl OrganDef {
                         gain,
                         pitch_correction_cents: r.pitch_correction_cents + p.pitch_cents,
                         windchest_group: r.windchest_group,
+                        alt_attacks: p.alt_attacks.clone(),
                         releases: p.releases.clone(),
                     });
                 }
@@ -341,6 +409,13 @@ fn section_pipes(ini: &Ini, group: &str) -> Vec<PipeDef> {
     (1..=ini.int(group, "NumberOfLogicalPipes"))
         .map(|i| {
             let pipe = format!("Pipe{i:03}");
+            let attack_count = ini.int(group, &format!("{pipe}AttackCount"));
+            let alt_attacks: Vec<String> = (1..=attack_count)
+                .filter_map(|a| {
+                    let path = ini.get(group, &format!("{pipe}Attack{a:03}"))?.trim();
+                    (!path.is_empty()).then(|| path.to_owned())
+                })
+                .collect();
             let release_count = ini.int(group, &format!("{pipe}ReleaseCount"));
             let mut releases: Vec<ReleaseDef> = (1..=release_count)
                 .filter_map(|r| {
@@ -368,6 +443,7 @@ fn section_pipes(ini: &Ini, group: &str) -> Vec<PipeDef> {
                 gain_db: ini.float(group, &format!("{pipe}Gain"), 0.0),
                 pitch_cents: ini.float(group, &format!("{pipe}PitchTuning"), 0.0)
                     + ini.float(group, &format!("{pipe}PitchCorrection"), 0.0),
+                alt_attacks,
                 releases,
             }
         })
@@ -380,6 +456,11 @@ fn section_pitch(ini: &Ini, group: &str) -> f32 {
 
 fn stop_detail(ini: &Ini, group: &str) -> StopDetail {
     let first_key_number = ini.int(group, "FirstAccessiblePipeLogicalKeyNumber").max(1);
+    let function = SwitchFunction::parse(&ini.text(group, "Function", "Input"));
+    let switch_refs: Vec<u32> = (1..=ini.int(group, "SwitchCount"))
+        .map(|k| ini.int(group, &format!("Switch{k:03}")))
+        .filter(|&n| n > 0)
+        .collect();
     let rank_count = ini.int(group, "NumberOfRanks");
     if rank_count > 0 {
         // New-style definition: the stop borrows one or more runs of pipes from `[RankNNN]` sections.
@@ -421,11 +502,15 @@ fn stop_detail(ini: &Ini, group: &str) -> StopDetail {
             .unwrap_or(first_key_number);
         return StopDetail {
             first_key_number: min_key,
+            function,
+            switch_refs,
             ranks,
         };
     }
     StopDetail {
         first_key_number,
+        function,
+        switch_refs,
         ranks: vec![RankSlice {
             first_pipe_number: ini
                 .int(group, "FirstAccessiblePipeLogicalPipeNumber")
@@ -567,6 +652,15 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
             stop_details.insert(s.group.clone(), stop_detail(&ini, &s.group));
         }
     }
+    let switches = numbered(&ini, "NumberOfSwitches", "Switch");
+    let switch_defaults = switches
+        .iter()
+        .map(|s| {
+            ini.text(&s.group, "DefaultToEngaged", "N")
+                .to_ascii_uppercase()
+                .starts_with('Y')
+        })
+        .collect();
     Ok(OrganDef {
         stop_details,
         windchests,
@@ -579,6 +673,8 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
         manuals,
         tremulants: numbered(&ini, "NumberOfTremulants", "Tremulant"),
         enclosures: numbered(&ini, "NumberOfEnclosures", "Enclosure"),
+        switches,
+        switch_defaults,
         rank_sections,
         logical_pipes,
         amplitude_percent: ini.float("Organ", "AmplitudeLevel", 100.0),

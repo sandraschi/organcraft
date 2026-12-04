@@ -58,6 +58,11 @@ Section "${PRODUCT_NAME}" SEC01
 !ifdef CLI_EXE
   File "${BIN_DIR}\${CLI_EXE}"
 !endif
+!ifdef CLAP_DLL
+  SetOutPath "$LOCALAPPDATA\Programs\Common\CLAP"
+  File "/oname=OrganCraft.clap" "${BIN_DIR}\${CLAP_DLL}"
+  SetOutPath "$INSTDIR"
+!endif
   File /nonfatal "${SRC_DIR}\README.md"
   File /nonfatal "${SRC_DIR}\HELP.md"
   File /nonfatal "${SRC_DIR}\CHANGELOG.md"
@@ -85,6 +90,9 @@ Section Uninstall
   Delete "$INSTDIR\${APP_EXE}"
 !ifdef CLI_EXE
   Delete "$INSTDIR\${CLI_EXE}"
+!endif
+!ifdef CLAP_DLL
+  Delete "$LOCALAPPDATA\Programs\Common\CLAP\OrganCraft.clap"
 !endif
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\HELP.md"

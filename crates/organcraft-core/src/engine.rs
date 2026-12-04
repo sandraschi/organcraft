@@ -274,8 +274,9 @@ pub fn load_organ_with_progress(
             for note in 0..128u32 {
                 let (pipes, _) = def.resolve_pipes_for_note(m, &s.group, note);
                 for res in pipes {
-                    for path in
-                        std::iter::once(&res.path).chain(res.releases.iter().map(|r| &r.path))
+                    for path in std::iter::once(&res.path)
+                        .chain(res.alt_attacks.iter())
+                        .chain(res.releases.iter().map(|r| &r.path))
                     {
                         let rel = path.replace('\\', "/");
                         let key = rel.to_ascii_lowercase();
@@ -400,8 +401,20 @@ pub fn load_organ_with_progress(
                             });
                         }
                     }
+                    let alt_sustains: Vec<SampleBuf> = res
+                        .alt_attacks
+                        .iter()
+                        .filter_map(|p| {
+                            let k = p.replace('\\', "/").to_ascii_lowercase();
+                            match cache.get(&k) {
+                                Some(Some((alt, _))) => Some(alt.clone()),
+                                _ => None,
+                            }
+                        })
+                        .collect();
                     by_note[note as usize].push(Arc::new(PipeSample {
                         sustain: sustain.clone(),
+                        alt_sustains: alt_sustains.into_boxed_slice(),
                         loops: loops.into_boxed_slice(),
                         releases: releases.into_boxed_slice(),
                         gain: res.gain,
@@ -447,12 +460,6 @@ pub fn load_organ_with_progress(
                 .to_owned(),
         );
     }
-    if def.switch_sections > 0 {
-        not_applied.push(
-            "switches are not evaluated: every stop is drawn directly, division 'introduction' switches have no effect"
-                .to_owned(),
-        );
-    }
     let report = LoadReport {
         path: path.to_owned(),
         church_name: def.church_name.clone(),
@@ -480,6 +487,7 @@ struct Control {
     sounding: Vec<[u8; 128]>,
     couplers_on: Vec<bool>,
     tremulants_on: Vec<bool>,
+    switches_on: Vec<bool>,
     /// Enclosure positions, 0.0 closed to 1.0 open.
     enclosure_values: Vec<f32>,
     temperament: temperament::Temperament,
@@ -513,6 +521,7 @@ impl Control {
             sounding: Vec::new(),
             couplers_on: Vec::new(),
             tremulants_on: Vec::new(),
+            switches_on: Vec::new(),
             enclosure_values: Vec::new(),
             temperament: temperament::Temperament::Equal,
             a4_hz: 440.0,
@@ -542,6 +551,7 @@ impl Control {
         self.sounding = vec![[0; 128]; organ.def.manuals.len()];
         self.couplers_on = vec![false; organ.def.couplers.len()];
         self.tremulants_on = vec![false; organ.def.tremulants.len()];
+        self.switches_on = organ.def.switch_defaults.clone();
         self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
         self.organ = Some(organ);
         for group in 0..organcraft_dsp::sampler::GROUPS {
@@ -596,6 +606,20 @@ impl Control {
         ((stop as u64) << 16) | ((rank as u64) << 8) | (note as u64)
     }
 
+    fn stop_effective(&self, index: usize) -> bool {
+        let drawn = self.drawn.get(index).copied().unwrap_or(false);
+        let Some(org) = &self.organ else {
+            return drawn;
+        };
+        let Some(stop) = org.stops.get(index) else {
+            return drawn;
+        };
+        match org.def.stop_details.get(&stop.group) {
+            Some(d) => d.function.eval(drawn, &d.switch_refs, &self.switches_on),
+            None => drawn,
+        }
+    }
+
     fn pipe_messages(
         &self,
         manual: usize,
@@ -606,8 +630,7 @@ impl Control {
         let mut out = Vec::new();
         if let Some(org) = &self.organ {
             for (i, s) in org.stops.iter().enumerate() {
-                let wanted =
-                    only_stop.map_or(self.drawn.get(i).copied().unwrap_or(false), |o| o == i);
+                let wanted = only_stop.map_or(self.stop_effective(i), |o| o == i);
                 if s.manual == manual && wanted {
                     for (ri, p) in s.by_note[note].iter().enumerate() {
                         let id = Self::voice_id(i, ri, note);
@@ -624,6 +647,41 @@ impl Control {
             }
         }
         out
+    }
+
+    fn switch(&mut self, index: usize, on: bool) {
+        let Some(cur) = self.switches_on.get(index).copied() else {
+            return;
+        };
+        if cur == on {
+            return;
+        }
+        let stop_count = self.drawn.len();
+        let before: Vec<bool> = (0..stop_count).map(|i| self.stop_effective(i)).collect();
+        self.switches_on[index] = on;
+        for (i, was) in before.into_iter().enumerate() {
+            let now = self.stop_effective(i);
+            if was == now {
+                continue;
+            }
+            let Some(manual) = self
+                .organ
+                .as_ref()
+                .and_then(|o| o.stops.get(i))
+                .map(|s| s.manual)
+            else {
+                continue;
+            };
+            let notes: Vec<usize> = self
+                .sounding
+                .get(manual)
+                .map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
+            for n in notes {
+                for m in self.pipe_messages(manual, n, Some(i), now) {
+                    self.push(m);
+                }
+            }
+        }
     }
 
     /// True if any active `UnisonOff` coupler suppresses direct keys on `manual`.
@@ -1409,6 +1467,29 @@ impl Engine {
 
     pub fn set_tremulant(&self, index: usize, on: bool) {
         lock(&self.control).tremulant(index, on);
+    }
+
+    /// `(name, on)` for every `[SwitchNNN]` console switch of the loaded organ.
+    pub fn switches(&self) -> Vec<(String, bool)> {
+        let c = lock(&self.control);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def
+                .switches
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    (
+                        s.name.clone(),
+                        c.switches_on.get(i).copied().unwrap_or(false),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    /// Toggle one `[SwitchNNN]` console switch, updating any sounding stops that reference it.
+    pub fn set_switch(&self, index: usize, on: bool) {
+        lock(&self.control).switch(index, on);
     }
 
     pub fn set_enclosure(&self, index: usize, position: f32) {
