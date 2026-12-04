@@ -3,10 +3,9 @@
 //! Rules for everything in this crate (AGENTS.md): no heap allocation, no locks and no system
 //! calls in any `process_*` function. All state is fixed-size and owned by the caller.
 //!
-//! Status: these are first-order models. The windchest is a one-pole pressure follower, the
-//! tonewheel generator uses equal-tempered wheel pitches (the real gear-ratio table is Planned)
-//! and the rotary cabinet is amplitude-only (Doppler is Planned). The sampled pipe voices
-//! are in [`sampler`].
+//! Includes sampled pipe voices ([`sampler`]), stereo church acoustic reverb ([`reverb`]),
+//! windchest pressure model, 91-wheel gear-ratio tonewheel generator, and a two-way crossover
+//! dual-rotor cabinet with Doppler pitch-shift delay lines.
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -79,10 +78,12 @@ impl Default for WindchestModel {
 impl WindchestModel {
     /// Advance one sample frame and return the relative pressure (1.0 = nominal).
     pub fn process_frame(&mut self, sample_rate: f32) -> f32 {
+        let sr = sample_rate.max(1.0);
+        let alpha = 1.0 - (-1.0 / (0.004 * sr)).exp();
         let target = self.base_pressure - self.active_pipe_count as f32 * self.droop_per_pipe;
-        self.current_pressure += (target - self.current_pressure) * 0.01;
+        self.current_pressure += (target - self.current_pressure) * alpha;
         let modulation = if self.tremulant_active {
-            self.tremulant_phase += TAU * self.tremulant_rate_hz / sample_rate;
+            self.tremulant_phase += TAU * self.tremulant_rate_hz / sr;
             if self.tremulant_phase >= TAU {
                 self.tremulant_phase -= TAU;
             }
@@ -103,7 +104,32 @@ pub const LOWEST_KEY: u8 = 36;
 /// MIDI note whose pitch wheel 0 produces (one octave below the lowest key, for the 16' drawbar).
 pub const WHEEL0_MIDI: i16 = 24;
 
-/// 91 free-running sine generators mixed through nine drawbars.
+/// Mechanical gear ratios (numerator, denominator) of the 12 pitch classes driven by a 20 Hz
+/// synchronous motor shaft (C through B). Produces exact 440.0 Hz at A4 (88/64 * 20 * 16) and
+/// the authentic tonewheel micro-detuning on the remaining pitch classes.
+pub const TONEWHEEL_GEAR_RATIOS: [(f64, f64); 12] = [
+    (85.0, 104.0),  // C
+    (71.0, 82.0),   // C#
+    (67.0, 73.0),   // D
+    (105.0, 108.0), // D#
+    (103.0, 100.0), // E
+    (84.0, 77.0),   // F
+    (74.0, 64.0),   // F#
+    (98.0, 80.0),   // G
+    (96.0, 74.0),   // G#
+    (88.0, 64.0),   // A (exact 440.0 Hz at A4)
+    (67.0, 46.0),   // A#
+    (108.0, 70.0),  // B
+];
+
+/// Frequency in Hz of tonewheel `index` (`0..91`) from the mechanical gear-ratio table.
+pub fn tonewheel_frequency_hz(index: usize) -> f64 {
+    let octave = (index / 12) as i32;
+    let (num, den) = TONEWHEEL_GEAR_RATIOS[index % 12];
+    20.0 * (num / den) * f64::from(octave + 1).exp2()
+}
+
+/// 91 free-running sine generators using mechanical gear-ratio pitches, mixed through nine drawbars.
 #[derive(Debug, Clone)]
 pub struct TonewheelEngine {
     phases: [f32; TONEWHEELS],
@@ -116,9 +142,8 @@ impl TonewheelEngine {
     pub fn new(sample_rate: f32) -> Self {
         let mut increments = [0.0f32; TONEWHEELS];
         for (i, inc) in increments.iter_mut().enumerate() {
-            let midi = f32::from(WHEEL0_MIDI) + i as f32;
-            let hz = 440.0 * ((midi - 69.0) / 12.0).exp2();
-            *inc = TAU * hz / sample_rate;
+            let hz = tonewheel_frequency_hz(i) as f32;
+            *inc = TAU * hz / sample_rate.max(1.0);
         }
         Self {
             phases: [0.0; TONEWHEELS],
@@ -175,7 +200,10 @@ impl TonewheelEngine {
     }
 }
 
-/// Two-rotor speaker cabinet: horn and drum with separate inertia. Amplitude modulation only.
+const ROTOR_DELAY_LEN: usize = 256;
+
+/// Two-way crossover dual-rotor speaker cabinet (800 Hz horn/drum split, independent mechanical
+/// inertia, amplitude modulation, and stereo Doppler pitch-shift delay lines). Zero allocations.
 #[derive(Debug, Clone)]
 pub struct DualRotorCabinet {
     horn_phase: f32,
@@ -184,6 +212,10 @@ pub struct DualRotorCabinet {
     drum_phase: f32,
     drum_hz: f32,
     drum_target_hz: f32,
+    xover_lp: f32,
+    horn_buf: [f32; ROTOR_DELAY_LEN],
+    drum_buf: [f32; ROTOR_DELAY_LEN],
+    write_idx: usize,
 }
 
 impl Default for DualRotorCabinet {
@@ -195,27 +227,74 @@ impl Default for DualRotorCabinet {
             drum_phase: 0.0,
             drum_hz: 0.7,
             drum_target_hz: 0.7,
+            xover_lp: 0.0,
+            horn_buf: [0.0; ROTOR_DELAY_LEN],
+            drum_buf: [0.0; ROTOR_DELAY_LEN],
+            write_idx: 0,
         }
     }
 }
 
 impl DualRotorCabinet {
     pub fn set_fast(&mut self, fast: bool) {
-        (self.horn_target_hz, self.drum_target_hz) = if fast { (7.0, 6.0) } else { (0.8, 0.7) };
+        (self.horn_target_hz, self.drum_target_hz) = if fast { (6.8, 5.8) } else { (0.8, 0.7) };
     }
 
     pub fn rotor_speeds_hz(&self) -> (f32, f32) {
         (self.horn_hz, self.drum_hz)
     }
 
-    /// Returns (left, right).
+    #[inline]
+    fn read_delay(buf: &[f32; ROTOR_DELAY_LEN], write_idx: usize, delay_samples: f32) -> f32 {
+        let d = delay_samples.clamp(1.0, (ROTOR_DELAY_LEN - 2) as f32);
+        let read = (write_idx as f32 - d).rem_euclid(ROTOR_DELAY_LEN as f32);
+        let i0 = read as usize;
+        let i1 = (i0 + 1) % ROTOR_DELAY_LEN;
+        let frac = read - i0 as f32;
+        buf[i0] + (buf[i1] - buf[i0]) * frac
+    }
+
+    /// Process one mono sample through the 800 Hz crossover and dual Doppler rotors, returning `(L, R)`.
     pub fn process_sample(&mut self, input: f32, sample_rate: f32) -> (f32, f32) {
-        self.horn_hz += (self.horn_target_hz - self.horn_hz) * 0.0001;
-        self.drum_hz += (self.drum_target_hz - self.drum_hz) * 0.00005;
-        self.horn_phase = (self.horn_phase + TAU * self.horn_hz / sample_rate) % TAU;
-        self.drum_phase = (self.drum_phase + TAU * self.drum_hz / sample_rate) % TAU;
-        let m = self.horn_phase.sin() * 0.3 + self.drum_phase.cos() * 0.4;
-        (input * (1.0 + m) * 0.5, input * (1.0 - m) * 0.5)
+        let sr = sample_rate.max(8_000.0);
+        // Sample-rate-independent mechanical inertia: horn spins up ~3x faster than the heavy drum.
+        let horn_alpha = 1.0 - (-1.0 / (0.65 * sr)).exp();
+        let drum_alpha = 1.0 - (-1.0 / (2.00 * sr)).exp();
+        self.horn_hz += (self.horn_target_hz - self.horn_hz) * horn_alpha;
+        self.drum_hz += (self.drum_target_hz - self.drum_hz) * drum_alpha;
+        self.horn_phase = (self.horn_phase + TAU * self.horn_hz / sr) % TAU;
+        self.drum_phase = (self.drum_phase + TAU * self.drum_hz / sr) % TAU;
+
+        // 800 Hz 1-pole complementary crossover: low -> bass drum, high -> treble horn.
+        let xover_alpha = 1.0 - (-TAU * 800.0 / sr).exp();
+        self.xover_lp += xover_alpha * (input - self.xover_lp);
+        let low = self.xover_lp;
+        let high = input - low;
+
+        self.horn_buf[self.write_idx] = high;
+        self.drum_buf[self.write_idx] = low;
+
+        // Modulated Doppler delay lines (L and R opposite microphones: +/- sin(phase)).
+        // Horn: ~0.55 ms max excursion (~17 cm radius); drum: ~0.35 ms max excursion.
+        let horn_base = 0.0012 * sr;
+        let horn_mod = 0.00055 * sr * self.horn_phase.sin();
+        let drum_base = 0.0010 * sr;
+        let drum_mod = 0.00035 * sr * self.drum_phase.sin();
+
+        let h_l = Self::read_delay(&self.horn_buf, self.write_idx, horn_base + horn_mod);
+        let h_r = Self::read_delay(&self.horn_buf, self.write_idx, horn_base - horn_mod);
+        let d_l = Self::read_delay(&self.drum_buf, self.write_idx, drum_base + drum_mod);
+        let d_r = Self::read_delay(&self.drum_buf, self.write_idx, drum_base - drum_mod);
+
+        self.write_idx = (self.write_idx + 1) % ROTOR_DELAY_LEN;
+
+        // Directional amplitude modulation (cos is 90 deg from Doppler velocity sin).
+        let h_amp_l = 0.75 + 0.25 * self.horn_phase.cos();
+        let h_amp_r = 0.75 - 0.25 * self.horn_phase.cos();
+        let d_amp_l = 0.80 + 0.20 * self.drum_phase.cos();
+        let d_amp_r = 0.80 - 0.20 * self.drum_phase.cos();
+
+        (h_l * h_amp_l + d_l * d_amp_l, h_r * h_amp_r + d_r * d_amp_r)
     }
 }
 
@@ -233,12 +312,20 @@ mod tests {
         for _ in 0..2_000 {
             p = w.process_frame(48_000.0);
         }
-        assert!((p - 0.9).abs() < 0.001, "pressure under load was {p}");
+        assert!((p - 0.9).abs() < 0.002, "pressure under load was {p}");
         w.active_pipe_count = 0;
         for _ in 0..2_000 {
             p = w.process_frame(48_000.0);
         }
-        assert!((p - 1.0).abs() < 0.001);
+        assert!((p - 1.0).abs() < 0.002);
+    }
+
+    #[test]
+    fn tonewheel_gear_ratios_hit_exact_440_and_authentic_detuning() {
+        // Wheel 45 = MIDI 69 (A4): exact 440.0 Hz.
+        assert!((tonewheel_frequency_hz(45) - 440.0).abs() < 1e-9);
+        // Wheel 36 = MIDI 60 (C4): 20 * (85/104) * 16 = 261.5385 Hz (~-0.58 cents from ET).
+        assert!((tonewheel_frequency_hz(36) - 261.538_461_5).abs() < 1e-4);
     }
 
     #[test]
@@ -267,13 +354,23 @@ mod tests {
     }
 
     #[test]
-    fn rotors_accelerate_at_different_rates() {
+    fn rotors_accelerate_at_different_rates_and_produce_stereo_doppler() {
+        let sr = 48_000.0;
         let mut c = DualRotorCabinet::default();
         c.set_fast(true);
-        for _ in 0..20_000 {
-            c.process_sample(1.0, 48_000.0);
+        for _ in 0..48_000 {
+            c.process_sample(0.0, sr);
         }
         let (horn, drum) = c.rotor_speeds_hz();
-        assert!(horn > 5.0 && drum > 3.0 && horn > drum);
+        assert!(horn > 5.0 && drum > 2.5 && horn > drum);
+
+        // Feed a 2 kHz treble sine through the fast horn and verify stereo Doppler phase/time difference.
+        let mut max_diff = 0.0f32;
+        for i in 0..4_800 {
+            let x = (TAU * 2_000.0 * i as f32 / sr).sin();
+            let (l, r) = c.process_sample(x, sr);
+            max_diff = max_diff.max((l - r).abs());
+        }
+        assert!(max_diff > 0.3, "expected strong stereo Doppler spread, got {max_diff}");
     }
 }

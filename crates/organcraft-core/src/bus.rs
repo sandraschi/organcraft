@@ -79,6 +79,8 @@ const READ_ONLY: &[&str] = &[
     "package.organs",
     "organ.console",
     "combo.list",
+    "audio.devices",
+    "midi.map_list",
     "capture.tiers",
     "capture.plan",
     "capture.inputs",
@@ -204,6 +206,18 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "combo.undo", label: "Undo the last registration change.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.redo", label: "Redo a previously undone registration change.", needs_organ: true, params: &[] },
     CommandSpec { id: "midi.rescan", label: "Re-open all system MIDI inputs (hot-plug rescan).", needs_organ: false, params: &[] },
+    CommandSpec { id: "audio.devices", label: "List all available system audio output devices.", needs_organ: false, params: &[] },
+    CommandSpec { id: "audio.configure", label: "Switch audio output device and/or fixed buffer size in frames (64 to 4096).", needs_organ: false, params: &[
+        ("device", "string", false, "Output device name from audio.devices (omit for default)."),
+        ("buffer_frames", "integer", false, "Fixed buffer size in frames (64 to 4096; omit for host default)."),
+    ] },
+    CommandSpec { id: "midi.map_list", label: "List learned MIDI CC bindings (per-box enclosures, stops, couplers, tremulants, reverb, GC).", needs_organ: false, params: &[] },
+    CommandSpec { id: "midi.learn", label: "Arm MIDI Learn for a console target (enclosure, stop, coupler, tremulant, reverb, general_cancel), or cancel.", needs_organ: true, params: &[
+        ("kind", "string", false, "Target kind: enclosure, stop, coupler, tremulant, reverb, general_cancel."),
+        ("index", "integer", false, "0-based target index (required for enclosure, stop, coupler, tremulant)."),
+        ("cancel", "boolean", false, "If true, cancel any armed MIDI learn."),
+    ] },
+    CommandSpec { id: "midi.map_clear", label: "Clear all learned MIDI CC bindings.", needs_organ: false, params: &[] },
     CommandSpec { id: "key.press", label: "Hold a key down until key.release or engine.panic.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.release", label: "Release a held key.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.play", label: "Press a key, hold it, release it, and report the level heard while it was held.", needs_organ: true, params: &[
@@ -1154,6 +1168,79 @@ impl Session {
                 }
                 None => Ok(json!({ "engine_started": false, "midi_ports": [] })),
             },
+            "audio.devices" => Ok(serde_json::to_value(Engine::audio_devices())?),
+            "audio.configure" => {
+                let device = p.get("device").and_then(Value::as_str);
+                let buffer_frames = p
+                    .get("buffer_frames")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32);
+                if device.is_none() && buffer_frames.is_none() {
+                    return Err(bad("provide 'device' and/or 'buffer_frames'"));
+                }
+                let mut e = Engine::start_with(device, buffer_frames)?;
+                e.open_midi();
+                let status = e.status();
+                let latency_ms = buffer_frames
+                    .map(|f| f64::from(f) * 1000.0 / f64::from(status.sample_rate.max(1)));
+                self.engine = Some(e);
+                Ok(json!({
+                    "device": status.audio_device,
+                    "sample_rate": status.sample_rate,
+                    "channels": status.channels,
+                    "buffer_frames": buffer_frames,
+                    "buffer_latency_ms": latency_ms,
+                }))
+            }
+            "midi.map_list" => match &self.engine {
+                Some(e) => {
+                    let (map, learn) = e.midi_map();
+                    Ok(json!({ "bindings": map.bindings, "learning": learn }))
+                }
+                None => {
+                    let map = crate::midi_map::MidiMap::load_or_default(
+                        &crate::midi_map::MidiMap::default_path(),
+                    );
+                    Ok(json!({ "bindings": map.bindings, "learning": null }))
+                }
+            },
+            "midi.learn" => {
+                let e = self.organ()?;
+                if p.get("cancel").and_then(Value::as_bool).unwrap_or(false) {
+                    e.cancel_midi_learn();
+                    return Ok(json!({ "learning": null }));
+                }
+                let kind = p_str(p, "kind")?;
+                let idx = p.get("index").and_then(Value::as_u64).map(|v| v as usize);
+                let target = match kind {
+                    "enclosure" => crate::midi_map::MidiTarget::Enclosure {
+                        index: idx.ok_or_else(|| bad("'index' required for enclosure"))?,
+                    },
+                    "stop" => crate::midi_map::MidiTarget::Stop {
+                        index: idx.ok_or_else(|| bad("'index' required for stop"))?,
+                    },
+                    "coupler" => crate::midi_map::MidiTarget::Coupler {
+                        index: idx.ok_or_else(|| bad("'index' required for coupler"))?,
+                    },
+                    "tremulant" => crate::midi_map::MidiTarget::Tremulant {
+                        index: idx.ok_or_else(|| bad("'index' required for tremulant"))?,
+                    },
+                    "reverb" => crate::midi_map::MidiTarget::ReverbWet,
+                    "general_cancel" => crate::midi_map::MidiTarget::GeneralCancel,
+                    _ => return Err(bad("unknown target 'kind'")),
+                };
+                e.arm_midi_learn(target);
+                Ok(json!({ "learning": target }))
+            }
+            "midi.map_clear" => {
+                if let Some(e) = &self.engine {
+                    e.clear_midi_map();
+                } else {
+                    let empty = crate::midi_map::MidiMap::default();
+                    let _ = empty.save(&crate::midi_map::MidiMap::default_path());
+                }
+                Ok(json!({ "cleared": true }))
+            }
             "key.press" | "key.release" => {
                 let e = self.organ()?;
                 let m = p_index(p, "manual", e.manuals().len(), "manual")?;

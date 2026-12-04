@@ -437,11 +437,16 @@ struct Control {
     a4_hz: f64,
     transpose: i8,
     reverb: (f32, f32, f32),
+    midi_map: crate::midi_map::MidiMap,
+    learn_target: Option<crate::midi_map::MidiTarget>,
     dropped: u64,
 }
 
 impl Control {
     fn empty(tx: rtrb::Producer<Msg>, trash_rx: rtrb::Consumer<Arc<PipeSample>>) -> Self {
+        let midi_map = crate::midi_map::MidiMap::load_or_default(
+            &crate::midi_map::MidiMap::default_path(),
+        );
         Self {
             organ: None,
             tx,
@@ -456,6 +461,8 @@ impl Control {
             a4_hz: 440.0,
             transpose: 0,
             reverb: (0.0, 0.87, 0.45),
+            midi_map,
+            learn_target: None,
             dropped: 0,
         }
     }
@@ -748,23 +755,65 @@ impl Control {
         manual_for_channel(&self.organ.as_ref()?.def, channel)
     }
 
-    /// Notes play keys; controller 11 (expression) or 7 (volume) on any channel moves every
-    /// enclosure.
+    /// Notes play keys; CC messages trigger learned bindings (per-box enclosures, stops,
+    /// couplers, tremulants, reverb, GC) or fall back on CC 7/11 to move all enclosures together.
     fn midi(&mut self, bytes: &[u8]) {
         let [status, data1, rest @ ..] = bytes else {
             return;
         };
         let data2 = rest.first().copied().unwrap_or(0);
+        let channel = status & 0x0F;
         match status & 0xF0 {
             0x90 | 0x80 => {
                 let down = status & 0xF0 == 0x90 && data2 > 0;
-                if let Some(manual) = self.manual_for_channel(status & 0x0F) {
+                if let Some(manual) = self.manual_for_channel(channel) {
                     self.key(manual, *data1, down);
                 }
             }
-            0xB0 if matches!(*data1, 7 | 11) => {
-                for i in 0..self.enclosure_values.len() {
-                    self.enclosure(i, f32::from(data2) / 127.0);
+            0xB0 => {
+                let cc = *data1 & 0x7F;
+                if let Some(target) = self.learn_target.take() {
+                    self.midi_map.bind(Some(channel), cc, target);
+                    let _ = self.midi_map.save(&crate::midi_map::MidiMap::default_path());
+                }
+                let targets = self.midi_map.targets_for_cc(channel, cc);
+                if !targets.is_empty() {
+                    let norm = f32::from(data2) / 127.0;
+                    let on = data2 >= 64;
+                    for t in targets {
+                        match t {
+                            crate::midi_map::MidiTarget::Enclosure { index } => {
+                                self.enclosure(index, norm);
+                            }
+                            crate::midi_map::MidiTarget::Stop { index } => self.stop(index, on),
+                            crate::midi_map::MidiTarget::Coupler { index } => {
+                                self.coupler(index, on);
+                            }
+                            crate::midi_map::MidiTarget::Tremulant { index } => {
+                                self.tremulant(index, on);
+                            }
+                            crate::midi_map::MidiTarget::ReverbWet => {
+                                let (_, r, d) = self.reverb;
+                                self.set_reverb(norm, r, d);
+                            }
+                            crate::midi_map::MidiTarget::GeneralCancel if on => {
+                                for i in 0..self.drawn.len() {
+                                    self.stop(i, false);
+                                }
+                                for i in 0..self.couplers_on.len() {
+                                    self.coupler(i, false);
+                                }
+                                for i in 0..self.tremulants_on.len() {
+                                    self.tremulant(i, false);
+                                }
+                            }
+                            crate::midi_map::MidiTarget::GeneralCancel => {}
+                        }
+                    }
+                } else if matches!(cc, 7 | 11) && !self.midi_map.has_enclosure_bindings() {
+                    for i in 0..self.enclosure_values.len() {
+                        self.enclosure(i, f32::from(data2) / 127.0);
+                    }
                 }
             }
             _ => {}
@@ -862,13 +911,64 @@ impl KeyHandle {
     }
 }
 
+/// One system audio output device reported by `Engine::audio_devices`.
+#[derive(Debug, Clone, Serialize)]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    pub is_default: bool,
+    pub channels: u16,
+    pub default_rate: u32,
+}
+
 impl Engine {
+    /// List all available system audio output devices.
+    pub fn audio_devices() -> Vec<AudioDeviceInfo> {
+        let host = cpal::default_host();
+        let default_name = host
+            .default_output_device()
+            .and_then(|d| d.name().ok());
+        let Ok(devices) = host.output_devices() else {
+            return Vec::new();
+        };
+        devices
+            .filter_map(|d| {
+                let name = d.name().ok()?;
+                let cfg = d.default_output_config().ok()?;
+                Some(AudioDeviceInfo {
+                    is_default: default_name.as_deref() == Some(name.as_str()),
+                    name,
+                    channels: cfg.channels(),
+                    default_rate: cfg.sample_rate().0,
+                })
+            })
+            .collect()
+    }
+
     /// Open the default audio output. Fails with the system's own error text.
     pub fn start() -> Result<Self, CoreError> {
+        Self::start_with(None, None)
+    }
+
+    /// Open a named audio output device (or default when `None`) with an optional fixed buffer
+    /// size in frames (for lower live-play latency).
+    pub fn start_with(
+        device_name: Option<&str>,
+        buffer_frames: Option<u32>,
+    ) -> Result<Self, CoreError> {
         let host = cpal::default_host();
-        let dev = host
-            .default_output_device()
-            .ok_or_else(|| CoreError::Audio("no default output device".into()))?;
+        let dev = match device_name {
+            Some(want) if !want.trim().is_empty() => host
+                .output_devices()
+                .map_err(|e| CoreError::Audio(e.to_string()))?
+                .find(|d| {
+                    d.name()
+                        .is_ok_and(|n| n.eq_ignore_ascii_case(want.trim()))
+                })
+                .ok_or_else(|| CoreError::Audio(format!("audio device not found: {want}")))?,
+            _ => host
+                .default_output_device()
+                .ok_or_else(|| CoreError::Audio("no default output device".into()))?,
+        };
         let device = dev.name().unwrap_or_else(|_| "unknown device".into());
         let cfg = dev
             .default_output_config()
@@ -881,6 +981,10 @@ impl Engine {
         }
         let sample_rate = cfg.sample_rate().0;
         let channels = cfg.channels();
+        let mut stream_cfg: cpal::StreamConfig = cfg.into();
+        if let Some(frames) = buffer_frames {
+            stream_cfg.buffer_size = cpal::BufferSize::Fixed(frames.clamp(64, 4096));
+        }
         let (tx, mut rx) = rtrb::RingBuffer::<Msg>::new(RING);
         let (mut trash_tx, trash_rx) = rtrb::RingBuffer::<Arc<PipeSample>>::new(RING);
         let shared = Arc::new(Shared {
@@ -895,7 +999,7 @@ impl Engine {
         let ch = usize::from(channels.max(1));
         let stream = dev
             .build_output_stream(
-                &cfg.into(),
+                &stream_cfg,
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     while let Ok(m) = rx.pop() {
                         match m {
@@ -1225,6 +1329,29 @@ impl Engine {
     /// Current stereo church acoustic reverb `(wet, room_size, damping)`.
     pub fn reverb(&self) -> (f32, f32, f32) {
         lock(&self.control).reverb
+    }
+
+    /// Arm MIDI Learn so the next incoming CC binds to `target` and persists to `midi_map.json`.
+    pub fn arm_midi_learn(&self, target: crate::midi_map::MidiTarget) {
+        lock(&self.control).learn_target = Some(target);
+    }
+
+    /// Cancel any armed MIDI Learn.
+    pub fn cancel_midi_learn(&self) {
+        lock(&self.control).learn_target = None;
+    }
+
+    /// Current MIDI CC bindings and any armed learn target.
+    pub fn midi_map(&self) -> (crate::midi_map::MidiMap, Option<crate::midi_map::MidiTarget>) {
+        let c = lock(&self.control);
+        (c.midi_map.clone(), c.learn_target)
+    }
+
+    /// Clear all learned MIDI CC bindings and save.
+    pub fn clear_midi_map(&self) {
+        let mut c = lock(&self.control);
+        c.midi_map.clear();
+        let _ = c.midi_map.save(&crate::midi_map::MidiMap::default_path());
     }
 
     /// Snapshot the current registration (drawn stops, couplers, tremulants) by ODF group id.

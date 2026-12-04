@@ -22,6 +22,7 @@ pub mod control;
 pub mod engine;
 pub mod llm;
 pub mod midifile;
+pub mod midi_map;
 pub mod midilib;
 pub mod net;
 pub mod organ_info;
