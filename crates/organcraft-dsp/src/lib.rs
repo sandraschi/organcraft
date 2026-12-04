@@ -17,6 +17,7 @@
 )]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod reverb;
 pub mod sampler;
 
 use std::f32::consts::TAU;

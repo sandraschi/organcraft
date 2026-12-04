@@ -20,6 +20,7 @@ pub(crate) struct Snapshot {
     pub stepper_count: usize,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub reverb_wet: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +29,7 @@ pub(crate) enum Act {
     Coupler(usize, bool),
     Tremulant(usize, bool),
     Enclosure(usize, f32),
+    ReverbWet(f32),
     AllStops(bool),
     Panic,
     Load(PathBuf),
@@ -542,6 +544,19 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
             {
                 acts.push(Act::Enclosure(i, v));
             }
+        }
+        let mut rev = snap.reverb_wet;
+        let rev_caption = ui.label(
+            egui::RichText::new("Church reverb")
+                .color(skin.muted)
+                .size(12.0),
+        );
+        if ui
+            .add(egui::Slider::new(&mut rev, 0.0..=1.0).show_value(false))
+            .labelled_by(rev_caption.id)
+            .changed()
+        {
+            acts.push(Act::ReverbWet(rev));
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {

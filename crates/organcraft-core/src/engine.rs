@@ -12,6 +12,7 @@
 
 use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use organcraft_dsp::reverb::ChurchReverb;
 use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, Sampler};
 use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
@@ -44,6 +45,11 @@ enum Msg {
         a4_hz: f64,
         transpose: i8,
         offsets_cents: [f64; 12],
+    },
+    Reverb {
+        wet: f32,
+        room_size: f32,
+        damping: f32,
     },
 }
 
@@ -430,6 +436,7 @@ struct Control {
     temperament: temperament::Temperament,
     a4_hz: f64,
     transpose: i8,
+    reverb: (f32, f32, f32),
     dropped: u64,
 }
 
@@ -448,6 +455,7 @@ impl Control {
             temperament: temperament::Temperament::Equal,
             a4_hz: 440.0,
             transpose: 0,
+            reverb: (0.0, 0.87, 0.45),
             dropped: 0,
         }
     }
@@ -501,6 +509,18 @@ impl Control {
         self.a4_hz = a4_hz.clamp(350.0, 520.0);
         self.transpose = transpose.clamp(-12, 12);
         self.push_tuning();
+    }
+
+    fn set_reverb(&mut self, wet: f32, room_size: f32, damping: f32) {
+        let w = wet.clamp(0.0, 1.0);
+        let r = room_size.clamp(0.1, 0.98);
+        let d = damping.clamp(0.0, 0.95);
+        self.reverb = (w, r, d);
+        self.push(Msg::Reverb {
+            wet: w,
+            room_size: r,
+            damping: d,
+        });
     }
 
     fn voice_id(stop: usize, rank: usize, note: usize) -> u64 {
@@ -870,6 +890,7 @@ impl Engine {
         });
         let sh = shared.clone();
         let mut sampler = Sampler::new(VOICES, sample_rate as f32);
+        let mut reverb = ChurchReverb::new(sample_rate as f32);
         let mut scratch = vec![0.0f32; 2 * 8192];
         let ch = usize::from(channels.max(1));
         let stream = dev
@@ -902,6 +923,13 @@ impl Engine {
                             } => {
                                 sampler.set_tuning(a4_hz, transpose, offsets_cents);
                             }
+                            Msg::Reverb {
+                                wet,
+                                room_size,
+                                damping,
+                            } => {
+                                reverb.set_params(wet, room_size, damping);
+                            }
                         }
                     }
                     let master = f32::from_bits(sh.master_bits.load(Ordering::Relaxed));
@@ -914,6 +942,7 @@ impl Engine {
                         voices = sampler.process_retiring(mix, |retired| {
                             let _ = trash_tx.push(retired);
                         });
+                        reverb.process(mix);
                         for (out, m) in block.chunks_exact_mut(ch).zip(mix.as_chunks::<2>().0) {
                             let (l, r) = (soft_limit(m[0] * master), soft_limit(m[1] * master));
                             peak = peak.max(l.abs()).max(r.abs());
@@ -1186,6 +1215,16 @@ impl Engine {
     pub fn tuning(&self) -> (temperament::Temperament, f64, i8) {
         let c = lock(&self.control);
         (c.temperament, c.a4_hz, c.transpose)
+    }
+
+    /// Set stereo church acoustic reverb `(wet, room_size, damping)`.
+    pub fn set_reverb(&self, wet: f32, room_size: f32, damping: f32) {
+        lock(&self.control).set_reverb(wet, room_size, damping);
+    }
+
+    /// Current stereo church acoustic reverb `(wet, room_size, damping)`.
+    pub fn reverb(&self) -> (f32, f32, f32) {
+        lock(&self.control).reverb
     }
 
     /// Snapshot the current registration (drawn stops, couplers, tremulants) by ODF group id.

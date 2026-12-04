@@ -181,6 +181,12 @@ const CATALOG: &[CommandSpec] = &[
         ("a4_hz", "number", false, "Concert pitch for A4 in Hz (350 to 520, default unchanged)."),
         ("transpose", "integer", false, "Semitone transposition (-12 to 12, default unchanged)."),
     ] },
+    CommandSpec { id: "organ.reverb", label: "Set built-in stereo church acoustic reverb (preset: dry, chapel, parish, cathedral, or wet/room_size/damping).", needs_organ: true, params: &[
+        ("preset", "string", false, "Room preset: dry, chapel, parish, cathedral."),
+        ("wet", "number", false, "Wet mix 0.0 (dry) to 1.0."),
+        ("room_size", "number", false, "Room decay size 0.1 to 0.98."),
+        ("damping", "number", false, "High-frequency stone damping 0.0 to 0.95."),
+    ] },
     CommandSpec { id: "combo.list", label: "Saved generals, divisionals, stepper cues, and undo/redo state for the loaded organ.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.store", label: "Store the current registration into a general, divisional, or stepper slot and save to disk.", needs_organ: true, params: &[
         ("kind", "string", true, "general, divisional, or stepper."),
@@ -240,6 +246,13 @@ const CATALOG: &[CommandSpec] = &[
         ("out_path", "string", true, "Destination .orgue file path."),
         ("church_name", "string", false, "Church/organ name for organindex.ini."),
         ("builder", "string", false, "Organ builder name for organindex.ini."),
+    ] },
+    CommandSpec { id: "capture.slice_take", label: "Slice a multi-note take WAV into per-pipe WAVs by RMS silence detection, optionally stamping smpl/cue markers.", needs_organ: false, params: &[
+        PATH,
+        ("out_dir", "string", true, "Destination directory for per-pipe WAV files."),
+        ("first_midi", "integer", true, "MIDI note of the first recorded pipe (0 to 127)."),
+        ("threshold", "number", false, "RMS threshold (default 0.01)."),
+        ("write_markers", "boolean", false, "Stamp smpl loop and cue release chunks on each sliced pipe (default false)."),
     ] },
     CommandSpec { id: "sampleset.create", label: "Start a sample set ledger: the record of what has been recorded, rejected, edited and reviewed. Never overwrites.", needs_organ: false, params: &[
         LEDGER,
@@ -986,6 +999,26 @@ impl Session {
                     "transpose": transpose,
                 }))
             }
+            "organ.reverb" => {
+                let e = self.organ()?;
+                let (mut wet, mut room, mut damp) = e.reverb();
+                if let Some(name) = p.get("preset").and_then(Value::as_str) {
+                    let preset = organcraft_dsp::reverb::ReverbPreset::from_name(name)
+                        .ok_or_else(|| bad(format!("unknown reverb preset '{name}' (use dry, chapel, parish, cathedral)")))?;
+                    (wet, room, damp) = preset.params();
+                }
+                if let Some(w) = p.get("wet").and_then(Value::as_f64) {
+                    wet = (w as f32).clamp(0.0, 1.0);
+                }
+                if let Some(r) = p.get("room_size").and_then(Value::as_f64) {
+                    room = (r as f32).clamp(0.1, 0.98);
+                }
+                if let Some(d) = p.get("damping").and_then(Value::as_f64) {
+                    damp = (d as f32).clamp(0.0, 0.95);
+                }
+                e.set_reverb(wet, room, damp);
+                Ok(json!({ "wet": wet, "room_size": room, "damping": damp }))
+            }
             "combo.list" => {
                 let _ = self.organ()?;
                 let bank = self
@@ -1205,6 +1238,27 @@ impl Session {
                     &out_path,
                 )?;
                 Ok(json!({ "out_path": out_path, "entries": entries, "bytes": bytes }))
+            }
+            "capture.slice_take" => {
+                let path = p_path(p)?;
+                let out_dir = PathBuf::from(p_str(p, "out_dir")?);
+                let first_midi = p_note(p, "first_midi")?;
+                let threshold = p
+                    .get("threshold")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.01) as f32;
+                let write_markers = p
+                    .get("write_markers")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let pipes = crate::builder::slice_take_wav(
+                    &path,
+                    &out_dir,
+                    first_midi,
+                    threshold,
+                    write_markers,
+                )?;
+                Ok(json!({ "pipes_sliced": pipes.len(), "pipes": pipes }))
             }
             "capture.record_start" => {
                 let path = p_path(p)?;

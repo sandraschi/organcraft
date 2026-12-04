@@ -161,6 +161,58 @@ pub fn package_orgue(
     Ok((files.len() + 1, bytes))
 }
 
+/// Slice a continuous multi-note take WAV into per-pipe stereo 16-bit WAV files (`036.wav`, ...)
+/// by RMS region detection, optionally stamping `smpl` loop and `cue ` release markers on each.
+pub fn slice_take_wav(
+    take_path: &Path,
+    out_dir: &Path,
+    first_midi: u8,
+    threshold: f32,
+    write_markers: bool,
+) -> Result<Vec<PipeAnalysisReport>, CoreError> {
+    let bytes = std::fs::read(take_path)?;
+    let (buf, meta) = decode_wav(&bytes)?;
+    let sr = meta.format.as_ref().map_or(48_000, |f| f.sample_rate);
+    let mut mono = Vec::with_capacity(buf.frames);
+    for pair in buf.pcm.as_chunks::<2>().0 {
+        mono.push((f32::from(pair[0]) + f32::from(pair[1])) / 65_536.0);
+    }
+    let win = ((0.025 * sr as f32).round() as usize).max(128);
+    let regions = organcraft_ai::slice_by_rms(&mono, win, threshold.max(1e-4));
+    std::fs::create_dir_all(out_dir)?;
+    let pad = ((0.05 * sr as f32).round() as usize).max(64);
+    let mut reports = Vec::with_capacity(regions.len());
+    for (i, (start, end)) in regions.into_iter().enumerate() {
+        let midi = first_midi.saturating_add(i as u8).min(127);
+        let lo = start.saturating_sub(pad);
+        let hi = (end + pad).min(buf.frames);
+        if hi <= lo + 256 {
+            continue;
+        }
+        let pipe_path = out_dir.join(format!("{midi:03}.wav"));
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: sr,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&pipe_path, spec)
+            .map_err(|e| CoreError::BadParams(format!("wav write: {e}")))?;
+        for frame in lo..hi {
+            let idx = frame * 2;
+            w.write_sample(buf.pcm[idx])
+                .map_err(|e| CoreError::BadParams(format!("wav sample: {e}")))?;
+            w.write_sample(buf.pcm[idx + 1])
+                .map_err(|e| CoreError::BadParams(format!("wav sample: {e}")))?;
+        }
+        w.finalize()
+            .map_err(|e| CoreError::BadParams(format!("wav finalize: {e}")))?;
+        let rep = analyze_pipe_wav(&pipe_path, midi, None, write_markers)?;
+        reports.push(rep);
+    }
+    Ok(reports)
+}
+
 fn collect_files(
     root: &Path,
     dir: &Path,

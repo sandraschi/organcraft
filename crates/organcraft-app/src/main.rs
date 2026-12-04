@@ -517,6 +517,7 @@ impl OrganCraftApp {
                 stepper_count,
                 can_undo,
                 can_redo,
+                reverb_wet: e.reverb().0,
             })
     }
 
@@ -1006,6 +1007,12 @@ impl OrganCraftApp {
                     self.exec(
                         "enclosure.set",
                         &json!({ "index": i, "position": f64::from(v).clamp(0.0, 1.0) }),
+                    );
+                }
+                Act::ReverbWet(v) => {
+                    self.exec(
+                        "organ.reverb",
+                        &json!({ "wet": f64::from(v).clamp(0.0, 1.0) }),
                     );
                 }
                 Act::AllStops(on) => {
