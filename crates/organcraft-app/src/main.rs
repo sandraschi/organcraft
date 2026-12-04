@@ -827,10 +827,12 @@ impl OrganCraftApp {
                     self.chat.seq = seq;
                     self.chat.input_tokens = turn.input_tokens.or(self.chat.input_tokens);
                     self.chat.queue.clone_from(&turn.tool_calls);
-                    if self.llm.settings.speak_replies
-                        && turn.tool_calls.is_empty()
-                        && !turn.text.trim().is_empty()
-                    {
+                    if read_aloud(
+                        self.llm.settings.speak_replies,
+                        self.session.voice().is_some(),
+                        turn.tool_calls.is_empty(),
+                        &turn.text,
+                    ) {
                         let s = self.llm.settings.clone();
                         let text = turn.text.clone();
                         self.chat.speech_error = None;
@@ -1137,6 +1139,13 @@ impl eframe::App for OrganCraftApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
     }
+}
+
+/// Whether a chat reply is read aloud: only when the setting is on, the turn is plain text,
+/// and no live conversation runs (reading a typed reply aloud would talk over Johann
+/// Sebastian; `speech.say` refuses then too, but the chat calls the speech module directly).
+fn read_aloud(speak_replies: bool, voice_active: bool, no_tool_calls: bool, text: &str) -> bool {
+    speak_replies && !voice_active && no_tool_calls && !text.trim().is_empty()
 }
 
 /// `--smoke`: prove the binary starts and its parts are wired, without a window or an audio

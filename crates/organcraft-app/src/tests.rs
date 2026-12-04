@@ -455,3 +455,15 @@ fn the_welcome_walks_through_its_steps_and_finishes_once() {
         "no organ loaded: the Library comes next"
     );
 }
+
+#[test]
+fn chat_replies_are_not_read_aloud_during_a_voice_conversation() {
+    assert!(read_aloud(true, false, true, "Gern."));
+    assert!(
+        !read_aloud(true, true, true, "Gern."),
+        "a typed reply must not talk over Johann Sebastian"
+    );
+    assert!(!read_aloud(false, false, true, "Gern."));
+    assert!(!read_aloud(true, false, false, "Gern."));
+    assert!(!read_aloud(true, false, true, "  "));
+}
