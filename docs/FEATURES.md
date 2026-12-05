@@ -53,6 +53,7 @@ level the engine reports.
 | Separate release sample files by key hold duration (`MaxKeyPressTime`) | organcraft-odf, -dsp, -core | Implemented |
 | Enclosure (swell) per windchest: amplitude + wooden-shutter low-pass darkening, by slider or MIDI controller 11 or 7 | organcraft-dsp, -core | Implemented |
 | Built-in stereo church acoustic reverb (Dry / Chapel / Parish / Cathedral presets + wet slider, zero-alloc Schroeder-Moorer DSP, `organ.reverb`) | organcraft-dsp, -core, -app | Implemented |
+| Storytold room on the rank sum, in front of the church or convolution stage (fixed mix, decay and size; delay lines allocated at start, `process_interleaved` does not allocate) | organcraft-dsp, -core | Partial (no slider or `organ.reverb` coupling yet) |
 | Partitioned FFT stereo convolution reverb for real church `.wav` impulse responses (512-frame blocks, up to 5.46 s IR, zero-alloc audio thread, `organ.ir_load` / `organ.ir_clear`) | organcraft-dsp, -core, -app | Implemented |
 | Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
 | Tremulant | organcraft-dsp, -core | Partial (synthesised level and pitch modulation from Period and AmpModDepth; not the recorded wave tremulant) |
@@ -84,7 +85,7 @@ level the engine reports.
 | Organs load on a worker thread with a progress bar; the window stays responsive | organcraft-app | Implemented |
 | Divisions wrap into rows to fit the window; long stop names shrink to fit the knob | organcraft-app | Implemented |
 | Skins: Baroque Console (default), Dark, Light, or follow the system; painted sun and moon switch; serif face; all settings saved in `%LOCALAPPDATA%\organcraft\ui.json` | organcraft-app | Implemented (not yet on the shared craft skin system) |
-| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 585 crates), About | organcraft-app | Implemented |
+| Craft shell: 8-menu bar (File, Edit, View, Registration, Play, Capture, Window, Help) with switch on hover, hideable tab bar (Ctrl+B), status bar (bottom, top, off), command palette (Ctrl+K), keyboard shortcut sheet (F1), Help Center built from `HELP.md` (7 tabs), Licenses & Notices (all 586 crates), About | organcraft-app | Implemented |
 | First-run welcome in five steps (organs, sound check with a test note, MIDI inputs, assistant and voices, tour); Skip at any step; Help > Welcome and Setup reopens it | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |

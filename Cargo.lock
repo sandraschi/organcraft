@@ -1083,6 +1083,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio-dsp"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=d3eec80ea2925008f6ac10e5cd5f6206f7c96c00#d3eec80ea2925008f6ac10e5cd5f6206f7c96c00"
+
+[[package]]
 name = "craft-biz"
 version = "0.1.0"
 source = "git+https://github.com/sandraschi/craft-biz?rev=ff7692fa2964aac3d80eb27f0b85b98824d52d14#ff7692fa2964aac3d80eb27f0b85b98824d52d14"
@@ -3227,6 +3232,7 @@ dependencies = [
 name = "organcraft-dsp"
 version = "0.2.0"
 dependencies = [
+ "craft-audio-dsp",
  "rustfft",
 ]
 

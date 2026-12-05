@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 rustfft = "6"
+craft-audio-dsp.workspace = true

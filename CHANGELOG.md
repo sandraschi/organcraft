@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-05 Storytold room on the rank sum, in front of the church reverb or the convolution stage (`craft-audio-dsp` `d3eec80ea2925008f6ac10e5cd5f6206f7c96c00`, mix 18, decay 1.8 s, pre-delay 12 ms). Delay lines are allocated when the stream starts. `process_interleaved` does not allocate. No slider yet.
+
 ## [0.2.0] - 2026-12-04
 
 Major audio/DSP fidelity, combinations, DAW CLAP plug-in, B3 tonewheel + Doppler Leslie, Church Reverb, and end-to-end sample-set creation release (94 commands, 174 tests).

@@ -7,7 +7,7 @@ only to macOS or Linux builds, some only to tests). Shown in the app under Help 
 Sample sets are not part of OrganCraft. Each keeps its own licence; the Burea and Piteå sets
 by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike 2.5.
 
-585 crates.
+586 crates.
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -115,6 +115,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | coremidi | 0.9.2 | MIT |
 | coremidi-sys | 3.2.1 | MIT |
 | cpal | 0.15.3 | Apache-2.0 |
+| craft-audio-dsp | 0.1.0 | MIT OR Apache-2.0 |
 | craft-biz | 0.1.0 | MIT OR Apache-2.0 |
 | craft-biz-ui | 0.1.0 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
