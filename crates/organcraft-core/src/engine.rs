@@ -15,6 +15,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
 use organcraft_dsp::reverb::ChurchReverb;
 use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, Sampler};
+use organcraft_dsp::storytold::StorytoldRoom;
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
 use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
@@ -1133,6 +1134,7 @@ impl Engine {
         let sh = shared.clone();
         let mut sampler = Sampler::new(VOICES, sample_rate as f32);
         let mut reverb = ChurchReverb::new(sample_rate as f32);
+        let mut storytold = StorytoldRoom::new(sample_rate as f32);
         let mut convolver = StereoConvolver::new();
         let mut tonewheel = TonewheelEngine::new(sample_rate as f32);
         let mut cabinet = DualRotorCabinet::default();
@@ -1225,6 +1227,7 @@ impl Engine {
                                 frame[1] += tr * 1.5;
                             }
                         }
+                        storytold.process_interleaved(mix);
                         if convolver.is_active() {
                             convolver.process(mix);
                         } else {

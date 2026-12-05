@@ -2,6 +2,8 @@
 //!
 //! Rules for everything in this crate (AGENTS.md): no heap allocation, no locks and no system
 //! calls in any `process_*` function. All state is fixed-size and owned by the caller.
+//! [`storytold`] is the exception on construction only: `StorytoldRoom::new` allocates delay
+//! lines, and `process_interleaved` does not.
 //!
 //! Includes sampled pipe voices ([`sampler`]), stereo church acoustic reverb ([`reverb`]),
 //! windchest pressure model, 91-wheel gear-ratio tonewheel generator, and a two-way crossover
@@ -19,6 +21,7 @@
 pub mod convolver;
 pub mod reverb;
 pub mod sampler;
+pub mod storytold;
 
 use std::f32::consts::TAU;
 
