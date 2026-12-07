@@ -1198,6 +1198,11 @@ impl OrganCraftApp {
 }
 
 impl eframe::App for OrganCraftApp {
+    /// Runs before every frame and also while the window is minimized.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        voice_panel::heartbeat(self, ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
     }

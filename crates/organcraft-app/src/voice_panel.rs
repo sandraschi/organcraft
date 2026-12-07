@@ -12,13 +12,24 @@ use organcraft_core::control::{self, ControlCloser};
 use organcraft_core::llm::Msg;
 use organcraft_core::voice::{self, AudioMode, LiveClient, Started, VoiceMode, VoiceSession};
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How often the worker asks SpeechCraft for new events while a conversation runs.
 const POLL: Duration = Duration::from_millis(150);
 /// How often the panel checks whether SpeechCraft is there while no conversation runs.
 const AVAILABILITY_EVERY: Duration = Duration::from_secs(5);
+/// The worker stops polling once the window has not run for this long, so SpeechCraft's
+/// 15 s lease ends the conversation of a hung window.
+const HEARTBEAT_LIMIT_MS: u64 = 10_000;
+/// The scope of the Beenden button: the same id while connecting and once the session is up,
+/// so keyboard focus stays on it.
+const STOP_SCOPE: &str = "organcraft-voice-stop";
+/// Shown when SpeechCraft reconnected without a resumption handle.
+const CONTEXT_LOST: &str =
+    "Verbindung erneuert, das bisherige Gespr\u{e4}ch ist ihm nicht mehr bekannt.";
 const START_LABEL: &str = "Mit Johann Sebastian sprechen";
 const CLEANUP_LABEL: &str = "Laufendes Gespr\u{e4}ch beenden";
 const CONNECTING: &str = "Verbinde ...";
@@ -43,6 +54,31 @@ enum Intent {
     Cleanup,
     Mode(VoiceMode),
     Audio(AudioMode),
+}
+
+/// A panel button that should take keyboard focus when it is next drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    Start,
+    Stop,
+}
+
+/// Milliseconds on a clock the window and the worker share.
+fn clock_ms() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// True while the window's last heartbeat (`beat_ms`) is recent enough at `now_ms` for the
+/// worker to keep polling, which keeps SpeechCraft's lease alive.
+fn window_alive(now_ms: u64, beat_ms: u64) -> bool {
+    now_ms.saturating_sub(beat_ms) <= HEARTBEAT_LIMIT_MS
+}
+
+/// A panel button may take keyboard focus when nothing has it, or when the panel button that
+/// just went away (`vanished`) had it; focus she put elsewhere stays there.
+fn may_take_focus(focused: Option<egui::Id>, vanished: Option<egui::Id>) -> bool {
+    focused.is_none() || focused == vanished
 }
 
 /// Requests for the worker thread.
@@ -78,12 +114,16 @@ struct Worker {
 
 impl Worker {
     /// `start`: begin a new conversation first; None follows one that already runs.
+    /// `heartbeat` is the window's last frame time (`clock_ms`); polling pauses while it is
+    /// stale (see `window_alive`).
     fn spawn(
         client: LiveClient,
         start: Option<StartArgs>,
         since: u64,
+        heartbeat: Arc<AtomicU64>,
         ctx: &egui::Context,
     ) -> Self {
+        heartbeat.store(clock_ms(), Ordering::Relaxed);
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (reply_tx, reply_rx) = mpsc::channel();
         let (talk_tx, talk_rx) = mpsc::channel::<bool>();
@@ -128,6 +168,10 @@ impl Worker {
                         Ok(Cmd::Mode(m)) => send(Reply::Mode(client.set_mode(m).map(|()| m))),
                         Ok(Cmd::Audio(a)) => send(Reply::Audio(client.set_audio(a).map(|()| a))),
                         Err(RecvTimeoutError::Timeout) => {
+                            // A hung window must not be kept alive by this thread.
+                            if !window_alive(clock_ms(), heartbeat.load(Ordering::Relaxed)) {
+                                continue;
+                            }
                             let r = client.events(since);
                             if let Ok((_, next, _)) = &r {
                                 since = *next;
@@ -193,8 +237,16 @@ pub(crate) struct VoicePanel {
     port_for_voice: Option<ControlCloser>,
     /// Push to talk is down, as last sent to SpeechCraft.
     talking: bool,
-    /// The hold button was held down in the last drawn frame.
+    /// The hold button was held down (pointer, or Space/Enter while focused) in the last
+    /// drawn frame.
     button_held: bool,
+    /// The window's last frame time (`clock_ms`), read by the worker.
+    heartbeat: Arc<AtomicU64>,
+    /// A button to give keyboard focus when it is next drawn.
+    focus: Option<Focus>,
+    /// The start and Beenden buttons' ids, as last drawn.
+    start_id: Option<egui::Id>,
+    stop_id: Option<egui::Id>,
     pending: Vec<Intent>,
 }
 
@@ -228,6 +280,10 @@ impl Default for VoicePanel {
             port_for_voice: None,
             talking: false,
             button_held: false,
+            heartbeat: Arc::new(AtomicU64::new(0)),
+            focus: None,
+            start_id: None,
+            stop_id: None,
             pending: Vec::new(),
         }
     }
@@ -332,6 +388,10 @@ impl VoicePanel {
                             self.just_started = true;
                             self.input_device = d["input_device"].as_str().map(str::to_owned);
                         }
+                        // SpeechCraft had to open a fresh session: he forgot what was said.
+                        Some("resumed") if d["reason"] == "no_handle" => {
+                            self.notice = Some(CONTEXT_LOST.to_owned());
+                        }
                         _ => {}
                     }
                 }
@@ -422,6 +482,16 @@ impl VoicePanel {
                             r.on_disabled_hover_text("Pr\u{fc}fe, ob SpeechCraft l\u{e4}uft ...")
                         }
                     };
+                    self.start_id = Some(r.id);
+                    if self.focus == Some(Focus::Start) {
+                        let focused = ui.ctx().memory(|m| m.focused());
+                        if !may_take_focus(focused, self.stop_id) {
+                            self.focus = None;
+                        } else if can {
+                            r.request_focus();
+                            self.focus = None;
+                        }
+                    }
                     if r.clicked() {
                         self.pending.push(Intent::Start);
                     }
@@ -444,7 +514,8 @@ impl VoicePanel {
                     self.session_ui(ui, skin);
                 }
                 if let Some(e) = self.poll_error.as_ref().or(self.notice.as_ref()) {
-                    ui.add(egui::Label::new(RichText::new(e).color(skin.error)).wrap());
+                    let r = ui.add(egui::Label::new(RichText::new(e).color(skin.error)).wrap());
+                    announce(ui, r.id);
                 }
             });
         ui.add_space(4.0);
@@ -479,9 +550,7 @@ impl VoicePanel {
     fn session_ui(&mut self, ui: &mut egui::Ui, skin: &Skin) {
         if self.connecting {
             // Until SpeechCraft reports the session started, only ending it makes sense.
-            if ui.button("Beenden").clicked() {
-                self.pending.push(Intent::Stop);
-            }
+            self.stop_button(ui);
             return;
         }
         ui.horizontal_wrapped(|ui| {
@@ -501,11 +570,12 @@ impl VoicePanel {
             }
         });
         if let Some(mic) = &self.input_device {
-            ui.label(
+            let r = ui.label(
                 RichText::new(format!("Mikrofon: {mic}"))
                     .color(skin.muted)
                     .size(12.0),
             );
+            announce(ui, r.id);
         }
         ui.horizontal_wrapped(|ui| {
             if self.audio == AudioMode::Speaker {
@@ -514,14 +584,15 @@ impl VoicePanel {
                         .sense(egui::Sense::click_and_drag())
                         .selected(self.talking),
                 );
-                self.button_held = r.is_pointer_button_down_on();
+                // Space or Enter held while it has focus works like the talk key.
+                let keys = r.has_focus()
+                    && ui.input(|i| i.key_down(egui::Key::Space) || i.key_down(egui::Key::Enter));
+                self.button_held = r.is_pointer_button_down_on() || keys;
                 if self.button_held != self.talking {
                     ui.ctx().request_repaint();
                 }
             }
-            if ui.button("Beenden").clicked() {
-                self.pending.push(Intent::Stop);
-            }
+            self.stop_button(ui);
         });
         egui::ScrollArea::vertical()
             .id_salt("voice-transcript")
@@ -542,6 +613,29 @@ impl VoicePanel {
             });
         if let Some(t) = &self.last_tool {
             ui.label(RichText::new(t).color(skin.muted).size(12.0));
+        }
+    }
+}
+
+impl VoicePanel {
+    /// Beenden, under one id whether connecting or running; takes focus when a conversation
+    /// starts.
+    fn stop_button(&mut self, ui: &mut egui::Ui) {
+        let r = ui
+            .scope_builder(
+                egui::UiBuilder::new().scope_id(egui::Id::unique(STOP_SCOPE)),
+                |ui| ui.button("Beenden"),
+            )
+            .inner;
+        self.stop_id = Some(r.id);
+        if self.focus == Some(Focus::Stop) {
+            if may_take_focus(ui.ctx().memory(|m| m.focused()), self.start_id) {
+                r.request_focus();
+            }
+            self.focus = None;
+        }
+        if r.clicked() {
+            self.pending.push(Intent::Stop);
         }
     }
 }
@@ -622,7 +716,13 @@ pub(crate) fn start(app: &mut OrganCraftApp, ctx: &egui::Context) {
         mode: v.mode,
         audio: v.audio,
     };
-    v.worker = Some(Worker::spawn(client.clone(), Some(args), 0, ctx));
+    v.worker = Some(Worker::spawn(
+        client.clone(),
+        Some(args),
+        0,
+        Arc::clone(&v.heartbeat),
+        ctx,
+    ));
     v.client = Some(client);
     v.busy = Some(CONNECTING);
 }
@@ -647,6 +747,7 @@ pub(crate) fn stop(app: &mut OrganCraftApp, why: Option<String>) {
     if why.is_some() {
         v.notice = why;
     }
+    v.focus = Some(Focus::Start);
     app.session.set_voice(None);
     close_voice_port(app);
 }
@@ -742,6 +843,7 @@ fn receive(app: &mut OrganCraftApp) {
                 let v = &mut app.voice;
                 v.session_id = Some(started.id.clone());
                 v.connecting = true;
+                v.focus = Some(Focus::Stop);
                 let mut s = VoiceSession::new(started.id, v.mode, v.audio);
                 s.since = started.since;
                 app.session.set_voice(Some(s));
@@ -854,12 +956,29 @@ fn follow(app: &mut OrganCraftApp, ctx: &egui::Context) {
             v.session_id = Some(id);
             v.connecting = true;
             v.busy = Some(CONNECTING);
-            v.worker = Some(Worker::spawn(client.clone(), None, since, ctx));
+            v.worker = Some(Worker::spawn(
+                client.clone(),
+                None,
+                since,
+                Arc::clone(&v.heartbeat),
+                ctx,
+            ));
             v.client = Some(client);
         }
         // Ended elsewhere (voice.stop), also while still connecting.
         None if app.voice.session_id.is_some() => stop(app, None),
         _ => {}
+    }
+}
+
+/// Stamp the window's heartbeat while a conversation runs. Called from `eframe::App::logic`,
+/// which runs before every frame and, every second, while the window is minimized; a window
+/// stuck in a frame stops stamping, the worker stops polling and SpeechCraft's lease ends
+/// the conversation.
+pub(crate) fn heartbeat(app: &OrganCraftApp, ctx: &egui::Context) {
+    if app.voice.worker.is_some() {
+        app.voice.heartbeat.store(clock_ms(), Ordering::Relaxed);
+        ctx.request_repaint_after(Duration::from_secs(1));
     }
 }
 
@@ -1009,6 +1128,151 @@ mod tests {
             &p
         ));
         assert!(!ours_running(&json!({"active": false}), &p));
+    }
+
+    #[test]
+    fn a_reconnect_without_a_handle_says_he_lost_the_thread() {
+        let mut p = VoicePanel {
+            session_id: Some("s1".into()),
+            ..VoicePanel::default()
+        };
+        p.apply(&[json!({ "seq": 8, "kind": "session", "data": { "event": "resumed", "session_id": "s1" } })]);
+        assert!(
+            p.notice.is_none(),
+            "a resumed conversation keeps its context"
+        );
+        p.apply(&[json!({ "seq": 9, "kind": "session", "data": { "event": "resumed", "reason": "no_handle", "session_id": "s1" } })]);
+        let n = p.notice.as_deref().unwrap_or_default();
+        assert!(
+            n.contains("Gespr\u{e4}ch ist ihm nicht mehr bekannt"),
+            "{n}"
+        );
+    }
+
+    #[test]
+    fn polling_stops_when_the_window_has_not_run_for_ten_seconds() {
+        assert!(window_alive(20_000, 19_000));
+        assert!(window_alive(20_000, 20_000));
+        assert!(!window_alive(20_000, 9_000));
+        assert!(
+            window_alive(5, 10),
+            "a beat stamped after the clock reading counts"
+        );
+    }
+
+    #[test]
+    fn panel_focus_moves_only_when_she_is_not_working_elsewhere() {
+        let gone = egui::Id::unique("start");
+        assert!(may_take_focus(None, Some(gone)));
+        assert!(may_take_focus(Some(gone), Some(gone)));
+        assert!(!may_take_focus(
+            Some(egui::Id::unique("chat input")),
+            Some(gone)
+        ));
+    }
+
+    // ---- the drawn panel, headless ----
+
+    use crate::Settings;
+    use egui::accesskit::Live;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use egui_kittest::Harness;
+
+    fn panel_harness(app: OrganCraftApp) -> Harness<'static, OrganCraftApp> {
+        Harness::builder()
+            .with_size(egui::Vec2::new(420.0, 600.0))
+            .build_ui_state(
+                |ui, app: &mut OrganCraftApp| {
+                    let skin = *app.skin();
+                    let mut v = std::mem::take(&mut app.voice);
+                    v.ui(ui, app, &skin);
+                    app.voice = v;
+                },
+                app,
+            )
+    }
+
+    /// A worker whose replies the test sends; its command channel stays open.
+    fn fake_worker(app: &mut OrganCraftApp) -> (Sender<Reply>, Receiver<Cmd>) {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let (talk_tx, _talk_rx) = mpsc::channel();
+        app.voice.worker = Some(Worker {
+            cmd: cmd_tx,
+            replies: reply_rx,
+            talk: talk_tx,
+        });
+        (reply_tx, cmd_rx)
+    }
+
+    #[test]
+    fn focus_follows_the_conversation_and_notices_are_announced() {
+        let mut app = OrganCraftApp::headless(Settings::default());
+        app.voice.available = Some(true);
+        let mut h = panel_harness(app);
+        h.run();
+        h.get_by_label(START_LABEL).focus();
+        h.run();
+        // She starts: SpeechCraft accepts, then reports the session up.
+        let (replies, _cmds) = fake_worker(h.state_mut());
+        replies
+            .send(Reply::Started(Ok(Started {
+                id: "s1".into(),
+                since: 0,
+            })))
+            .unwrap();
+        receive(h.state_mut());
+        h.run();
+        assert!(
+            h.get_by_label("Beenden").accesskit_node().is_focused(),
+            "focus goes to Beenden while connecting"
+        );
+        let up = json!({ "seq": 1, "kind": "session", "data": { "event": "started", "session_id": "s1", "input_device": "Mic X" } });
+        replies
+            .send(Reply::Events(Ok((
+                vec![up],
+                1,
+                json!({ "active": true, "session_id": "s1" }),
+            ))))
+            .unwrap();
+        receive(h.state_mut());
+        h.run();
+        assert!(
+            h.get_by_label("Beenden").accesskit_node().is_focused(),
+            "Beenden keeps focus once the session is up"
+        );
+        assert_eq!(
+            h.get_by_label("Mikrofon: Mic X").accesskit_node().live(),
+            Live::Polite
+        );
+        // The hold button works by keyboard while it has focus.
+        h.get_by_label(&talk_label()).focus();
+        h.run();
+        h.key_down(egui::Key::Space);
+        // `tick` (not run here) would send the press; until then the panel keeps repainting.
+        h.run_steps(2);
+        assert!(h.state().voice.button_held, "Space held acts like F12");
+        h.key_up(egui::Key::Space);
+        h.run();
+        assert!(!h.state().voice.button_held);
+        // It ends: the end notice is announced and focus returns to the start button.
+        h.get_by_label("Beenden").focus();
+        h.run();
+        stop(h.state_mut(), Some("Gespr\u{e4}ch beendet: beendet".into()));
+        replies.send(Reply::Stopped).unwrap();
+        receive(h.state_mut());
+        h.run();
+        h.run();
+        assert_eq!(
+            h.get_by_label("Gespr\u{e4}ch beendet: beendet")
+                .accesskit_node()
+                .live(),
+            Live::Polite
+        );
+        assert!(
+            h.get_by_label(START_LABEL).accesskit_node().is_focused(),
+            "focus returns to the start button"
+        );
     }
 
     #[test]
