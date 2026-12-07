@@ -7,7 +7,7 @@ only to macOS or Linux builds, some only to tests). Shown in the app under Help 
 Sample sets are not part of OrganCraft. Each keeps its own licence; the Burea and Piteå sets
 by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike 2.5.
 
-585 crates.
+597 crates.
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -63,6 +63,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | autocfg | 1.5.1 | Apache-2.0 OR MIT |
 | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
+| baseview | 0.4.2 | MIT OR Apache-2.0 |
 | bindgen | 0.72.1 | BSD-3-Clause |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
@@ -78,7 +79,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | byteorder-lite | 0.1.0 | Unlicense OR MIT |
 | bytes | 1.12.2 | MIT |
 | calloop | 0.13.0 | MIT |
-| calloop | 0.14.5 | MIT |
+| calloop | 0.14.4 | MIT |
 | calloop-wayland-source | 0.3.0 | MIT |
 | calloop-wayland-source | 0.4.1 | MIT |
 | cc | 1.12.0 | MIT OR Apache-2.0 |
@@ -104,6 +105,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | cookie | 0.18.3 | MIT OR Apache-2.0 |
 | cookie_store | 0.22.1 | MIT OR Apache-2.0 |
+| copypasta | 0.10.2 | MIT / Apache-2.0 |
 | core_maths | 0.1.1 | MIT |
 | coreaudio-rs | 0.11.3 | MIT/Apache-2.0 |
 | coreaudio-sys | 0.2.18 | MIT |
@@ -141,6 +143,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | egui_glow | 0.37.0 | MIT OR Apache-2.0 |
 | egui_kittest | 0.37.0 | MIT OR Apache-2.0 |
 | egui_system_font_provider | 0.37.0 | MIT OR Apache-2.0 |
+| egui-baseview | 0.9.0 | MIT OR Apache-2.0 |
 | egui-wgpu | 0.37.0 | MIT OR Apache-2.0 |
 | egui-winit | 0.37.0 | MIT OR Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
@@ -234,6 +237,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 |
 | jobserver | 0.1.35 | MIT OR Apache-2.0 |
 | js-sys | 0.3.107 | MIT OR Apache-2.0 |
+| keyboard-types | 0.8.3 | MIT OR Apache-2.0 |
 | keyring | 3.6.3 | MIT OR Apache-2.0 |
 | khronos_api | 3.1.0 | Apache-2.0 |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 |
@@ -275,8 +279,10 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | nom | 8.0.0 | MIT |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| num-complex | 0.4.6 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-derive | 0.4.2 | MIT OR Apache-2.0 |
+| num-integer | 0.1.47 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | objc2 | 0.5.3 | MIT |
 | objc2 | 0.6.5 | MIT |
@@ -297,6 +303,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | objc2-link-presentation | 0.2.2 | MIT |
 | objc2-metal | 0.2.2 | MIT |
 | objc2-metal | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-open-gl | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-quartz-core | 0.2.2 | MIT |
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-symbols | 0.2.2 | MIT |
@@ -345,6 +352,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | presser | 0.3.1 | MIT OR Apache-2.0 |
+| primal-check | 0.3.4 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | profiling | 1.0.18 | MIT OR Apache-2.0 |
@@ -376,6 +384,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
+| rustfft | 6.4.1 | MIT OR Apache-2.0 |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.47 | Apache-2.0 OR ISC OR MIT |
@@ -415,6 +424,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
+| strength_reduce | 0.2.4 | MIT OR Apache-2.0 |
 | strict-num | 0.1.1 | MIT |
 | strsim | 0.11.1 | MIT |
 | subtle | 2.6.1 | BSD-3-Clause |
@@ -445,6 +455,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | tracing | 0.1.44 | MIT |
 | tracing-attributes | 0.1.31 | MIT |
 | tracing-core | 0.1.36 | MIT |
+| transpose | 0.2.3 | MIT OR Apache-2.0 |
 | tree_magic_mini | 3.2.2 | MIT |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |
@@ -560,6 +571,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | winnow | 1.0.5 | MIT |
 | wl-clipboard-rs | 0.9.5 | MIT OR Apache-2.0 |
 | writeable | 0.6.4 | Unicode-3.0 |
+| x11-clipboard | 0.9.3 | MIT |
 | x11-dl | 2.21.0 | MIT |
 | x11rb | 0.13.2 | MIT OR Apache-2.0 |
 | x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 |

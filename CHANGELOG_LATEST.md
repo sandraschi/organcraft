@@ -1,26 +1,25 @@
-## OrganCraft 0.2.0 (2026-12-04)
+## OrganCraft 0.3.0 (2026-12-07)
 
-Major audio engine, console ergonomics, CLAP DAW plug-in, B3 tonewheel + Doppler Leslie, Church
-Reverb, and end-to-end sample-set creation release. 94 commands, 174 tests, 0 clippy warnings.
+Partitioned FFT IR convolution reverb, progressive Crescendo pedal, ODF `[SwitchNNN]` + round-robin
+attacks, `OrganCraft.clap` native egui editor window + NSIS bundling, expanded *Gespraech mit Bach*
+with biography skill and 10 playable Brandenburg/Bach melodies, and DesignCraft Owner's Manual
+booklet. 100 commands, 0 clippy warnings, `stdout-pure` MCP stdio.
 
 **Highlights**
 
-- **Audio & ODF fidelity**: `i16` stereo PCM (halves RAM usage, ~2.3 GB on Pitea Extended),
-  4-point Catmull-Rom cubic interpolation, zero-alloc audio-thread drop return, multi-rank stops,
-  multi-release by key hold duration (`MaxKeyPressTime`), multi-loop sustain, wooden-shutter
-  swell low-pass darkening, `UnisonOff` couplers, 2048 voices, transparent soft-knee limiter.
-- **Live tuning & acoustics**: Live temperament switching (Equal, Werckmeister III, Vallotti,
-  Meantone, Pythagorean, Just), concert pitch (`A=415/440/465 Hz`), transpose (`organ.tuning`),
-  and built-in zero-alloc stereo `ChurchReverb` (`Dry`, `Chapel`, `Parish`, `Cathedral`).
-- **Combinations & console ergonomics**: Thumb-piston rail (`Set`, `GC`, `G1..G10`, `Prev`/`Next`/
-  `+Cue`, `Undo`/`Redo`) persisted per organ, audio device & buffer-size selector, MIDI hot-plug
-  rescan, and MIDI Learn with per-box expression CC.
-- **B3 Tonewheel + Doppler Leslie**: Authentic 12-gear-ratio 91-wheel generator, 9 drawbars,
-  single-trigger 2nd/3rd harmonic percussion, key-click, warm tube overdrive, and 800 Hz 2-way
-  crossover stereo Doppler rotating speaker cabinet (in both standalone app and `OrganCraft.clap`).
-- **CLAP 1.2.2 DAW plug-in (`OrganCraft.clap`)**: Verified in `clap-validator` (34/34),
-  SoundCraft 0.21 (45/45), and REAPER 7.86 (63/63); MIDI Program Change combinations/presets,
-  opt-in localhost control port (`ORGANCRAFT_CLAP_CONTROL`), and full CLAP vs VST3 guide.
-- **Sample-set creation pipeline**: `capture.slice_take`, `capture.analyze_pipe` (pitch
-  correction, release cue, click-free sustain loops, `smpl`/`cue ` stamping), `capture.build_odf`,
-  and `capture.package` (`.orgue` archive with `organindex.ini`).
+- **Gespraech mit Bach (Biography & Live Melodies)**: Bundled `organcraft-bach-life-and-works`
+  skill (Eisenach through Leipzig, family, Silbermann/Trost organ tests, Potsdam 1747, Brandenburg
+  Concertos 1-6) and offline Format 1 SMF melody synthesizer (`melody.list`, `melody.play`) with 10
+  curated themes (`brandenburg_2`..`5`, `air_bwv1068`, `jesu_joy`, `wachet_auf`, `wtc_c_major`,
+  `bach_motif`, `toccata_565`) wired into `TALK_TOOLS` / `PLAY_EXTRA_TOOLS`. Plus SpeechCraft
+  heartbeat, keyboard focus, screen-reader live regions, and lost-context notice.
+- **CLAP 1.2.2 Native Editor & NSIS Bundling**: Windows `egui-baseview` CLAP GUI editor window for
+  `OrganCraft.clap` with lock-free `rtrb` UI-to-audio messaging, plus automatic installation of
+  `OrganCraft.clap` into `%LOCALAPPDATA%\Programs\Common\CLAP\` via the Windows NSIS installer.
+- **Acoustic Realism & ODF Completeness**: Partitioned FFT stereo Impulse Response convolution
+  reverb (`organ.ir_load`, `organ.ir_clear`), progressive Crescendo pedal (`combo.crescendo` +
+  Console slider), ODF `[SwitchNNN]` logic (`switch.set`), and round-robin alternative pipe attacks
+  (`PipeNNNAttackCount`).
+- **Owner's Manual & Platform Hygiene**: DesignCraft A5 PDF + EPUB 3 Owner's Manual, UTF-8 BOM
+  tolerance on `organcraft-mcp` stdio (fixes PowerShell 5.1 probe), `xtask` workspace lints, and
+  portable `ORGANCRAFT_BACH_DEPOT` lookup.

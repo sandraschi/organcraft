@@ -130,10 +130,11 @@ pub fn serve(
     );
     for line in input.lines() {
         let line = line?;
-        if line.trim().is_empty() {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() {
             continue;
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
+        let reply = match serde_json::from_str::<Value>(trimmed) {
             Ok(msg) => handle(exec, &msg),
             Err(e) => Some(json!({
                 "jsonrpc": "2.0",
