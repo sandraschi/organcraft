@@ -3,16 +3,21 @@
 //! Exports the standard `clap_entry` symbol (`dev.sandraschi.organcraft`). Features:
 //! - Stereo audio output (`Main Out`)
 //! - Note input supporting both CLAP note events and raw MIDI (channels 1-3 manuals, channel 4
-//!   pedal, CC 7/11 swell expression, CC 1 rotary fast/slow, CC 120/123 all notes off)
-//! - 15 automatable parameters (Master Volume, Swell, Tremulant, Rate, Depth, Rotary Fast,
-//!   and 9 Tonewheel Drawbars `16'`..`1'`)
-//! - JSON state save/load (preserves parameters, optional `.organ`/`.orgue` sample-set path,
-//!   and drawn stop indices)
+//!   pedal, CC 7/11 swell expression, CC 1 rotary fast/slow, CC 120/123 all notes off,
+//!   Program Change for generals and registrations)
+//! - The app's own organ engine: couplers, switches and tremulants of the sample set, stop and
+//!   coupler changes that reach keys already held
+//! - 16 automatable parameters (Master Volume, Swell, Tremulant, Rate, Depth, Rotary Fast,
+//!   Registration, and 9 Tonewheel Drawbars `16'`..`1'`)
+//! - JSON state save/load (parameters, the `.organ`/`.orgue` sample-set path, drawn stops,
+//!   couplers and tremulants)
+//! - An editor window on Windows (stop jambs with drawknobs, couplers, registrations, swell,
+//!   drawbars). macOS and Linux hosts get no editor yet.
 //!
 //! Zero-config playback: when no GrandOrgue sample set is configured, OrganCraft plays its
-//! built-in 9-drawbar tonewheel + windchest + rotary-cabinet engine immediately. To load a
-//! GrandOrgue `.organ` or `.orgue` set on `activate`, set `ORGANCRAFT_ORGAN=/path/to/set.organ`
-//! (or reload a DAW project whose saved state references the sample set).
+//! built-in 9-drawbar tonewheel and rotary-cabinet voice immediately. A set is loaded from the
+//! editor, from `ORGANCRAFT_ORGAN=/path/to/set.organ` on `activate`, or from a DAW project whose
+//! saved state references it.
 
 #![deny(
     clippy::unwrap_used,
@@ -31,8 +36,11 @@
     )
 )]
 
+mod editor;
 mod engine;
 mod ext;
+#[cfg(windows)]
+mod gui;
 mod params;
 mod plugin;
 

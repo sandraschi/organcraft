@@ -8,7 +8,17 @@ pub const PARAM_TREMULANT: u32 = 0x2003;
 pub const PARAM_TREMULANT_RATE: u32 = 0x2004;
 pub const PARAM_TREMULANT_DEPTH: u32 = 0x2005;
 pub const PARAM_ROTARY_FAST: u32 = 0x2006;
+/// Stepped: 0 leaves the stops alone, 1 to 6 draw the built-in registrations [`REGISTRATIONS`].
+pub const PARAM_REGISTRATION: u32 = 0x2007;
 pub const PARAM_DRAWBAR_BASE: u32 = 0x2010;
+
+/// A parameter edit from the editor window, on its way to the audio thread and the host.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GuiMsg {
+    Begin(u32),
+    Set(u32, f32),
+    End(u32),
+}
 
 /// Metadata for one automatable CLAP parameter.
 #[derive(Debug, Clone, Copy)]
@@ -22,7 +32,19 @@ pub struct ParamDef {
     pub stepped: bool,
 }
 
-pub const N_PARAMS: usize = 15;
+pub const N_PARAMS: usize = 16;
+
+/// Names of the Registration parameter's steps, 0 first. Steps 1 to 6 follow
+/// `organcraft_core::arrange::Preset::ALL`.
+pub const REGISTRATIONS: [&str; 7] = [
+    "Manual",
+    "Plenum",
+    "Grand Choeur",
+    "Festive",
+    "Foundations",
+    "Soft",
+    "Solo Reed",
+];
 
 pub const PARAMS: [ParamDef; N_PARAMS] = [
     ParamDef {
@@ -76,6 +98,15 @@ pub const PARAMS: [ParamDef; N_PARAMS] = [
         module: "Tonewheel",
         min: 0.0,
         max: 1.0,
+        default: 0.0,
+        stepped: true,
+    },
+    ParamDef {
+        id: PARAM_REGISTRATION,
+        name: "Registration",
+        module: "Console",
+        min: 0.0,
+        max: 6.0,
         default: 0.0,
         stepped: true,
     },
@@ -186,12 +217,21 @@ pub struct PluginState {
     pub organ_path: Option<String>,
     /// Indices of drawn stops when an organ sample set is loaded.
     pub active_stops: Vec<usize>,
+    /// Indices of drawn couplers.
+    pub active_couplers: Vec<usize>,
+    /// Indices of the organ's own tremulants that are on.
+    pub active_tremulants: Vec<usize>,
+    /// `true` when the stop, coupler and tremulant lists above were saved with the organ, so an
+    /// empty list means "all pushed in" rather than "use the default registration".
+    pub has_registration: bool,
+    /// Last step of the Registration parameter (0 = manual).
+    pub registration: u8,
 }
 
 impl Default for PluginState {
     fn default() -> Self {
         Self {
-            schema_version: 1,
+            schema_version: 2,
             master_volume: 0.85,
             swell: 1.0,
             tremulant: false,
@@ -201,6 +241,10 @@ impl Default for PluginState {
             drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
             organ_path: None,
             active_stops: Vec::new(),
+            active_couplers: Vec::new(),
+            active_tremulants: Vec::new(),
+            has_registration: false,
+            registration: 0,
         }
     }
 }

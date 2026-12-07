@@ -1,6 +1,6 @@
-//! CLAP 1.2.2 extensions: audio-ports, note-ports, params, state.
+//! CLAP 1.2.2 extensions: audio-ports, note-ports, params, state, and gui on Windows.
 
-use crate::params::{param_def, param_index, N_PARAMS, PARAMS};
+use crate::params::{param_def, param_index, N_PARAMS, PARAMS, PARAM_REGISTRATION, REGISTRATIONS};
 use crate::plugin::this;
 use clap_sys::events::{clap_input_events, clap_output_events};
 use clap_sys::ext::audio_ports::{
@@ -60,9 +60,21 @@ pub(crate) fn lookup(id: &CStr) -> *const c_void {
         std::ptr::from_ref(&PARAMS_EXT).cast()
     } else if id == CLAP_EXT_STATE {
         std::ptr::from_ref(&STATE_EXT).cast()
+    } else if cfg!(windows) && id == clap_sys::ext::gui::CLAP_EXT_GUI {
+        gui_ext()
     } else {
         std::ptr::null()
     }
+}
+
+#[cfg(windows)]
+fn gui_ext() -> *const c_void {
+    std::ptr::from_ref(&crate::gui::GUI_EXT).cast()
+}
+
+#[cfg(not(windows))]
+fn gui_ext() -> *const c_void {
+    std::ptr::null()
 }
 
 fn copy_str<const N: usize>(dst: &mut [c_char; N], src: &str) {
@@ -185,7 +197,10 @@ unsafe extern "C" fn params_value_to_text(
     if buf.is_null() || cap == 0 {
         return false;
     }
-    let text = if def.stepped {
+    let text = if id == PARAM_REGISTRATION {
+        let step = value.round().clamp(0.0, (REGISTRATIONS.len() - 1) as f64) as usize;
+        REGISTRATIONS[step].to_owned()
+    } else if def.stepped {
         format!("{:.0}", value.round())
     } else {
         format!("{value:.2}")
@@ -209,6 +224,16 @@ unsafe extern "C" fn params_text_to_value(
     }
     // SAFETY: NUL-terminated text from the host; null checked above.
     let s = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+    if id == PARAM_REGISTRATION {
+        if let Some(step) = REGISTRATIONS
+            .iter()
+            .position(|r| r.eq_ignore_ascii_case(s.trim()))
+        {
+            // SAFETY: `out` is non-null and writable.
+            unsafe { *out = step as f64 };
+            return true;
+        }
+    }
     match s.trim().parse::<f64>() {
         Ok(v) if v.is_finite() => {
             // SAFETY: `out` is non-null and writable.
@@ -242,6 +267,8 @@ unsafe extern "C" fn params_flush(
             };
             pl.handle_event(&mut engine, ev);
         }
+        // SAFETY: `_output` may be null or the host's list for this call.
+        pl.drain_gui(&mut engine, unsafe { _output.as_ref() });
     }));
 }
 
