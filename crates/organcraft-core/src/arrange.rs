@@ -586,7 +586,7 @@ pub fn assign_voices(piece: &Piece, view: &OrganView, preset: Preset) -> Vec<usi
 }
 
 /// Copy what the arranger needs out of the running engine.
-pub fn view(engine: &crate::engine::Engine) -> OrganView {
+pub fn view(engine: &crate::engine::Console) -> OrganView {
     OrganView {
         manuals: engine.manuals(),
         stops: engine.stops(),
@@ -596,7 +596,7 @@ pub fn view(engine: &crate::engine::Engine) -> OrganView {
 
 /// Set the organ to a registration: every stop retired, couplers and tremulants off, swell
 /// boxes set, then the registration's stops and couplers drawn.
-pub fn apply(engine: &crate::engine::Engine, reg: &Registration) {
+pub fn apply(engine: &crate::engine::Console, reg: &Registration) {
     engine.set_all_stops(false);
     for i in 0..engine.couplers().len() {
         engine.set_coupler(i, false);

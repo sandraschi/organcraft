@@ -69,6 +69,14 @@ enum Msg {
         fast: bool,
     },
     TwDrive(f32),
+    /// Expression (swell pedal) for the tonewheel voice, 0.0 to 1.0.
+    TwExpression(f32),
+    /// Amplitude tremolo on the tonewheel voice.
+    TwTremolo {
+        on: bool,
+        rate_hz: f32,
+        depth: f32,
+    },
     Ir {
         ir: Option<Arc<PreparedIr>>,
         wet: f32,
@@ -500,6 +508,8 @@ struct Control {
     tonewheel: TonewheelState,
     midi_map: crate::midi_map::MidiMap,
     learn_target: Option<crate::midi_map::MidiTarget>,
+    /// Last expression (CC 7/11 or the plug-in's swell), 0.0 to 1.0.
+    expression: f32,
     dropped: u64,
 }
 
@@ -508,9 +518,8 @@ impl Control {
         tx: rtrb::Producer<Msg>,
         trash_rx: rtrb::Consumer<Arc<PipeSample>>,
         ir_trash_rx: rtrb::Consumer<Arc<PreparedIr>>,
+        midi_map: crate::midi_map::MidiMap,
     ) -> Self {
-        let midi_map =
-            crate::midi_map::MidiMap::load_or_default(&crate::midi_map::MidiMap::default_path());
         Self {
             organ: None,
             tx,
@@ -533,6 +542,7 @@ impl Control {
             tonewheel: TonewheelState::default(),
             midi_map,
             learn_target: None,
+            expression: 1.0,
             dropped: 0,
         }
     }
@@ -844,6 +854,16 @@ impl Control {
         }
     }
 
+    /// Expression from a swell pedal: every enclosure of the organ and the tonewheel voice.
+    fn set_expression(&mut self, value: f32) {
+        let v = value.clamp(0.0, 1.0);
+        self.expression = v;
+        for i in 0..self.enclosure_values.len() {
+            self.enclosure(i, v);
+        }
+        self.push(Msg::TwExpression(v));
+    }
+
     /// Send every windchest group its enclosure gain and tremulant state.
     fn refresh_groups(&mut self) {
         let mut out = Vec::new();
@@ -953,9 +973,7 @@ impl Control {
                         }
                     }
                 } else if matches!(cc, 7 | 11) && !self.midi_map.has_enclosure_bindings() {
-                    for i in 0..self.enclosure_values.len() {
-                        self.enclosure(i, f32::from(data2) / 127.0);
-                    }
+                    self.set_expression(f32::from(data2) / 127.0);
                 }
             }
             _ => {}
@@ -998,14 +1016,31 @@ struct MidiPort {
     _conn: Option<midir::MidiInputConnection<()>>,
 }
 
-pub struct Engine {
+/// The control side of the organ engine: stops, couplers, keys, swell, tuning, registration.
+/// It needs no audio device; its [`Renderer`] turns what it decides into sound, either inside
+/// the app's audio callback ([`Engine`]) or in a plug-in host's process call
+/// ([`Console::headless`]).
+pub struct Console {
     control: Arc<Mutex<Control>>,
     shared: Arc<Shared>,
+    sample_rate: u32,
+}
+
+/// The app's engine: a [`Console`] playing through the system audio device, with MIDI inputs.
+/// Every [`Console`] method is available on it.
+pub struct Engine {
+    console: Console,
     midi: Vec<MidiPort>,
     device: String,
-    sample_rate: u32,
     channels: u16,
     _stream: cpal::Stream,
+}
+
+impl std::ops::Deref for Engine {
+    type Target = Console;
+    fn deref(&self) -> &Console {
+        &self.console
+    }
 }
 
 fn lock(c: &Mutex<Control>) -> std::sync::MutexGuard<'_, Control> {
@@ -1122,139 +1157,26 @@ impl Engine {
         if let Some(frames) = buffer_frames {
             stream_cfg.buffer_size = cpal::BufferSize::Fixed(frames.clamp(64, 4096));
         }
-        let (tx, mut rx) = rtrb::RingBuffer::<Msg>::new(RING);
-        let (mut trash_tx, trash_rx) = rtrb::RingBuffer::<Arc<PipeSample>>::new(RING);
-        let (mut ir_trash_tx, ir_trash_rx) = rtrb::RingBuffer::<Arc<PreparedIr>>::new(16);
-        let shared = Arc::new(Shared {
-            voices: AtomicUsize::new(0),
-            peak_bits: AtomicU32::new(0),
-            master_bits: AtomicU32::new(0.25f32.to_bits()),
-        });
-        let sh = shared.clone();
-        let mut sampler = Sampler::new(VOICES, sample_rate as f32);
-        let mut reverb = ChurchReverb::new(sample_rate as f32);
-        let mut convolver = StereoConvolver::new();
-        let mut tonewheel = TonewheelEngine::new(sample_rate as f32);
-        let mut cabinet = DualRotorCabinet::default();
-        let mut tw_enabled = false;
-        let mut scratch = vec![0.0f32; 2 * 8192];
+        let (console, mut renderer) = Console::headless_with_map(
+            sample_rate,
+            crate::midi_map::MidiMap::load_or_default(&crate::midi_map::MidiMap::default_path()),
+        );
         let ch = usize::from(channels.max(1));
-        let sr_f = sample_rate as f32;
         let stream = dev
             .build_output_stream(
                 &stream_cfg,
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    while let Ok(m) = rx.pop() {
-                        match m {
-                            Msg::On { id, sample } => {
-                                if let Some(old) = sampler.note_on(id, sample) {
-                                    let _ = trash_tx.push(old);
-                                }
-                            }
-                            Msg::Off { id } => sampler.note_off(id),
-                            Msg::AllOff => {
-                                sampler.all_off();
-                                for n in 0..128u8 {
-                                    tonewheel.set_key(n, false);
-                                }
-                            }
-                            Msg::Group {
-                                group,
-                                gain,
-                                tremulant,
-                                period_s,
-                                depth,
-                            } => {
-                                sampler.set_group_gain(group, gain);
-                                sampler.set_group_tremulant(group, tremulant, period_s, depth);
-                            }
-                            Msg::Tuning {
-                                a4_hz,
-                                transpose,
-                                offsets_cents,
-                            } => {
-                                sampler.set_tuning(a4_hz, transpose, offsets_cents);
-                            }
-                            Msg::Reverb {
-                                wet,
-                                room_size,
-                                damping,
-                            } => {
-                                reverb.set_params(wet, room_size, damping);
-                            }
-                            Msg::TwMode(on) => {
-                                tw_enabled = on;
-                                if !on {
-                                    for n in 0..128u8 {
-                                        tonewheel.set_key(n, false);
-                                    }
-                                }
-                            }
-                            Msg::TwKey { note, down } => tonewheel.set_key(note, down),
-                            Msg::TwDrawbar { index, position } => {
-                                tonewheel.set_drawbar(index, position);
-                            }
-                            Msg::TwRotary(fast) => cabinet.set_fast(fast),
-                            Msg::TwPercussion { on, third, fast } => {
-                                tonewheel.set_percussion(on, third, fast);
-                            }
-                            Msg::TwDrive(d) => tonewheel.set_drive(d),
-                            Msg::Ir { ir, wet } => {
-                                convolver.set_wet(wet);
-                                if let Some(old) = convolver.set_ir(ir) {
-                                    let _ = ir_trash_tx.push(old);
-                                }
-                            }
-                        }
-                    }
-                    let master = f32::from_bits(sh.master_bits.load(Ordering::Relaxed));
-                    let mut peak = f32::from_bits(sh.peak_bits.load(Ordering::Relaxed));
-                    let mut voices = 0;
-                    for block in data.chunks_mut(ch * 8192) {
-                        let frames = block.len() / ch;
-                        let mix = &mut scratch[..frames * 2];
-                        mix.fill(0.0);
-                        voices = sampler.process_retiring(mix, |retired| {
-                            let _ = trash_tx.push(retired);
-                        });
-                        if tw_enabled {
-                            for frame in mix.as_chunks_mut::<2>().0 {
-                                let mono = tonewheel.process_sample();
-                                let (tl, tr) = cabinet.process_sample(mono, sr_f);
-                                frame[0] += tl * 1.5;
-                                frame[1] += tr * 1.5;
-                            }
-                        }
-                        if convolver.is_active() {
-                            convolver.process(mix);
-                        } else {
-                            reverb.process(mix);
-                        }
-                        for (out, m) in block.chunks_exact_mut(ch).zip(mix.as_chunks::<2>().0) {
-                            let (l, r) = (soft_limit(m[0] * master), soft_limit(m[1] * master));
-                            peak = peak.max(l.abs()).max(r.abs());
-                            out.fill(0.0);
-                            out[0] = l;
-                            if ch > 1 {
-                                out[1] = r;
-                            }
-                        }
-                    }
-                    sh.peak_bits.store(peak.to_bits(), Ordering::Relaxed);
-                    sh.voices.store(voices, Ordering::Relaxed);
+                    renderer.render_interleaved(data, ch);
                 },
                 |e| eprintln!("audio stream error: {e}"),
                 None,
             )
             .map_err(|e| CoreError::Audio(e.to_string()))?;
         stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
-        let control = Arc::new(Mutex::new(Control::empty(tx, trash_rx, ir_trash_rx)));
         Ok(Self {
-            control,
-            shared,
+            console,
             midi: Vec::new(),
             device,
-            sample_rate,
             channels,
             _stream: stream,
         })
@@ -1281,7 +1203,7 @@ impl Engine {
                 .port_name(&port)
                 .unwrap_or_else(|_| "unknown port".into());
             let messages = Arc::new(AtomicU64::new(0));
-            let (count, control) = (messages.clone(), self.control.clone());
+            let (count, control) = (messages.clone(), self.console.control.clone());
             let result = midir::MidiInput::new("organcraft")
                 .map_err(|e| e.to_string())
                 .and_then(|mut input| {
@@ -1311,19 +1233,129 @@ impl Engine {
         }
     }
 
+    /// Re-open all system MIDI inputs (hot-plug rescan) and return the new port list.
+    pub fn rescan_midi(&mut self) -> Vec<MidiPortStatus> {
+        self.open_midi();
+        self.midi
+            .iter()
+            .map(|p| MidiPortStatus {
+                name: p.name.clone(),
+                open: p.error.is_none(),
+                error: p.error.clone(),
+                messages: p.messages.load(Ordering::Relaxed),
+            })
+            .collect()
+    }
+
+    /// Measured state. Reading it resets the peak meter.
+    pub fn status(&self) -> EngineStatus {
+        let mut c = lock(&self.console.control);
+        c.drain_trash();
+        EngineStatus {
+            audio_device: self.device.clone(),
+            sample_rate: self.console.sample_rate,
+            channels: self.channels,
+            organ: c.organ.as_ref().map(|o| o.def.church_name.clone()),
+            voices: self.console.shared.voices.load(Ordering::Relaxed),
+            peak: f32::from_bits(self.console.shared.peak_bits.swap(0, Ordering::Relaxed)),
+            midi_ports: self
+                .midi
+                .iter()
+                .map(|p| MidiPortStatus {
+                    name: p.name.clone(),
+                    open: p.error.is_none(),
+                    error: p.error.clone(),
+                    messages: p.messages.load(Ordering::Relaxed),
+                })
+                .collect(),
+            dropped_messages: c.dropped,
+        }
+    }
+}
+
+impl Console {
+    /// A console with no audio device and no learned MIDI bindings, and the renderer that
+    /// plays it. The renderer goes to whoever produces audio (a plug-in's process call); the
+    /// console stays with whoever changes the organ.
+    pub fn headless(sample_rate: u32) -> (Console, Renderer) {
+        Self::headless_with_map(sample_rate, crate::midi_map::MidiMap::default())
+    }
+
+    fn headless_with_map(
+        sample_rate: u32,
+        midi_map: crate::midi_map::MidiMap,
+    ) -> (Console, Renderer) {
+        let (tx, rx) = rtrb::RingBuffer::<Msg>::new(RING);
+        let (trash_tx, trash_rx) = rtrb::RingBuffer::<Arc<PipeSample>>::new(RING);
+        let (ir_trash_tx, ir_trash_rx) = rtrb::RingBuffer::<Arc<PreparedIr>>::new(16);
+        let shared = Arc::new(Shared {
+            voices: AtomicUsize::new(0),
+            peak_bits: AtomicU32::new(0),
+            master_bits: AtomicU32::new(0.25f32.to_bits()),
+        });
+        let renderer = Renderer::new(sample_rate, rx, trash_tx, ir_trash_tx, Arc::clone(&shared));
+        let control = Arc::new(Mutex::new(Control::empty(
+            tx,
+            trash_rx,
+            ir_trash_rx,
+            midi_map,
+        )));
+        (
+            Console {
+                control,
+                shared,
+                sample_rate,
+            },
+            renderer,
+        )
+    }
+
+    /// One raw MIDI message, handled as from a MIDI input: notes by the channel plan (and
+    /// couplers), CC 7/11 as expression, CC 1 rotary, learned bindings.
+    pub fn midi(&self, bytes: &[u8]) {
+        lock(&self.control).midi(bytes);
+    }
+
+    /// Expression (swell pedal), 0.0 to 1.0: every enclosure and the tonewheel voice.
+    pub fn set_expression(&self, value: f32) {
+        lock(&self.control).set_expression(value);
+    }
+
+    /// Last expression set by CC 7/11 or [`Console::set_expression`].
+    pub fn expression(&self) -> f32 {
+        lock(&self.control).expression
+    }
+
+    /// Amplitude tremolo on the tonewheel voice (the organ's own tremulants are separate).
+    pub fn set_tonewheel_tremolo(&self, on: bool, rate_hz: f32, depth: f32) {
+        lock(&self.control).push(Msg::TwTremolo {
+            on,
+            rate_hz: rate_hz.clamp(0.5, 12.0),
+            depth: depth.clamp(0.0, 1.0),
+        });
+    }
+
+    /// Name of the loaded organ (church), if one is loaded.
+    pub fn organ_name(&self) -> Option<String> {
+        lock(&self.control)
+            .organ
+            .as_ref()
+            .map(|o| o.def.church_name.clone())
+    }
+
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
     /// Load an organ and make it the playing instrument. All stops start pushed in.
-    pub fn load(&mut self, path: &Path) -> Result<LoadReport, CoreError> {
+    pub fn load(&self, path: &Path) -> Result<LoadReport, CoreError> {
         let organ = load_organ(path, self.sample_rate)?;
         Ok(self.install(organ))
     }
 
     /// Make an organ loaded elsewhere (for example on a worker thread with
     /// [`load_organ_with_progress`] at this engine's sample rate) the playing instrument.
-    pub fn install(&mut self, organ: LoadedOrgan) -> LoadReport {
+    pub fn install(&self, organ: LoadedOrgan) -> LoadReport {
         let report = organ.report.clone();
         lock(&self.control).install(organ);
         report
@@ -1808,49 +1840,220 @@ impl Engine {
         self.apply_registration(&crate::combinations::Registration::default());
     }
 
-    /// Re-open all system MIDI inputs (hot-plug rescan) and return the new port list.
-    pub fn rescan_midi(&mut self) -> Vec<MidiPortStatus> {
-        self.open_midi();
-        self.midi
-            .iter()
-            .map(|p| MidiPortStatus {
-                name: p.name.clone(),
-                open: p.error.is_none(),
-                error: p.error.clone(),
-                messages: p.messages.load(Ordering::Relaxed),
-            })
-            .collect()
-    }
-
     /// Voices sounding now, release tails included. Lock-free and without side effects
     /// (unlike `status`, which resets the peak meter), so it can be read every frame.
     pub fn voices(&self) -> usize {
         self.shared.voices.load(Ordering::Relaxed)
     }
+}
 
-    /// Measured state. Reading it resets the peak meter.
-    pub fn status(&self) -> EngineStatus {
-        let mut c = lock(&self.control);
-        c.drain_trash();
-        EngineStatus {
-            audio_device: self.device.clone(),
-            sample_rate: self.sample_rate,
-            channels: self.channels,
-            organ: c.organ.as_ref().map(|o| o.def.church_name.clone()),
-            voices: self.shared.voices.load(Ordering::Relaxed),
-            peak: f32::from_bits(self.shared.peak_bits.swap(0, Ordering::Relaxed)),
-            midi_ports: self
-                .midi
-                .iter()
-                .map(|p| MidiPortStatus {
-                    name: p.name.clone(),
-                    open: p.error.is_none(),
-                    error: p.error.clone(),
-                    messages: p.messages.load(Ordering::Relaxed),
-                })
-                .collect(),
-            dropped_messages: c.dropped,
+/// The audio side of a [`Console`]: plays its pipes, the tonewheel voice, reverb or impulse
+/// response, applies the master gain and a soft limiter. Real-time safe: no locks, no
+/// allocation after construction.
+pub struct Renderer {
+    rx: rtrb::Consumer<Msg>,
+    trash_tx: rtrb::Producer<Arc<PipeSample>>,
+    ir_trash_tx: rtrb::Producer<Arc<PreparedIr>>,
+    shared: Arc<Shared>,
+    sampler: Sampler,
+    reverb: ChurchReverb,
+    convolver: StereoConvolver,
+    tonewheel: TonewheelEngine,
+    cabinet: DualRotorCabinet,
+    tw_enabled: bool,
+    tw_expression: f32,
+    tw_tremolo: (bool, f32, f32),
+    tw_phase: f32,
+    scratch: Vec<f32>,
+    sample_rate: f32,
+}
+
+/// Frames rendered per inner pass; longer host blocks are split.
+const RENDER_CHUNK: usize = 8192;
+
+impl Renderer {
+    fn new(
+        sample_rate: u32,
+        rx: rtrb::Consumer<Msg>,
+        trash_tx: rtrb::Producer<Arc<PipeSample>>,
+        ir_trash_tx: rtrb::Producer<Arc<PreparedIr>>,
+        shared: Arc<Shared>,
+    ) -> Self {
+        let sr = sample_rate as f32;
+        Self {
+            rx,
+            trash_tx,
+            ir_trash_tx,
+            shared,
+            sampler: Sampler::new(VOICES, sr),
+            reverb: ChurchReverb::new(sr),
+            convolver: StereoConvolver::new(),
+            tonewheel: TonewheelEngine::new(sr),
+            cabinet: DualRotorCabinet::default(),
+            tw_enabled: false,
+            tw_expression: 1.0,
+            tw_tremolo: (false, 5.5, 0.0),
+            tw_phase: 0.0,
+            scratch: vec![0.0; 2 * RENDER_CHUNK],
+            sample_rate: sr,
         }
+    }
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// Apply everything the console sent since the last call.
+    fn drain(&mut self) {
+        while let Ok(m) = self.rx.pop() {
+            match m {
+                Msg::On { id, sample } => {
+                    if let Some(old) = self.sampler.note_on(id, sample) {
+                        let _ = self.trash_tx.push(old);
+                    }
+                }
+                Msg::Off { id } => self.sampler.note_off(id),
+                Msg::AllOff => {
+                    self.sampler.all_off();
+                    for n in 0..128u8 {
+                        self.tonewheel.set_key(n, false);
+                    }
+                }
+                Msg::Group {
+                    group,
+                    gain,
+                    tremulant,
+                    period_s,
+                    depth,
+                } => {
+                    self.sampler.set_group_gain(group, gain);
+                    self.sampler
+                        .set_group_tremulant(group, tremulant, period_s, depth);
+                }
+                Msg::Tuning {
+                    a4_hz,
+                    transpose,
+                    offsets_cents,
+                } => self.sampler.set_tuning(a4_hz, transpose, offsets_cents),
+                Msg::Reverb {
+                    wet,
+                    room_size,
+                    damping,
+                } => self.reverb.set_params(wet, room_size, damping),
+                Msg::TwMode(on) => {
+                    self.tw_enabled = on;
+                    if !on {
+                        for n in 0..128u8 {
+                            self.tonewheel.set_key(n, false);
+                        }
+                    }
+                }
+                Msg::TwKey { note, down } => self.tonewheel.set_key(note, down),
+                Msg::TwDrawbar { index, position } => {
+                    self.tonewheel.set_drawbar(index, position);
+                }
+                Msg::TwRotary(fast) => self.cabinet.set_fast(fast),
+                Msg::TwPercussion { on, third, fast } => {
+                    self.tonewheel.set_percussion(on, third, fast);
+                }
+                Msg::TwDrive(d) => self.tonewheel.set_drive(d),
+                Msg::TwExpression(v) => self.tw_expression = v,
+                Msg::TwTremolo { on, rate_hz, depth } => self.tw_tremolo = (on, rate_hz, depth),
+                Msg::Ir { ir, wet } => {
+                    self.convolver.set_wet(wet);
+                    if let Some(old) = self.convolver.set_ir(ir) {
+                        let _ = self.ir_trash_tx.push(old);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Render `frames` (at most [`RENDER_CHUNK`]) stereo frames into the scratch buffer, master
+    /// gain and limiter applied. Returns the voices sounding.
+    fn mix(&mut self, frames: usize, master: f32, peak: &mut f32) -> usize {
+        let mix = &mut self.scratch[..frames * 2];
+        mix.fill(0.0);
+        let trash = &mut self.trash_tx;
+        let voices = self.sampler.process_retiring(mix, |retired| {
+            let _ = trash.push(retired);
+        });
+        if self.tw_enabled {
+            let (trem_on, rate, depth) = self.tw_tremolo;
+            let step = rate / self.sample_rate;
+            for frame in mix.as_chunks_mut::<2>().0 {
+                let mut g = self.tw_expression;
+                if trem_on {
+                    self.tw_phase = (self.tw_phase + step).fract();
+                    g *= 1.0 - depth * 0.5 * (1.0 - (std::f32::consts::TAU * self.tw_phase).cos());
+                }
+                let mono = self.tonewheel.process_sample() * g;
+                let (tl, tr) = self.cabinet.process_sample(mono, self.sample_rate);
+                frame[0] += tl * 1.5;
+                frame[1] += tr * 1.5;
+            }
+        }
+        if self.convolver.is_active() {
+            self.convolver.process(mix);
+        } else {
+            self.reverb.process(mix);
+        }
+        for m in mix.as_chunks_mut::<2>().0 {
+            m[0] = soft_limit(m[0] * master);
+            m[1] = soft_limit(m[1] * master);
+            *peak = peak.max(m[0].abs()).max(m[1].abs());
+        }
+        voices
+    }
+
+    /// Fill an interleaved buffer with `channels` channels (the first two get left and right).
+    pub fn render_interleaved(&mut self, data: &mut [f32], channels: usize) {
+        self.drain();
+        let ch = channels.max(1);
+        let master = f32::from_bits(self.shared.master_bits.load(Ordering::Relaxed));
+        let mut peak = f32::from_bits(self.shared.peak_bits.load(Ordering::Relaxed));
+        let mut voices = 0;
+        for block in data.chunks_mut(ch * RENDER_CHUNK) {
+            let frames = block.len() / ch;
+            voices = self.mix(frames, master, &mut peak);
+            for (out, m) in block
+                .chunks_exact_mut(ch)
+                .zip(self.scratch[..frames * 2].as_chunks::<2>().0)
+            {
+                out.fill(0.0);
+                out[0] = m[0];
+                if ch > 1 {
+                    out[1] = m[1];
+                }
+            }
+        }
+        self.shared
+            .peak_bits
+            .store(peak.to_bits(), Ordering::Relaxed);
+        self.shared.voices.store(voices, Ordering::Relaxed);
+    }
+
+    /// Fill separate left and right buffers (a plug-in host's planar output).
+    pub fn render_planar(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.drain();
+        let frames = left.len().min(right.len());
+        let master = f32::from_bits(self.shared.master_bits.load(Ordering::Relaxed));
+        let mut peak = f32::from_bits(self.shared.peak_bits.load(Ordering::Relaxed));
+        let mut voices = 0;
+        let mut offset = 0;
+        while offset < frames {
+            let n = (frames - offset).min(RENDER_CHUNK);
+            voices = self.mix(n, master, &mut peak);
+            for (i, m) in self.scratch[..n * 2].as_chunks::<2>().0.iter().enumerate() {
+                left[offset + i] = m[0];
+                right[offset + i] = m[1];
+            }
+            offset += n;
+        }
+        self.shared
+            .peak_bits
+            .store(peak.to_bits(), Ordering::Relaxed);
+        self.shared.voices.store(voices, Ordering::Relaxed);
     }
 }
 

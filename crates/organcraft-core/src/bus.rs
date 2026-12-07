@@ -1327,7 +1327,7 @@ impl Session {
                 let st = self
                     .engine
                     .as_ref()
-                    .map(Engine::tonewheel_state)
+                    .map(|e| e.tonewheel_state())
                     .unwrap_or_default();
                 Ok(serde_json::to_value(st)?)
             }
