@@ -4,6 +4,8 @@
 (see storytold/artcraft): host GrandOrgue-format sample sets, make new sample sets from recordings
 of real organs, and model instruments that were never sampled. It subsumes `grandorgue-mcp`.
 
+> **Owner's Manual (Read on iPhone / Tablet / Desktop)**: [**EPUB 3 e-book**](docs/booklet/organcraft-manual-v0.3.0.epub) (Apple Books, Kindle, Kobo, Calibre) · [**Print-Ready A5 PDF**](docs/booklet/organcraft-manual-v0.3.0.pdf) · [`.designcraft`](docs/booklet/organcraft-manual-v0.3.0.designcraft).
+
 > **Not for piracy.** OrganCraft plays and produces sample sets the user has the right to use. No
 > decrypting or converting of protected commercial sets, no downloads from unauthorised sources.
 > Recording a real organ happens only with the written consent of its owner.
@@ -45,6 +47,7 @@ Next steps: [Getting started](docs/GETTING_STARTED.md).
 | Page | What |
 |---|---|
 | [About](docs/ABOUT.md) | What OrganCraft is, why it exists, where it comes from |
+| [Owner's Manual (EPUB 3 + A5 PDF)](docs/booklet/) | [EPUB 3](docs/booklet/organcraft-manual-v0.3.0.epub) · [A5 PDF](docs/booklet/organcraft-manual-v0.3.0.pdf) · [`.designcraft`](docs/booklet/organcraft-manual-v0.3.0.designcraft) |
 | [Getting started](docs/GETTING_STARTED.md) | Install, first organ, first notes, troubleshooting |
 | [Features](docs/FEATURES.md) | Everything by area, with its status, and the measurements |
 | [Hardware](docs/HARDWARE.md) | Keyboards (from two old synths to waterfall dual manuals), pedalboards (ready-made or DIY), swell pedals |
