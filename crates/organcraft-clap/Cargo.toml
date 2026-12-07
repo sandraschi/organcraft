@@ -17,6 +17,18 @@ organcraft-core = { path = "../organcraft-core" }
 organcraft-dsp = { path = "../organcraft-dsp" }
 serde.workspace = true
 serde_json.workspace = true
+egui.workspace = true
+rtrb = "0.3"
+
+# The editor window (CLAP gui extension). Windows only for now: macOS and Linux hosts get no
+# editor and use the parameters, Program Change and the control port.
+[target.'cfg(windows)'.dependencies]
+egui-baseview = "0.9"
+raw-window-handle = "0.6"
+rfd = "0.17"
+
+[dev-dependencies]
+egui_kittest = "0.37"
 
 # Plug-in C ABI code requires `unsafe`; every block carries a SAFETY comment.
 # The DSP and core crates (`organcraft-dsp`, `organcraft-core`) remain `forbid(unsafe_code)`.

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
+Impulse-response convolution reverb, progressive Crescendo pedal, ODF `[SwitchNNN]` + round-robin attacks, `OrganCraft.clap` bundled in the NSIS installer, and expanded *Gespraech mit Bach* with biography skill and 10 playable Brandenburg/Bach melodies (100 commands, 179 tests).
+
+- 2026-12-04 *Gespraech mit Bach* repertoire & biography: added bundled `organcraft-bach-life-and-works` skill (Eisenach, Ohrdruf, Lueneburg, Arnstadt/Luebeck, Muehlhausen, Weimar, Coethen, Leipzig, family, Silbermann/Trost organ inspections, Potsdam 1747, Brandenburg Concertos 1-6) and offline Format 1 SMF melody synthesizer (`melody.list`, `melody.play`) with 10 themes (`brandenburg_2`..`5`, `air_bwv1068`, `jesu_joy`, `wachet_auf`, `wtc_c_major`, `bach_motif`, `toccata_565`) wired into `TALK_TOOLS` / `PLAY_EXTRA_TOOLS` and Bach's spoken prompt. Hygiene: added `[lints] workspace = true` to `xtask/Cargo.toml` and replaced hardcoded Goliath `BACH_DEPOT` path with `ORGANCRAFT_BACH_DEPOT` / sibling lookup.
+- 2026-12-04 ODF `[SwitchNNN]` logic (`switch.set`), round-robin alternative pipe attacks (`PipeNNNAttackCount`), and `OrganCraft.clap` bundled in `scripts/release.ps1` and `installer/craft-installer.nsi` (auto-installed into `%LOCALAPPDATA%\Programs\Common\CLAP\`).
+- 2026-12-04 Partitioned FFT stereo Impulse Response convolution reverb (`organcraft-dsp::convolver` via `rustfft`, `organ.ir_load` / `organ.ir_clear`) and progressive Crescendo pedal (`combo.crescendo` + Console slider).
+
 ## [0.2.0] - 2026-12-04
 
 Major audio/DSP fidelity, combinations, DAW CLAP plug-in, B3 tonewheel + Doppler Leslie, Church Reverb, and end-to-end sample-set creation release (94 commands, 174 tests).

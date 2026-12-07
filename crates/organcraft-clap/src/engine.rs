@@ -1,174 +1,203 @@
-//! Real-time organ synthesis and sampled-pipe playback engine for the CLAP plug-in.
+//! The plug-in's organ engine: the app's own engine ([`Console`] for stops, couplers,
+//! tremulants, keys and swell; [`Renderer`] for sound) behind the plug-in's parameters, project
+//! state, Program Change and control port.
 //!
-//! When a GrandOrgue `.organ` / `.orgue` sample set is loaded (via saved project state or the
-//! `ORGANCRAFT_ORGAN` environment variable on `activate`), MIDI notes play the sampled pipes
-//! through [`organcraft_dsp::sampler::Sampler`]. When no sample set is loaded, MIDI notes play
-//! the built-in zero-config 9-drawbar [`TonewheelEngine`] through [`WindchestModel`] and
-//! [`DualRotorCabinet`] so the plug-in sounds immediately in any DAW.
+//! With a GrandOrgue `.organ` / `.orgue` sample set loaded (from saved project state, the
+//! editor, or the `ORGANCRAFT_ORGAN` environment variable on `activate`), notes play the sampled
+//! pipes with the organ's couplers, switches and tremulants, exactly as in the app. Without one,
+//! notes play the built-in 9-drawbar tonewheel voice and rotary cabinet so the plug-in sounds in
+//! any DAW at once.
 
 use crate::params::{
-    param_def, PluginState, N_PARAMS, PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
-    PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH, PARAM_TREMULANT_RATE,
+    param_def, GuiMsg, PluginState, N_PARAMS, PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
+    PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH,
+    PARAM_TREMULANT_RATE,
 };
 use organcraft_core::arrange::{self, OrganView, Preset};
-use organcraft_core::combinations::{CombinationBank, Registration};
-use organcraft_core::engine::{load_organ, manual_for_channel, LoadedOrgan};
-use organcraft_dsp::sampler::{Sampler, GROUPS};
-use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, WindchestModel, DRAWBARS};
+use organcraft_core::combinations::CombinationBank;
+use organcraft_core::engine::{Console, Renderer};
+use organcraft_dsp::DRAWBARS;
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
-const SAMPLER_VOICES: usize = 512;
 /// Sampled sets are recorded hot: at the default master volume (0.85) this puts a set at the
 /// level the app plays it (master 0.25), so a full registration does not clip the bus.
 const SAMPLED_GAIN: f32 = 0.3;
-const MAX_BLOCK_FRAMES: usize = 4096;
+/// The renderer mixes the tonewheel voice at 1.5x (the app's level); the plug-in keeps the
+/// level it always had.
+const TONEWHEEL_GAIN: f32 = 1.0 / 1.5;
+
+/// The console currently in use, shared with the editor window. Replaced when the host changes
+/// the sample rate, so the editor reads it through this slot rather than keeping its own copy.
+pub type ConsoleSlot = Arc<Mutex<Arc<Console>>>;
+
+struct OrganInfo {
+    name: String,
+    path: String,
+    enclosures: usize,
+}
 
 /// Organ engine owned by one CLAP plug-in instance.
 pub struct ClapOrganEngine {
     sample_rate: f32,
     state: PluginState,
-    sampler: Sampler,
-    tonewheel: TonewheelEngine,
-    cabinet: DualRotorCabinet,
-    windchest: WindchestModel,
-    organ: Option<LoadedOrgan>,
+    console: Arc<Console>,
+    renderer: Renderer,
+    slot: ConsoleSlot,
+    organ: Option<OrganInfo>,
     combos: Option<CombinationBank>,
-    drawn_stops: Vec<bool>,
-    interleaved_scratch: Vec<f32>,
+    /// Parameter edits from the editor window, applied on the audio thread.
+    pub(crate) gui_rx: Option<rtrb::Consumer<GuiMsg>>,
 }
 
 impl ClapOrganEngine {
     pub fn new(sample_rate: f32) -> Self {
         let sr = sample_rate.max(8_000.0);
+        let (console, renderer) = Console::headless(sr as u32);
+        let console = Arc::new(console);
+        console.set_tonewheel_mode(true);
         let mut eng = Self {
             sample_rate: sr,
             state: PluginState::default(),
-            sampler: Sampler::new(SAMPLER_VOICES, sr),
-            tonewheel: TonewheelEngine::new(sr),
-            cabinet: DualRotorCabinet::default(),
-            windchest: WindchestModel::default(),
+            slot: Arc::new(Mutex::new(Arc::clone(&console))),
+            console,
+            renderer,
             organ: None,
             combos: None,
-            drawn_stops: Vec::new(),
-            interleaved_scratch: vec![0.0; MAX_BLOCK_FRAMES * 2],
+            gui_rx: None,
         };
-        eng.apply_state_to_dsp();
+        eng.apply_state();
         eng
     }
 
-    /// Re-initialise DSP state for a new host sample rate (called on `activate`).
+    /// The shared slot holding the current console (for the editor window).
+    pub fn console_slot(&self) -> ConsoleSlot {
+        Arc::clone(&self.slot)
+    }
+
+    #[cfg(test)]
+    pub fn console(&self) -> &Console {
+        &self.console
+    }
+
+    /// Re-initialise for a new host sample rate (called on `activate`): a fresh console and
+    /// renderer, the organ reloaded at the new rate, the registration carried over.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         let sr = sample_rate.max(8_000.0);
         if (self.sample_rate - sr).abs() < 1.0 {
             return;
         }
+        self.capture_registration();
         self.sample_rate = sr;
-        self.sampler = Sampler::new(SAMPLER_VOICES, sr);
-        self.tonewheel = TonewheelEngine::new(sr);
-        self.apply_state_to_dsp();
+        let (console, renderer) = Console::headless(sr as u32);
+        self.console = Arc::new(console);
+        self.renderer = renderer;
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&self.console);
+        self.console.set_tonewheel_mode(true);
+        self.organ = None;
         if let Some(path) = self.state.organ_path.clone() {
             let _ = self.load_organ_path(Path::new(&path));
         }
+        self.apply_state();
     }
 
-    /// Load a GrandOrgue `.organ` or `.orgue` sample set on the main thread.
+    /// Load a GrandOrgue `.organ` file or `.orgue` package (main thread; decoding happens
+    /// without holding the console, so the audio thread keeps running).
     pub fn load_organ_path(&mut self, path: &Path) -> Result<(), String> {
-        let loaded = load_organ(path, self.sample_rate as u32).map_err(|e| e.to_string())?;
-        let stop_count = loaded.stops.len();
-        let mut drawn = vec![false; stop_count];
-        if self.state.active_stops.is_empty() {
+        let report = self.console.load(path).map_err(|e| e.to_string())?;
+        let path_s = path.display().to_string();
+        let saved = self.state.organ_path.as_deref() == Some(path_s.as_str())
+            && (self.state.has_registration || !self.state.active_stops.is_empty());
+        let name = if report.church_name.is_empty() {
+            path_s.clone()
+        } else {
+            report.church_name.clone()
+        };
+        self.console.set_tonewheel_mode(false);
+        self.organ = Some(OrganInfo {
+            name: name.clone(),
+            path: path_s.clone(),
+            enclosures: self.console.enclosures().len(),
+        });
+        self.state.organ_path = Some(path_s);
+        if saved {
+            self.restore_registration();
+        } else {
             // Draw the app's Foundations registration so the organ sounds at once on every
             // keyboard and the pedal.
-            for i in default_stops(&loaded) {
-                if let Some(slot) = drawn.get_mut(i) {
-                    *slot = true;
-                }
-            }
-        } else {
-            for &idx in &self.state.active_stops {
-                if let Some(slot) = drawn.get_mut(idx) {
-                    *slot = true;
-                }
+            for i in default_stops(&arrange::view(&self.console)) {
+                self.console.set_stop(i, true);
             }
         }
-        self.state.organ_path = Some(path.display().to_string());
-        self.state.active_stops = drawn
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &on)| on.then_some(i))
-            .collect();
-        self.drawn_stops = drawn;
-        let organ_id = if loaded.report.church_name.is_empty() {
-            path.display().to_string()
-        } else {
-            loaded.report.church_name.clone()
-        };
-        let combo_path = CombinationBank::default_path(&organ_id);
-        self.combos = Some(CombinationBank::load_or_new(&combo_path, &organ_id));
-        self.organ = Some(loaded);
-        self.sampler.all_off();
-        self.apply_state_to_dsp();
+        self.combos = Some(CombinationBank::load_or_new(
+            &CombinationBank::default_path(&name),
+            &name,
+        ));
+        self.capture_registration();
+        self.apply_state();
         Ok(())
     }
 
-    /// Sync `state.active_stops` from `drawn_stops`.
-    fn sync_active_stops(&mut self) {
-        self.state.active_stops = self
-            .drawn_stops
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &on)| on.then_some(i))
-            .collect();
-    }
-
-    /// Apply a saved `Registration` snapshot (by ODF stop group id) to the loaded organ.
-    pub fn apply_registration(&mut self, reg: &Registration) {
-        let Some(organ) = &self.organ else {
-            return;
-        };
-        for (i, stop) in organ.stops.iter().enumerate() {
-            if let Some(slot) = self.drawn_stops.get_mut(i) {
-                *slot = reg
-                    .stops
-                    .iter()
-                    .any(|g| g.eq_ignore_ascii_case(&stop.group));
-            }
+    /// Draw exactly the stops, couplers and tremulants listed in the state.
+    fn restore_registration(&mut self) {
+        self.console.set_all_stops(false);
+        for &i in &self.state.active_stops {
+            self.console.set_stop(i, true);
         }
-        self.sync_active_stops();
+        let couplers = self.console.couplers().len();
+        for i in 0..couplers {
+            self.console
+                .set_coupler(i, self.state.active_couplers.contains(&i));
+        }
+        let tremulants = self.console.tremulants().len();
+        for i in 0..tremulants {
+            self.console
+                .set_tremulant(i, self.state.active_tremulants.contains(&i));
+        }
     }
 
-    /// Apply one of the 6 built-in arranger registration presets.
+    /// Copy the console's stops, couplers and tremulants into the state.
+    fn capture_registration(&mut self) {
+        if self.organ.is_none() {
+            return;
+        }
+        self.state.active_stops = on_indices(self.console.stops().iter().map(|s| s.2));
+        self.state.active_couplers = on_indices(self.console.couplers().iter().map(|c| c.1));
+        self.state.active_tremulants = on_indices(self.console.tremulants().iter().map(|t| t.1));
+        self.state.has_registration = true;
+    }
+
+    /// Draw one of the built-in registrations (stops and couplers; swell and tremulants stay).
     pub fn apply_preset(&mut self, preset: Preset) {
-        let Some(organ) = &self.organ else {
+        if self.organ.is_none() {
             return;
-        };
-        let view = organ_view(organ);
-        let reg = arrange::registration(&view, preset);
-        self.drawn_stops.fill(false);
-        for i in reg.stops {
-            if let Some(slot) = self.drawn_stops.get_mut(i) {
-                *slot = true;
-            }
         }
-        self.sync_active_stops();
+        let reg = arrange::registration(&arrange::view(&self.console), preset);
+        self.console.set_all_stops(false);
+        for i in 0..self.console.couplers().len() {
+            self.console.set_coupler(i, false);
+        }
+        for &i in &reg.stops {
+            self.console.set_stop(i, true);
+        }
+        for &i in &reg.couplers {
+            self.console.set_coupler(i, true);
+        }
     }
 
     /// Handle MIDI Program Change (`0..=127`):
-    /// - `0`: General Cancel (clear all stops)
-    /// - `1..=64`: Recall saved General `program - 1`, falling back on `1..=6` to built-in
-    ///   registration presets (Foundations, Plenum, Quiet, Solo, Tutti, PedalSolo)
-    /// - `126`: Stepper Previous
-    /// - `127`: Stepper Next
+    /// - `0`: General Cancel (stops, couplers and tremulants off)
+    /// - `1..=64`: recall saved General `program - 1`, falling back on `1..=6` to the built-in
+    ///   registrations in [`Preset::ALL`] order
+    /// - `126`: stepper previous
+    /// - `127`: stepper next
     pub fn program_change(&mut self, program: u8) {
         if self.organ.is_none() {
             return;
         }
         match program {
-            0 => {
-                self.drawn_stops.fill(false);
-                self.sync_active_stops();
-            }
+            0 => self.console.general_cancel(),
             1..=64 => {
                 let slot = usize::from(program - 1);
                 if let Some(reg) = self
@@ -177,7 +206,7 @@ impl ClapOrganEngine {
                     .and_then(|b| b.recall_general(slot))
                     .cloned()
                 {
-                    self.apply_registration(&reg);
+                    self.console.apply_registration(&reg);
                 } else if let Some(&preset) = Preset::ALL.get(slot) {
                     self.apply_preset(preset);
                 }
@@ -188,7 +217,7 @@ impl ClapOrganEngine {
                     .as_mut()
                     .and_then(|b| b.stepper_prev().map(|(_, r)| r.clone()))
                 {
-                    self.apply_registration(&reg);
+                    self.console.apply_registration(&reg);
                 }
             }
             127 => {
@@ -197,7 +226,7 @@ impl ClapOrganEngine {
                     .as_mut()
                     .and_then(|b| b.stepper_next().map(|(_, r)| r.clone()))
                 {
-                    self.apply_registration(&reg);
+                    self.console.apply_registration(&reg);
                 }
             }
             _ => {}
@@ -206,6 +235,19 @@ impl ClapOrganEngine {
 
     /// Execute one JSON command from the opt-in CLAP control port (`ORGANCRAFT_CLAP_CONTROL`).
     pub fn execute_control(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        let index = || {
+            params
+                .get("index")
+                .and_then(Value::as_u64)
+                .map(|i| i as usize)
+                .ok_or("missing 'index'")
+        };
+        let on = || {
+            params
+                .get("on")
+                .and_then(Value::as_bool)
+                .ok_or("missing 'on'")
+        };
         match command {
             "craft.health" => Ok(json!({
                 "ok": true,
@@ -218,53 +260,52 @@ impl ClapOrganEngine {
                     .organ
                     .as_ref()
                     .ok_or("no organ loaded in CLAP instance")?;
-                let stops: Vec<Value> = organ
-                    .stops
-                    .iter()
+                let stops: Vec<Value> = self
+                    .console
+                    .stops()
+                    .into_iter()
                     .enumerate()
-                    .map(|(i, s)| {
-                        json!({
-                            "index": i,
-                            "group": s.group,
-                            "label": s.label,
-                            "manual": s.manual,
-                            "on": self.drawn_stops.get(i).copied().unwrap_or(false),
-                        })
+                    .map(|(i, (label, manual, on))| {
+                        json!({ "index": i, "label": label, "manual": manual, "on": on })
                     })
                     .collect();
+                let named = |v: Vec<(String, bool)>| -> Vec<Value> {
+                    v.into_iter()
+                        .enumerate()
+                        .map(|(i, (name, on))| json!({ "index": i, "name": name, "on": on }))
+                        .collect()
+                };
                 Ok(json!({
-                    "church_name": organ.def.church_name,
+                    "church_name": organ.name,
                     "stops": stops,
+                    "couplers": named(self.console.couplers()),
+                    "tremulants": named(self.console.tremulants()),
                     "master_volume": self.state.master_volume,
                     "swell": self.state.swell,
                     "tremulant": self.state.tremulant,
+                    "voices": self.console.voices(),
                 }))
             }
             "stop.set" => {
-                let idx = params
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .ok_or("missing 'index'")? as usize;
-                let on = params
-                    .get("on")
-                    .and_then(Value::as_bool)
-                    .ok_or("missing 'on'")?;
-                let slot = self
-                    .drawn_stops
-                    .get_mut(idx)
-                    .ok_or("stop index out of range")?;
-                *slot = on;
-                self.sync_active_stops();
-                Ok(json!({ "stop": idx, "on": on }))
+                let (i, on) = (index()?, on()?);
+                if i >= self.console.stops().len() {
+                    return Err("stop index out of range".into());
+                }
+                self.console.set_stop(i, on);
+                Ok(json!({ "stop": i, "on": on }))
             }
             "stop.set_all" => {
-                let on = params
-                    .get("on")
-                    .and_then(Value::as_bool)
-                    .ok_or("missing 'on'")?;
-                self.drawn_stops.fill(on);
-                self.sync_active_stops();
-                Ok(json!({ "stops": self.drawn_stops.len(), "on": on }))
+                let on = on()?;
+                self.console.set_all_stops(on);
+                Ok(json!({ "stops": self.console.stops().len(), "on": on }))
+            }
+            "coupler.set" => {
+                let (i, on) = (index()?, on()?);
+                if i >= self.console.couplers().len() {
+                    return Err("coupler index out of range".into());
+                }
+                self.console.set_coupler(i, on);
+                Ok(json!({ "coupler": i, "on": on }))
             }
             "enclosure.set" => {
                 let pos = params
@@ -277,12 +318,26 @@ impl ClapOrganEngine {
                 Ok(json!({ "position": v }))
             }
             "tremulant.set" => {
-                let on = params
-                    .get("on")
-                    .and_then(Value::as_bool)
-                    .ok_or("missing 'on'")?;
+                let on = on()?;
+                if let Ok(i) = index() {
+                    if i >= self.console.tremulants().len() {
+                        return Err("tremulant index out of range".into());
+                    }
+                    self.console.set_tremulant(i, on);
+                    return Ok(json!({ "tremulant": i, "on": on }));
+                }
                 let _ = self.set_param(PARAM_TREMULANT, if on { 1.0 } else { 0.0 });
                 Ok(json!({ "on": on }))
+            }
+            "registration.set" => {
+                let step = params
+                    .get("step")
+                    .and_then(Value::as_f64)
+                    .ok_or("missing 'step'")? as f32;
+                let v = self
+                    .set_param(PARAM_REGISTRATION, step)
+                    .ok_or("registration param unavailable")?;
+                Ok(json!({ "step": v }))
             }
             "engine.gain" => {
                 let gain = params
@@ -345,6 +400,7 @@ impl ClapOrganEngine {
             PARAM_TREMULANT_RATE => Some(self.state.tremulant_rate_hz),
             PARAM_TREMULANT_DEPTH => Some(self.state.tremulant_depth),
             PARAM_ROTARY_FAST => Some(if self.state.rotary_fast { 1.0 } else { 0.0 }),
+            PARAM_REGISTRATION => Some(f32::from(self.state.registration)),
             id if (PARAM_DRAWBAR_BASE..PARAM_DRAWBAR_BASE + DRAWBARS as u32).contains(&id) => {
                 let idx = (id - PARAM_DRAWBAR_BASE) as usize;
                 self.state.drawbars.get(idx).map(|&v| f32::from(v))
@@ -361,196 +417,182 @@ impl ClapOrganEngine {
         } else {
             def.default
         };
-        let clamped = if def.stepped { val.round() } else { val };
+        let v = if def.stepped { val.round() } else { val };
         match id {
-            PARAM_MASTER_VOLUME => self.state.master_volume = clamped,
-            PARAM_SWELL => self.state.swell = clamped,
-            PARAM_TREMULANT => self.state.tremulant = clamped >= 0.5,
-            PARAM_TREMULANT_RATE => self.state.tremulant_rate_hz = clamped,
-            PARAM_TREMULANT_DEPTH => self.state.tremulant_depth = clamped,
-            PARAM_ROTARY_FAST => self.state.rotary_fast = clamped >= 0.5,
+            PARAM_MASTER_VOLUME => {
+                self.state.master_volume = v;
+                self.apply_gain();
+            }
+            PARAM_SWELL => {
+                self.state.swell = v;
+                self.console.set_expression(v);
+                self.apply_gain();
+            }
+            PARAM_TREMULANT => {
+                let on = v >= 0.5;
+                self.state.tremulant = on;
+                for i in 0..self.console.tremulants().len() {
+                    self.console.set_tremulant(i, on);
+                }
+                self.apply_tremolo();
+            }
+            PARAM_TREMULANT_RATE => {
+                self.state.tremulant_rate_hz = v;
+                self.apply_tremolo();
+            }
+            PARAM_TREMULANT_DEPTH => {
+                self.state.tremulant_depth = v;
+                self.apply_tremolo();
+            }
+            PARAM_ROTARY_FAST => {
+                self.state.rotary_fast = v >= 0.5;
+                self.console.set_tonewheel_rotary(self.state.rotary_fast);
+            }
+            PARAM_REGISTRATION => {
+                let step = v as u8;
+                self.state.registration = step;
+                if let Some(&preset) = Preset::ALL.get(usize::from(step).wrapping_sub(1)) {
+                    self.apply_preset(preset);
+                }
+            }
             id if (PARAM_DRAWBAR_BASE..PARAM_DRAWBAR_BASE + DRAWBARS as u32).contains(&id) => {
                 let idx = (id - PARAM_DRAWBAR_BASE) as usize;
+                let pos = (v as u8).min(8);
                 if let Some(slot) = self.state.drawbars.get_mut(idx) {
-                    *slot = (clamped as u8).min(8);
+                    *slot = pos;
                 }
+                self.console.set_tonewheel_drawbar(idx, pos);
             }
             _ => return None,
         }
-        self.apply_state_to_dsp();
-        Some(clamped)
+        Some(v)
     }
 
-    fn apply_state_to_dsp(&mut self) {
+    /// Master gain. An organ without enclosures has nothing for the swell to close, so the
+    /// swell acts as a volume pedal on it.
+    fn apply_gain(&self) {
+        let master = self.state.master_volume;
+        let gain = match &self.organ {
+            Some(o) if o.enclosures == 0 => master * SAMPLED_GAIN * self.state.swell,
+            Some(_) => master * SAMPLED_GAIN,
+            None => master * TONEWHEEL_GAIN,
+        };
+        self.console.set_master_gain(gain);
+    }
+
+    fn apply_tremolo(&self) {
+        self.console.set_tonewheel_tremolo(
+            self.state.tremulant,
+            self.state.tremulant_rate_hz,
+            self.state.tremulant_depth,
+        );
+    }
+
+    /// Send every parameter in the state to the console.
+    fn apply_state(&mut self) {
+        self.console.set_expression(self.state.swell);
+        self.apply_gain();
+        self.apply_tremolo();
+        self.console.set_tonewheel_rotary(self.state.rotary_fast);
         for (i, &pos) in self.state.drawbars.iter().enumerate() {
-            self.tonewheel.set_drawbar(i, pos);
-        }
-        self.cabinet.set_fast(self.state.rotary_fast);
-        self.windchest.tremulant_active = self.state.tremulant;
-        self.windchest.tremulant_rate_hz = self.state.tremulant_rate_hz;
-        self.windchest.tremulant_depth = self.state.tremulant_depth;
-        let period_s = 1.0 / self.state.tremulant_rate_hz.max(0.5);
-        for g in 0..GROUPS {
-            self.sampler.set_group_gain(g, self.state.swell);
-            self.sampler.set_group_tremulant(
-                g,
-                self.state.tremulant,
-                period_s,
-                self.state.tremulant_depth,
-            );
+            self.console.set_tonewheel_drawbar(i, pos);
         }
     }
 
-    /// Trigger a note on a MIDI channel (0-based: 0..=2 = manuals, 3 = pedal).
+    /// A note on a MIDI channel (0-based): channels 0 to 2 play the manuals, 3 the pedal,
+    /// through the organ's couplers.
     pub fn note_on(&mut self, channel: u8, note: u8, velocity: f32) {
         if velocity <= 0.0 {
             self.note_off(channel, note);
             return;
         }
-        if let Some(organ) = &self.organ {
-            // A channel the organ has no manual for (an organ without pedal, channel 4) is silent.
-            let Some(target_manual) = manual_for_channel(&organ.def, channel) else {
-                return;
-            };
-            let voice_id = voice_key(channel, note);
-            for (idx, stop) in organ.stops.iter().enumerate() {
-                if !self.drawn_stops.get(idx).copied().unwrap_or(false) {
-                    continue;
-                }
-                if stop.manual == target_manual {
-                    for pipe in stop.pipes(note) {
-                        let _ = self.sampler.note_on(voice_id, pipe.clone());
-                    }
-                }
-            }
-        } else {
-            self.tonewheel.set_key(note, true);
-        }
+        let vel = (velocity * 127.0).round().clamp(1.0, 127.0) as u8;
+        self.console
+            .midi(&[0x90 | (channel & 0x0F), note & 0x7F, vel]);
     }
 
     pub fn note_off(&mut self, channel: u8, note: u8) {
-        if self.organ.is_some() {
-            self.sampler.note_off(voice_key(channel, note));
-        } else {
-            self.tonewheel.set_key(note, false);
-        }
+        self.console
+            .midi(&[0x80 | (channel & 0x0F), note & 0x7F, 0]);
     }
 
     pub fn all_notes_off(&mut self) {
-        self.sampler.all_off();
-        for n in 0..128u8 {
-            self.tonewheel.set_key(n, false);
-        }
+        self.console.panic();
     }
 
     /// Render planar stereo audio into `left` and `right` (length = block frame count).
-    /// Zero heap allocations on the audio thread.
     pub fn render_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let frames = left.len().min(right.len());
-        if frames == 0 {
-            return;
-        }
-        let master = self.state.master_volume;
+        self.renderer.render_planar(left, right);
+    }
+
+    /// The state as it would be saved now: the console's registration included.
+    pub fn snapshot_state(&self) -> PluginState {
+        let mut state = self.state.clone();
         if self.organ.is_some() {
-            let master = master * SAMPLED_GAIN;
-            let mut offset = 0;
-            while offset < frames {
-                let chunk = (frames - offset).min(MAX_BLOCK_FRAMES);
-                let slice = &mut self.interleaved_scratch[..chunk * 2];
-                slice.fill(0.0);
-                let _ = self.sampler.process(slice);
-                for i in 0..chunk {
-                    left[offset + i] = slice[i * 2] * master;
-                    right[offset + i] = slice[i * 2 + 1] * master;
-                }
-                offset += chunk;
-            }
-        } else {
-            let swell = self.state.swell;
-            let sr = self.sample_rate;
-            for i in 0..frames {
-                let pressure = self.windchest.process_frame(sr);
-                let mono = self.tonewheel.process_sample() * pressure * swell;
-                let (l, r) = self.cabinet.process_sample(mono, sr);
-                left[i] = l * master;
-                right[i] = r * master;
-            }
+            state.active_stops = on_indices(self.console.stops().iter().map(|s| s.2));
+            state.active_couplers = on_indices(self.console.couplers().iter().map(|c| c.1));
+            state.active_tremulants = on_indices(self.console.tremulants().iter().map(|t| t.1));
+            state.has_registration = true;
         }
+        state
     }
 
     pub fn save_state_json(&self) -> Result<Vec<u8>, String> {
-        serde_json::to_vec(&self.state).map_err(|e| e.to_string())
+        serde_json::to_vec(&self.snapshot_state()).map_err(|e| e.to_string())
     }
 
     pub fn load_state_json(&mut self, bytes: &[u8]) -> Result<(), String> {
         let parsed: PluginState = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         self.state = parsed;
-        self.apply_state_to_dsp();
         if let Some(path) = self.state.organ_path.clone() {
-            // A package organ is `set.orgue::Organ.organ`, which is not a file name itself.
-            let p = Path::new(&path);
-            if organcraft_core::source::exists(p) {
-                let _ = self.load_organ_path(p);
+            if self.organ.as_ref().is_some_and(|o| o.path == path) {
+                // Same organ: no reload, just its registration.
+                if self.state.has_registration || !self.state.active_stops.is_empty() {
+                    self.restore_registration();
+                }
+            } else {
+                // A package organ is `set.orgue::Organ.organ`, which is not a file name itself.
+                let p = Path::new(&path);
+                if organcraft_core::source::exists(p) {
+                    let _ = self.load_organ_path(p);
+                }
             }
         }
+        self.apply_state();
         Ok(())
     }
 }
 
-fn organ_view(organ: &LoadedOrgan) -> OrganView {
-    OrganView {
-        manuals: organ
-            .def
-            .manuals
-            .iter()
-            .map(|m| {
-                (
-                    m.name.clone(),
-                    m.is_pedal,
-                    u8::try_from(m.first_midi_note).unwrap_or(36),
-                    u8::try_from(m.keys).unwrap_or(61),
-                )
-            })
-            .collect(),
-        stops: organ
-            .stops
-            .iter()
-            .map(|s| (s.label.clone(), s.manual, false))
-            .collect(),
-        couplers: Vec::new(),
-    }
+fn on_indices(flags: impl Iterator<Item = bool>) -> Vec<usize> {
+    flags
+        .enumerate()
+        .filter_map(|(i, on)| on.then_some(i))
+        .collect()
 }
 
 /// The stops drawn when a set is loaded without saved stops: the app's Foundations preset (8'
 /// and 4' flues on the main and second keyboard, 16' and 8' flues in the pedal), plus one
 /// unison stop on every keyboard left silent, so every MIDI channel plays.
-fn default_stops(organ: &LoadedOrgan) -> Vec<usize> {
-    let view = organ_view(organ);
-    let mut drawn = arrange::registration(&view, Preset::Foundations).stops;
+fn default_stops(view: &OrganView) -> Vec<usize> {
+    let mut drawn = arrange::registration(view, Preset::Foundations).stops;
     // Foundations registers the main and second keyboard; a DAW part may be on any channel, so
     // every other keyboard (and a pedal the arranger left empty) gets one quiet unison stop:
     // its first 8' flue (16' in the pedal), else its first stop.
-    for (m, manual) in organ.def.manuals.iter().enumerate() {
+    for (m, (_, is_pedal, _, _)) in view.manuals.iter().enumerate() {
         if drawn
             .iter()
-            .any(|&i| organ.stops.get(i).is_some_and(|s| s.manual == m))
+            .any(|&i| view.stops.get(i).is_some_and(|s| s.1 == m))
         {
             continue;
         }
-        let unison = if manual.is_pedal { 16.0 } else { 8.0 };
-        let on_manual = || {
-            organ
-                .stops
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.manual == m)
-        };
+        let unison = if *is_pedal { 16.0 } else { 8.0 };
+        let on_manual = || view.stops.iter().enumerate().filter(|(_, s)| s.1 == m);
         let pick = on_manual()
             .find(|(_, s)| {
                 matches!(
-                    arrange::family(&s.label),
+                    arrange::family(&s.0),
                     arrange::Family::Flute | arrange::Family::Principal
-                ) && arrange::footage(&s.label) == Some(unison)
+                ) && arrange::footage(&s.0) == Some(unison)
             })
             .or_else(|| on_manual().next())
             .map(|(i, _)| i);
@@ -561,6 +603,259 @@ fn default_stops(organ: &LoadedOrgan) -> Vec<usize> {
     drawn
 }
 
-fn voice_key(channel: u8, note: u8) -> u64 {
-    (u64::from(channel) << 8) | u64::from(note)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const SR: f32 = 48_000.0;
+
+    /// A 16-bit mono WAV of `secs` seconds of a sine at `hz`.
+    fn sine_wav(hz: f32, secs: f32) -> Vec<u8> {
+        let n = (SR * secs) as usize;
+        let mut pcm = Vec::with_capacity(n * 2);
+        for i in 0..n {
+            let x = (std::f32::consts::TAU * hz * i as f32 / SR).sin() * 0.5;
+            pcm.extend_from_slice(&((x * 32_767.0) as i16).to_le_bytes());
+        }
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&(SR as u32).to_le_bytes());
+        w.extend_from_slice(&(SR as u32 * 2).to_le_bytes());
+        w.extend_from_slice(&2u16.to_le_bytes());
+        w.extend_from_slice(&16u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+        w.extend_from_slice(&pcm);
+        w
+    }
+
+    /// Two manuals (Great on channel 1, Swell on channel 2), one stop each, and a Swell to
+    /// Great coupler. Written to a temp folder; returns the `.organ` path.
+    fn synthetic_organ(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("organcraft-clap-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("pipes")).unwrap();
+        for (name, hz) in [
+            ("g60", 261.6),
+            ("g61", 277.2),
+            ("s60", 523.3),
+            ("s61", 554.4),
+        ] {
+            std::fs::write(dir.join(format!("pipes/{name}.wav")), sine_wav(hz, 2.0)).unwrap();
+        }
+        let odf = "[Organ]\nChurchName=Test Chapel\nNumberOfManuals=2\nHasPedals=N\n\
+            [Manual001]\nName=Great\nNumberOfLogicalKeys=2\nFirstAccessibleKeyLogicalKeyNumber=1\n\
+            FirstAccessibleKeyMIDINoteNumber=60\nNumberOfAccessibleKeys=2\nNumberOfStops=1\n\
+            Stop001=001\nNumberOfCouplers=1\nCoupler001=001\n\
+            [Manual002]\nName=Swell\nNumberOfLogicalKeys=2\nFirstAccessibleKeyLogicalKeyNumber=1\n\
+            FirstAccessibleKeyMIDINoteNumber=60\nNumberOfAccessibleKeys=2\nNumberOfStops=1\n\
+            Stop001=002\n\
+            [Stop001]\nName=Principal 8\nNumberOfLogicalPipes=2\n\
+            FirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=2\n\
+            Pipe001=pipes\\g60.wav\nPipe002=pipes\\g61.wav\n\
+            [Stop002]\nName=Flute 8\nNumberOfLogicalPipes=2\n\
+            FirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=2\n\
+            Pipe001=pipes\\s60.wav\nPipe002=pipes\\s61.wav\n\
+            [Coupler001]\nName=Swell to Great\nUnisonOff=N\nDestinationManual=002\n\
+            DestinationKeyshift=0\n";
+        let path = dir.join("Test.organ");
+        std::fs::write(&path, odf).unwrap();
+        path
+    }
+
+    fn rms(e: &mut ClapOrganEngine, frames: usize) -> f32 {
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        e.render_stereo(&mut l, &mut r);
+        (l.iter().chain(&r).map(|x| x * x).sum::<f32>() / (2 * frames) as f32).sqrt()
+    }
+
+    #[test]
+    fn couplers_and_stop_changes_reach_held_keys() {
+        let path = synthetic_organ("coupler");
+        let mut e = ClapOrganEngine::new(SR);
+        e.load_organ_path(&path).unwrap();
+        let c = e.console();
+        assert_eq!(c.couplers().len(), 1);
+        // Only the Swell's flute drawn, coupler off: a Great key is silent.
+        c.set_all_stops(false);
+        c.set_coupler(0, false);
+        c.set_stop(1, true);
+        e.note_on(0, 60, 1.0);
+        assert!(rms(&mut e, 4800) < 1e-4, "Great key sounded without a stop");
+        // Coupler drawn while the key is held: the Swell's flute speaks on the Great key.
+        e.console().set_coupler(0, true);
+        let _ = rms(&mut e, 480);
+        assert!(
+            rms(&mut e, 4800) > 0.01,
+            "coupler did not reach the held key"
+        );
+        // Coupler off again: silent after the release.
+        e.console().set_coupler(0, false);
+        let _ = rms(&mut e, 48_000);
+        assert!(
+            rms(&mut e, 4800) < 1e-3,
+            "coupler release left a note sounding"
+        );
+        // A stop drawn under the held key speaks at once.
+        e.console().set_stop(0, true);
+        let _ = rms(&mut e, 480);
+        assert!(
+            rms(&mut e, 4800) > 0.01,
+            "stop drawn under a held key stayed silent"
+        );
+        e.note_off(0, 60);
+        // State keeps the coupler and stop lists.
+        e.console().set_coupler(0, true);
+        let saved = e.save_state_json().unwrap();
+        let state: PluginState = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(state.active_couplers, vec![0]);
+        assert_eq!(state.active_stops, vec![0, 1]);
+        assert!(state.has_registration);
+        // A fresh instance restores exactly that, not the default registration.
+        let mut f = ClapOrganEngine::new(SR);
+        f.load_state_json(&saved).unwrap();
+        assert_eq!(
+            f.console()
+                .couplers()
+                .iter()
+                .map(|c| c.1)
+                .collect::<Vec<_>>(),
+            vec![true]
+        );
+        assert_eq!(
+            f.console().stops().iter().map(|s| s.2).collect::<Vec<_>>(),
+            vec![true, true]
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// One note schedule rendered as one block per event span, and again in random small
+    /// blocks (1 to 300 frames, as a live host with small buffers would): the output must match.
+    fn render_schedule(e: &mut ClapOrganEngine, blocks: &mut dyn FnMut() -> usize) -> Vec<f32> {
+        let total = 48_000;
+        let events: [(usize, u8, u8, bool); 6] = [
+            (0, 0, 60, true),
+            (1_003, 1, 61, true),
+            (9_999, 0, 61, true),
+            (20_000, 0, 60, false),
+            (31_234, 1, 61, false),
+            (40_001, 0, 61, false),
+        ];
+        let mut out = vec![0.0f32; total * 2];
+        let (mut at, mut next) = (0usize, 0usize);
+        while at < total {
+            while next < events.len() && events[next].0 == at {
+                let (_, ch, note, on) = events[next];
+                if on {
+                    e.note_on(ch, note, 0.8);
+                } else {
+                    e.note_off(ch, note);
+                }
+                next += 1;
+            }
+            let limit = events.get(next).map_or(total, |ev| ev.0);
+            let n = blocks().min(limit - at).max(1);
+            let (l, r) = out.split_at_mut(total);
+            e.render_stereo(&mut l[at..at + n], &mut r[at..at + n]);
+            at += n;
+        }
+        out
+    }
+
+    fn assert_block_size_invariant(make: &dyn Fn() -> ClapOrganEngine) {
+        let big = render_schedule(&mut make(), &mut || usize::MAX);
+        let mut seed = 0x2545_f491_u32;
+        let small = render_schedule(&mut make(), &mut || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            1 + (seed % 300) as usize
+        });
+        let energy: f32 = big.iter().map(|x| x * x).sum();
+        assert!(energy > 1.0, "schedule rendered silence");
+        let worst = big
+            .iter()
+            .zip(&small)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            worst < 1e-4,
+            "small blocks differ from one block by {worst}"
+        );
+    }
+
+    #[test]
+    fn small_blocks_render_the_same_as_one_block_tonewheel() {
+        assert_block_size_invariant(&|| ClapOrganEngine::new(SR));
+    }
+
+    #[test]
+    fn small_blocks_render_the_same_as_one_block_organ() {
+        let path = synthetic_organ("blocks");
+        assert_block_size_invariant(&|| {
+            let mut e = ClapOrganEngine::new(SR);
+            e.load_organ_path(&path).unwrap();
+            e.console().set_coupler(0, true);
+            e
+        });
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn registration_param_draws_a_preset_and_names_its_steps() {
+        let path = synthetic_organ("registration");
+        let mut e = ClapOrganEngine::new(SR);
+        e.load_organ_path(&path).unwrap();
+        e.console().set_all_stops(false);
+        assert_eq!(e.set_param(PARAM_REGISTRATION, 4.2), Some(4.0));
+        assert!(
+            e.console().stops().iter().any(|s| s.2),
+            "Foundations drew no stop"
+        );
+        assert_eq!(e.get_param(PARAM_REGISTRATION), Some(4.0));
+        // Program Change 0 is General Cancel.
+        e.program_change(0);
+        assert!(e.console().stops().iter().all(|s| !s.2));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Many voices on a real sample set, faster than real time with 64-frame blocks. Needs
+    /// `ORGANCRAFT_TEST_BUREA` (path to the Burea `.organ`); skipped otherwise.
+    #[test]
+    fn many_voices_render_faster_than_real_time() {
+        let Ok(path) = std::env::var("ORGANCRAFT_TEST_BUREA") else {
+            eprintln!("ORGANCRAFT_TEST_BUREA not set: skipped");
+            return;
+        };
+        let mut e = ClapOrganEngine::new(SR);
+        e.load_organ_path(Path::new(&path)).unwrap();
+        e.console().set_all_stops(true);
+        for i in 0..e.console().couplers().len() {
+            e.console().set_coupler(i, true);
+        }
+        for ch in 0..4u8 {
+            for note in (36..72).step_by(3) {
+                e.note_on(ch, note, 1.0);
+            }
+        }
+        let secs = 5.0;
+        let frames = (SR * secs) as usize;
+        let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+        let t0 = std::time::Instant::now();
+        let mut peak_voices = 0;
+        for _ in 0..frames / 64 {
+            e.render_stereo(&mut l, &mut r);
+            peak_voices = peak_voices.max(e.console().voices());
+        }
+        let took = t0.elapsed().as_secs_f32();
+        eprintln!("{peak_voices} voices: {secs} s of audio in {took:.2} s");
+        assert!(peak_voices > 200, "only {peak_voices} voices");
+        assert!(took < secs, "slower than real time: {took} s for {secs} s");
+    }
 }

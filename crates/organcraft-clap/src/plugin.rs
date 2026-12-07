@@ -2,11 +2,12 @@
 
 use crate::engine::ClapOrganEngine;
 use crate::ext;
-use crate::params::{param_index, N_PARAMS, PARAM_ROTARY_FAST, PARAM_SWELL};
+use crate::params::{param_index, GuiMsg, N_PARAMS, PARAM_ROTARY_FAST, PARAM_SWELL};
 use clap_sys::events::{
-    clap_event_header, clap_event_midi, clap_event_note, clap_event_param_value,
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_CHOKE, CLAP_EVENT_NOTE_OFF,
-    CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
+    clap_event_header, clap_event_midi, clap_event_note, clap_event_param_gesture,
+    clap_event_param_value, clap_output_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI,
+    CLAP_EVENT_NOTE_CHOKE, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_GESTURE_BEGIN,
+    CLAP_EVENT_PARAM_GESTURE_END, CLAP_EVENT_PARAM_VALUE,
 };
 use clap_sys::ext::params::{clap_host_params, CLAP_EXT_PARAMS, CLAP_PARAM_RESCAN_VALUES};
 use clap_sys::factory::plugin_factory::clap_plugin_factory;
@@ -92,10 +93,16 @@ unsafe extern "C" fn factory_create(
 /// Live CLAP plug-in instance stored behind `clap_plugin.plugin_data`.
 pub(crate) struct Plugin {
     clap: clap_plugin,
-    host: *const clap_host,
+    pub(crate) host: *const clap_host,
     pub(crate) engine: Arc<Mutex<ClapOrganEngine>>,
-    pub(crate) param_cache: [AtomicU32; N_PARAMS],
+    pub(crate) param_cache: Arc<[AtomicU32; N_PARAMS]>,
     control_stop: Option<Arc<AtomicBool>>,
+    /// The editor window, if open (main thread only).
+    #[cfg(windows)]
+    pub(crate) editor: std::cell::RefCell<Option<crate::gui::Editor>>,
+    /// Editor zoom (`f32` bits), kept while the window is closed and reopened.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) editor_zoom: Arc<AtomicU32>,
 }
 
 /// Recover `&Plugin` from a `clap_plugin` pointer created by [`Plugin::create`].
@@ -113,7 +120,7 @@ impl Plugin {
     fn create(host: *const clap_host) -> *const clap_plugin {
         let engine = ClapOrganEngine::new(48_000.0);
         let values = engine.param_values();
-        let param_cache = std::array::from_fn(|i| AtomicU32::new(values[i].to_bits()));
+        let param_cache = Arc::new(std::array::from_fn(|i| AtomicU32::new(values[i].to_bits())));
         let engine = Arc::new(Mutex::new(engine));
         let control_stop = std::env::var("ORGANCRAFT_CLAP_CONTROL")
             .ok()
@@ -139,6 +146,9 @@ impl Plugin {
             engine,
             param_cache,
             control_stop,
+            #[cfg(windows)]
+            editor: std::cell::RefCell::new(None),
+            editor_zoom: Arc::new(AtomicU32::new(1.0f32.to_bits())),
         });
         let raw = Box::into_raw(boxed);
         // SAFETY: `raw` was just produced by `Box::into_raw`, so it is valid and unique.
@@ -176,6 +186,36 @@ impl Plugin {
             if let Some(rescan) = hp.rescan {
                 // SAFETY: calling host rescan callback on the main thread.
                 unsafe { rescan(self.host, CLAP_PARAM_RESCAN_VALUES) };
+            }
+        }
+    }
+
+    /// Apply the editor's parameter edits and report them to the host as automation.
+    pub(crate) fn drain_gui(&self, engine: &mut ClapOrganEngine, out: Option<&clap_output_events>) {
+        const MAX: usize = 64;
+        let mut msgs = [GuiMsg::End(0); MAX];
+        let mut n = 0;
+        if let Some(rx) = engine.gui_rx.as_mut() {
+            while n < MAX {
+                match rx.pop() {
+                    Ok(m) => {
+                        msgs[n] = m;
+                        n += 1;
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        for m in &msgs[..n] {
+            match *m {
+                GuiMsg::Set(id, v) => {
+                    if let Some(v) = engine.set_param(id, v) {
+                        self.store_param(id, v);
+                        push_param_value(out, id, v);
+                    }
+                }
+                GuiMsg::Begin(id) => push_gesture(out, id, CLAP_EVENT_PARAM_GESTURE_BEGIN),
+                GuiMsg::End(id) => push_gesture(out, id, CLAP_EVENT_PARAM_GESTURE_END),
             }
         }
     }
@@ -250,6 +290,50 @@ impl Plugin {
             _ => {}
         }
     }
+}
+
+fn push_event(out: Option<&clap_output_events>, header: &clap_event_header) {
+    let Some(list) = out else {
+        return;
+    };
+    if let Some(push) = list.try_push {
+        // SAFETY: the host's own list for this call, and a complete event of `header.size`.
+        let _ = unsafe { push(list, header) };
+    }
+}
+
+fn push_param_value(out: Option<&clap_output_events>, id: u32, value: f32) {
+    let ev = clap_event_param_value {
+        header: clap_event_header {
+            size: std::mem::size_of::<clap_event_param_value>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_PARAM_VALUE,
+            flags: 0,
+        },
+        param_id: id,
+        cookie: std::ptr::null_mut(),
+        note_id: -1,
+        port_index: -1,
+        channel: -1,
+        key: -1,
+        value: f64::from(value),
+    };
+    push_event(out, &ev.header);
+}
+
+fn push_gesture(out: Option<&clap_output_events>, id: u32, kind: u16) {
+    let ev = clap_event_param_gesture {
+        header: clap_event_header {
+            size: std::mem::size_of::<clap_event_param_gesture>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: kind,
+            flags: 0,
+        },
+        param_id: id,
+    };
+    push_event(out, &ev.header);
 }
 
 impl Drop for Plugin {
@@ -431,6 +515,8 @@ unsafe extern "C" fn p_process(p: *const clap_plugin, process: *const clap_proce
             return CLAP_PROCESS_CONTINUE;
         };
 
+        // SAFETY: `out_events` may be null or a valid host event list for this block.
+        pl.drain_gui(&mut engine, unsafe { proc.out_events.as_ref() });
         let mut cursor = 0usize;
         // SAFETY: `in_events` may be null or a valid host event list for this block.
         if let Some(list) = unsafe { proc.in_events.as_ref() } {

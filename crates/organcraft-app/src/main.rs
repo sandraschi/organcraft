@@ -355,7 +355,7 @@ impl OrganCraftApp {
             self.error = Some("An organ is already loading; wait for it to finish.".to_owned());
             return;
         }
-        let Some(rate) = self.session.engine().map(Engine::sample_rate) else {
+        let Some(rate) = self.session.engine().map(|e| e.sample_rate()) else {
             self.error = Some(match &self.engine_error {
                 Some(e) => format!("No audio engine ({e}), so nothing can be loaded."),
                 None => "No audio engine, so nothing can be loaded.".to_owned(),
