@@ -710,7 +710,8 @@ pub(crate) fn tick(app: &mut OrganCraftApp, ctx: &egui::Context) {
         let _ =
             organcraft_core::chat::append_transcript(TRANSCRIPT_PROVIDER, TRANSCRIPT_MODEL, &msg);
     }
-    if app.chat.open && app.session.voice().is_none() && app.voice.worker.is_none() {
+    // Checked whether or not the dock is open: `voice.status` answers from this check.
+    if app.session.voice().is_none() && app.voice.worker.is_none() {
         check_availability(app, ctx);
     }
     if app.voice.started.is_some() {
@@ -777,6 +778,8 @@ fn receive(app: &mut OrganCraftApp) {
                 }
             }
             Reply::Events(Ok((events, next, status))) => {
+                // SpeechCraft answered: `voice.status` need not ask it again for a while.
+                app.session.set_voice_available(true, Instant::now());
                 app.voice.poll_error = None;
                 app.voice.apply(&events);
                 if let Some(s) = app.session.voice_mut() {
@@ -864,9 +867,13 @@ fn check_availability(app: &mut OrganCraftApp, ctx: &egui::Context) {
     let v = &mut app.voice;
     if let Some(r) = v.checking.as_ref().and_then(Task::poll) {
         v.checking = None;
-        v.available = Some(r.unwrap_or(false));
-        v.checked_at = Some(Instant::now());
+        let ok = r.unwrap_or(false);
+        v.available = Some(ok);
+        let now = Instant::now();
+        v.checked_at = Some(now);
+        app.session.set_voice_available(ok, now);
     }
+    let v = &mut app.voice;
     if v.checking.is_none()
         && v.checked_at
             .is_none_or(|t| t.elapsed() >= AVAILABILITY_EVERY)

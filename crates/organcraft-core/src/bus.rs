@@ -615,6 +615,10 @@ fn presets_json() -> Value {
     )
 }
 
+/// How long the window's check of SpeechCraft answers `voice.status` (the window repeats it
+/// every 5 s, and every successful poll of a running conversation renews it).
+const VOICE_CHECK_FRESH: Duration = Duration::from_secs(10);
+
 /// One headless session: at most one engine, created when the first organ is loaded.
 #[derive(Default)]
 pub struct Session {
@@ -633,6 +637,9 @@ pub struct Session {
     voice: Option<crate::voice::VoiceSession>,
     /// SpeechCraft base URL override (tests); None: the setting, then the default.
     speechcraft_base: Option<String>,
+    /// The window's last background check of SpeechCraft (answered, when); see
+    /// `set_voice_available`.
+    voice_available: Option<(bool, std::time::Instant)>,
     /// Saved combinations (generals, divisionals, stepper) for the loaded organ.
     combos: Option<crate::combinations::CombinationBank>,
     /// Registration undo/redo history for the loaded organ.
@@ -664,6 +671,14 @@ impl Session {
     /// as `voice.start`), or forget the running one once it has ended.
     pub fn set_voice(&mut self, voice: Option<crate::voice::VoiceSession>) {
         self.voice = voice;
+    }
+
+    /// Remember whether SpeechCraft answered the window's background check, and when.
+    /// `voice.status` answers from it while it is younger than `VOICE_CHECK_FRESH`, so it
+    /// never waits for SpeechCraft on the window thread; with no fresh check (the headless
+    /// plane, where no window keeps it) it asks SpeechCraft itself.
+    pub fn set_voice_available(&mut self, available: bool, at: std::time::Instant) {
+        self.voice_available = Some((available, at));
     }
 
     /// A client for SpeechCraft's live endpoints at the configured address.
@@ -1787,9 +1802,13 @@ impl Session {
             }
             "speech.stop" => crate::speech::stop(&crate::llm::LlmSettings::load()),
             "voice.status" => {
+                let available = match self.voice_available {
+                    Some((a, at)) if at.elapsed() < VOICE_CHECK_FRESH => a,
+                    _ => self.live_client().available(),
+                };
                 let v = self.voice.as_ref();
                 Ok(json!({
-                    "available": self.live_client().available(),
+                    "available": available,
                     "active": v.is_some(),
                     "mode": v.map(|v| v.mode),
                     "audio": v.map(|v| v.audio),
@@ -2133,6 +2152,25 @@ mod tests {
         assert!(e.to_string().contains(
             "Johann Sebastian spricht gerade; speech.say ist waehrend des Gespraechs aus."
         ));
+    }
+
+    #[test]
+    fn voice_status_answers_from_a_fresh_window_check_without_calling_speechcraft() {
+        let (base, seen) =
+            crate::voice::tests::fake(200, r#"{"endpoints":["/api/v1/live/start"]}"#, false);
+        let mut s = Session::new().with_speechcraft_base(&base);
+        s.set_voice_available(false, std::time::Instant::now());
+        let st = s.execute("voice.status", &json!({})).unwrap();
+        assert_eq!(st["available"], false, "the window's fresh check answers");
+        assert!(seen.lock().unwrap().is_empty(), "SpeechCraft was called");
+        // A stale check (and none at all, in the headless plane) asks SpeechCraft.
+        let old = std::time::Instant::now()
+            .checked_sub(Duration::from_secs(11))
+            .unwrap();
+        s.set_voice_available(false, old);
+        let st = s.execute("voice.status", &json!({})).unwrap();
+        assert_eq!(st["available"], true);
+        assert!(!seen.lock().unwrap().is_empty(), "a stale check must ask");
     }
 
     #[test]
