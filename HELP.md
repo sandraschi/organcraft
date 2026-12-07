@@ -81,6 +81,8 @@ Settings > Library.
   The panel shows which microphone SpeechCraft uses; to pick another, set
   `SPEECHCRAFT_LIVE_MIC` to part of its name before starting SpeechCraft. If a start fails
   while a conversation of OrganCraft may still be running, Laufendes Gespräch beenden ends it.
+  A `voice.start` from a separate CLI or MCP process (not through the window) ends after about
+  15 s unless something polls SpeechCraft's `/api/v1/live/events`.
 - **Score (F9).** The piece as sheet music: right hand, left hand and pedal staves, a cursor
   that follows the player and lights the notes sounding, and the page scrolls along (Follow
   the music). Open a piece with Score on its card in Music, or just play one: the piece playing

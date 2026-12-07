@@ -110,3 +110,5 @@ While a conversation runs, `speech.say` returns an error, so two voices never ta
 voice (they open the microphone and set where SpeechCraft sends tool calls); they stay in the
 catalog for the CLI and MCP. `voice.status` is read-only and the chat assistant may use it. Every
 call to SpeechCraft gives up after 2 s ("SpeechCraft antwortet nicht").
+A `voice.start` from a separate CLI or MCP process (not through the window) ends after about
+15 s unless something polls SpeechCraft's `/api/v1/live/events`.
