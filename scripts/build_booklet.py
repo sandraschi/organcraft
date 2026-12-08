@@ -27,11 +27,13 @@ M = 30.0  # Margin in pt
 
 
 def clean_md(text: str) -> str:
+    text = re.sub(r"\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)", "", text)  # linked badges
     text = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
     text = re.sub(r"\*([^*]+)\*", r"\1", text)
     text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!$|])", r"\1", text)  # markdown escapes such as \$
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -80,18 +82,36 @@ def detect_title_and_tagline(repo: Path) -> tuple[str, str]:
         if s.startswith("# "):
             title = clean_md(s[2:])
             break
+    in_code = False
     for line in lines:
         s = line.strip()
+        if s.startswith("```"):
+            in_code = not in_code
+            continue
         if (
-            not s
+            in_code
+            or not s
             or s.startswith("#")
             or s.startswith("![")
+            or s.startswith("[![")
             or s.startswith("<")
             or s.startswith(">")
             or s.startswith("|")
         ):
             continue
         cleaned = clean_md(s)
+        if cleaned.endswith(":") or cleaned.lower().startswith(
+            (
+                "tell claude",
+                "tell cursor",
+                "installs the windows",
+                "from a local checkout",
+                "or from a local checkout",
+                "powershell ",
+                "cargo ",
+            )
+        ):
+            continue
         if len(cleaned) >= 25:
             tagline = trim_clean(cleaned, 210)
             break
@@ -152,7 +172,7 @@ def find_images(repo: Path, cover_override: Path | None) -> tuple[Path | None, l
     cover = cover_override if (cover_override and cover_override.exists()) else None
     assets_dir = repo / "docs" / "assets"
     shots: list[Path] = []
-    for folder in (repo / "docs" / "screenshots", repo / "docs" / "images"):
+    for folder in (repo / "docs" / "screenshots", repo / "docs" / "images", repo / "assets"):
         if folder.is_dir():
             shots.extend(sorted([p for p in folder.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"}]))
     if cover is None and assets_dir.is_dir():
