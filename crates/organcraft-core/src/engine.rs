@@ -483,12 +483,49 @@ pub fn load_organ_with_progress(
     Ok(LoadedOrgan { def, stops, report })
 }
 
+/// For each stop, the switch that serves as its drawknob: a stop with `Function=And` over
+/// switches, one of which no other stop refers to. GrandOrgue shows that switch as the stop's
+/// knob, so drawing the stop means turning the switch on.
+fn own_switches(organ: &LoadedOrgan) -> Vec<Option<usize>> {
+    let refs = |s: &LoadedStop| -> Vec<u32> {
+        organ
+            .def
+            .stop_details
+            .get(&s.group)
+            .filter(|d| d.function == odf::SwitchFunction::And)
+            .map(|d| d.switch_refs.clone())
+            .unwrap_or_default()
+    };
+    let mut uses: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    for s in &organ.stops {
+        for r in refs(s) {
+            *uses.entry(r).or_default() += 1;
+        }
+    }
+    organ
+        .stops
+        .iter()
+        .map(|s| {
+            refs(s)
+                .into_iter()
+                .rev()
+                .find(|r| uses.get(r) == Some(&1))
+                .and_then(|r| r.checked_sub(1))
+                .map(|r| r as usize)
+                .filter(|&r| r < organ.def.switch_defaults.len())
+        })
+        .collect()
+}
+
 struct Control {
     organ: Option<LoadedOrgan>,
     tx: rtrb::Producer<Msg>,
     trash_rx: rtrb::Consumer<Arc<PipeSample>>,
     ir_trash_rx: rtrb::Consumer<Arc<PreparedIr>>,
     drawn: Vec<bool>,
+    /// For a stop that sounds only through `Function=And` switches (Pitea and many other
+    /// modern sets), the switch that is its drawknob: the one no other stop refers to.
+    own_switch: Vec<Option<usize>>,
     /// Keys physically held, per manual.
     held: Vec<[bool; 128]>,
     /// How many sources (the key itself, couplers) currently sound each key, per manual.
@@ -526,6 +563,7 @@ impl Control {
             trash_rx,
             ir_trash_rx,
             drawn: Vec::new(),
+            own_switch: Vec::new(),
             held: Vec::new(),
             sounding: Vec::new(),
             couplers_on: Vec::new(),
@@ -563,6 +601,11 @@ impl Control {
         self.tremulants_on = vec![false; organ.def.tremulants.len()];
         self.switches_on = organ.def.switch_defaults.clone();
         self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
+        self.own_switch = own_switches(&organ);
+        // A stop whose drawknob is a switch passes its own input: the switch decides.
+        for (d, own) in self.drawn.iter_mut().zip(&self.own_switch) {
+            *d = own.is_some();
+        }
         self.organ = Some(organ);
         for group in 0..organcraft_dsp::sampler::GROUPS {
             self.push(Msg::Group {
@@ -614,6 +657,15 @@ impl Control {
 
     fn voice_id(stop: usize, rank: usize, note: usize) -> u64 {
         ((stop as u64) << 16) | ((rank as u64) << 8) | (note as u64)
+    }
+
+    /// Whether stop `index` is drawn as the player sees it: its drawknob switch when it has
+    /// one, else its own state.
+    fn stop_drawn(&self, index: usize) -> bool {
+        match self.own_switch.get(index).copied().flatten() {
+            Some(sw) => self.switches_on.get(sw).copied().unwrap_or(false),
+            None => self.drawn.get(index).copied().unwrap_or(false),
+        }
     }
 
     fn stop_effective(&self, index: usize) -> bool {
@@ -780,6 +832,10 @@ impl Control {
     }
 
     fn stop(&mut self, index: usize, on: bool) {
+        if let Some(sw) = self.own_switch.get(index).copied().flatten() {
+            self.switch(sw, on);
+            return;
+        }
         let Some(d) = self.drawn.get_mut(index) else {
             return;
         };
@@ -1316,6 +1372,11 @@ impl Console {
         lock(&self.control).midi(bytes);
     }
 
+    /// Messages the console could not send to the renderer because its queue was full.
+    pub fn dropped_messages(&self) -> u64 {
+        lock(&self.control).dropped
+    }
+
     /// Expression (swell pedal), 0.0 to 1.0: every enclosure and the tonewheel voice.
     pub fn set_expression(&self, value: f32) {
         lock(&self.control).set_expression(value);
@@ -1368,13 +1429,7 @@ impl Console {
             o.stops
                 .iter()
                 .enumerate()
-                .map(|(i, s)| {
-                    (
-                        s.label.clone(),
-                        s.manual,
-                        c.drawn.get(i).copied().unwrap_or(false),
-                    )
-                })
+                .map(|(i, s)| (s.label.clone(), s.manual, c.stop_drawn(i)))
                 .collect()
         })
     }
@@ -1754,7 +1809,7 @@ impl Console {
             .stops
             .iter()
             .enumerate()
-            .filter(|&(i, _)| c.drawn.get(i).copied().unwrap_or(false))
+            .filter(|&(i, _)| c.stop_drawn(i))
             .map(|(_, s)| s.group.clone())
             .collect();
         let couplers = org
