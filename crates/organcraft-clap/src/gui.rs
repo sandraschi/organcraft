@@ -193,6 +193,7 @@ impl egui_baseview::App for EditorApp {
         frame: &mut egui_baseview::Frame,
     ) -> Result<(), baseview::HandlerError> {
         frame.set_clear_color(editor::BG.into());
+        editor::fonts(&egui_ctx);
         editor::style(&egui_ctx);
         Ok(())
     }
@@ -208,6 +209,34 @@ impl egui_baseview::App for EditorApp {
             .store(ctx.zoom_factor().to_bits(), Ordering::Relaxed);
         // Program Change, automation and the control port change the organ from elsewhere.
         ctx.request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetDpiForSystem() -> u32;
+    fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
+}
+
+/// The display scale (1.0 at 96 dpi). CLAP sizes on Windows are physical pixels, and the host
+/// asks for the size before our window exists (and some hosts never call `set_scale`), so the
+/// first size has to come from the system's DPI or the host frames a window too small for it.
+fn system_scale() -> f64 {
+    // SAFETY: no arguments, no preconditions; available since Windows 10 1607.
+    let dpi = unsafe { GetDpiForSystem() };
+    if dpi == 0 {
+        1.0
+    } else {
+        f64::from(dpi) / 96.0
     }
 }
 
@@ -280,7 +309,10 @@ unsafe extern "C" fn gui_create(p: *const clap_plugin, api: *const c_char, float
         let Ok(window) = EguiWindow::create(settings, app) else {
             return false;
         };
-        *pl.editor.borrow_mut() = Some(Editor { window, scale: 1.0 });
+        *pl.editor.borrow_mut() = Some(Editor {
+            window,
+            scale: system_scale(),
+        });
         true
     }))
     .unwrap_or(false)
@@ -424,8 +456,26 @@ unsafe extern "C" fn gui_set_parent(p: *const clap_plugin, window: *const clap_w
         let Ok(ed) = pl.editor.try_borrow() else {
             return false;
         };
-        ed.as_ref()
-            .is_some_and(|ed| ed.window.set_parent(&parent).is_ok())
+        let Some(ed) = ed.as_ref() else {
+            return false;
+        };
+        if ed.window.set_parent(&parent).is_err() {
+            return false;
+        }
+        // Fill the frame the host made. A DPI-unaware host (REAPER by default) sizes its frame
+        // in unscaled pixels while our window is DPI aware: without this the editor overflows
+        // the frame and its right side and footer are cut off.
+        let mut rect = Rect::default();
+        // SAFETY: a valid HWND from the host and a writable RECT.
+        if unsafe { GetClientRect(hwnd, &mut rect) } != 0 {
+            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+            if w > 0 && h > 0 {
+                let _ = ed
+                    .window
+                    .resize(PhysicalSize::new(w.unsigned_abs(), h.unsigned_abs()));
+            }
+        }
+        true
     }))
     .unwrap_or(false)
 }

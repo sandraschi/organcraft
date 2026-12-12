@@ -17,7 +17,8 @@ organcraft-core = { path = "../organcraft-core" }
 organcraft-dsp = { path = "../organcraft-dsp" }
 serde.workspace = true
 serde_json.workspace = true
-egui.workspace = true
+# egui 0.37 bundles its fonts only with this feature (eframe turns it on for the app).
+egui = { workspace = true, features = ["default_fonts"] }
 rtrb = "0.3"
 
 # The editor window (CLAP gui extension). Windows only for now: macOS and Linux hosts get no

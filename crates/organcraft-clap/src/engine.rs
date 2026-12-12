@@ -638,6 +638,13 @@ mod tests {
     /// Two manuals (Great on channel 1, Swell on channel 2), one stop each, and a Swell to
     /// Great coupler. Written to a temp folder; returns the `.organ` path.
     fn synthetic_organ(tag: &str) -> PathBuf {
+        synthetic_organ_with(tag, false)
+    }
+
+    /// With `switches`, the Swell's flute sounds only through `Function=And` switches, the way
+    /// Pitea and other modern sets wire their drawknobs: a shared "Introduction" switch (on by
+    /// default) and the stop's own knob switch (off).
+    fn synthetic_organ_with(tag: &str, switches: bool) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("organcraft-clap-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("pipes")).unwrap();
@@ -649,7 +656,7 @@ mod tests {
         ] {
             std::fs::write(dir.join(format!("pipes/{name}.wav")), sine_wav(hz, 2.0)).unwrap();
         }
-        let odf = "[Organ]\nChurchName=Test Chapel\nNumberOfManuals=2\nHasPedals=N\n\
+        let mut odf = "[Organ]\nChurchName=Test Chapel\nNumberOfManuals=2\nHasPedals=N\n\
             [Manual001]\nName=Great\nNumberOfLogicalKeys=2\nFirstAccessibleKeyLogicalKeyNumber=1\n\
             FirstAccessibleKeyMIDINoteNumber=60\nNumberOfAccessibleKeys=2\nNumberOfStops=1\n\
             Stop001=001\nNumberOfCouplers=1\nCoupler001=001\n\
@@ -663,7 +670,20 @@ mod tests {
             FirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=2\n\
             Pipe001=pipes\\s60.wav\nPipe002=pipes\\s61.wav\n\
             [Coupler001]\nName=Swell to Great\nUnisonOff=N\nDestinationManual=002\n\
-            DestinationKeyshift=0\n";
+            DestinationKeyshift=0\n"
+            .to_owned();
+        if switches {
+            odf = odf.replace("HasPedals=N\n", "HasPedals=N\nNumberOfSwitches=2\n");
+            odf = odf.replace(
+                "[Stop002]\nName=Flute 8\n",
+                "[Stop002]\nName=Flute 8\nFunction=And\nSwitchCount=2\nSwitch001=001\n\
+                 Switch002=002\n",
+            );
+            odf.push_str(
+                "[Switch001]\nName=Introduction\nDefaultToEngaged=Y\n\
+                 [Switch002]\nName=Flute 8\nDefaultToEngaged=N\n",
+            );
+        }
         let path = dir.join("Test.organ");
         std::fs::write(&path, odf).unwrap();
         path
@@ -731,6 +751,43 @@ mod tests {
         assert_eq!(
             f.console().stops().iter().map(|s| s.2).collect::<Vec<_>>(),
             vec![true, true]
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_stop_wired_through_switches_draws_with_its_knob_switch() {
+        let path = synthetic_organ_with("switches", true);
+        let mut e = ClapOrganEngine::new(SR);
+        e.load_organ_path(&path).unwrap();
+        let c = e.console();
+        c.set_all_stops(false);
+        assert!(c.stops().iter().all(|s| !s.2));
+        assert_eq!(
+            c.switches().iter().map(|s| s.1).collect::<Vec<_>>(),
+            vec![true, false]
+        );
+        e.note_on(1, 60, 1.0);
+        assert!(rms(&mut e, 4800) < 1e-4, "flute sounded with its knob in");
+        // Drawing the stop turns its own switch on, under the held key.
+        e.console().set_stop(1, true);
+        assert_eq!(
+            e.console()
+                .switches()
+                .iter()
+                .map(|s| s.1)
+                .collect::<Vec<_>>(),
+            vec![true, true]
+        );
+        assert!(e.console().stops()[1].2);
+        let _ = rms(&mut e, 480);
+        assert!(rms(&mut e, 4800) > 0.01, "drawn flute stayed silent");
+        // The shared switch still gates it.
+        e.console().set_switch(0, false);
+        let _ = rms(&mut e, 48_000);
+        assert!(
+            rms(&mut e, 4800) < 1e-3,
+            "flute sounded with its switch chain off"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -822,39 +879,58 @@ mod tests {
         // Program Change 0 is General Cancel.
         e.program_change(0);
         assert!(e.console().stops().iter().all(|s| !s.2));
+        // The control port reaches registrations and couplers.
+        e.execute_control("registration.set", &json!({ "step": 4 }))
+            .unwrap();
+        assert!(e.console().stops().iter().any(|s| s.2));
+        e.execute_control("coupler.set", &json!({ "index": 0, "on": true }))
+            .unwrap();
+        assert!(e.console().couplers()[0].1);
+        let console = e.execute_control("organ.console", &json!({})).unwrap();
+        assert_eq!(console["couplers"][0]["on"], json!(true));
+        assert!(e
+            .execute_control("coupler.set", &json!({ "index": 9, "on": true }))
+            .is_err());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
-    /// Many voices on a real sample set, faster than real time with 64-frame blocks. Needs
-    /// `ORGANCRAFT_TEST_BUREA` (path to the Burea `.organ`); skipped otherwise.
+    /// Full organ, every coupler, 48 keys held over four channels: no message lost on the way
+    /// to the renderer, and faster than real time with 64-frame blocks. Needs a big sample set
+    /// in `ORGANCRAFT_TEST_ORGAN` (a `.organ` path or `set.orgue::Organ.organ`); skipped
+    /// otherwise.
     #[test]
-    fn many_voices_render_faster_than_real_time() {
-        let Ok(path) = std::env::var("ORGANCRAFT_TEST_BUREA") else {
-            eprintln!("ORGANCRAFT_TEST_BUREA not set: skipped");
+    fn full_organ_tutti_renders_faster_than_real_time() {
+        let Ok(path) = std::env::var("ORGANCRAFT_TEST_ORGAN") else {
+            eprintln!("ORGANCRAFT_TEST_ORGAN not set: skipped");
             return;
         };
         let mut e = ClapOrganEngine::new(SR);
         e.load_organ_path(Path::new(&path)).unwrap();
+        e.note_on(1, 60, 1.0);
+        assert!(rms(&mut e, 9600) > 1e-3, "default registration is silent");
+        e.note_off(1, 60);
         e.console().set_all_stops(true);
         for i in 0..e.console().couplers().len() {
             e.console().set_coupler(i, true);
-        }
-        for ch in 0..4u8 {
-            for note in (36..72).step_by(3) {
-                e.note_on(ch, note, 1.0);
-            }
         }
         let secs = 5.0;
         let frames = (SR * secs) as usize;
         let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
         let t0 = std::time::Instant::now();
         let mut peak_voices = 0;
-        for _ in 0..frames / 64 {
+        for block in 0..frames / 64 {
+            // The chord arrives one note per block, as from a player.
+            if block < 48 {
+                let ch = (block % 4) as u8;
+                e.note_on(ch, 36 + (block as u8 / 4) * 3, 1.0);
+            }
             e.render_stereo(&mut l, &mut r);
             peak_voices = peak_voices.max(e.console().voices());
         }
         let took = t0.elapsed().as_secs_f32();
-        eprintln!("{peak_voices} voices: {secs} s of audio in {took:.2} s");
+        let dropped = e.console().dropped_messages();
+        eprintln!("{peak_voices} voices, {dropped} dropped: {secs} s of audio in {took:.2} s");
+        assert_eq!(dropped, 0, "messages to the renderer were dropped");
         assert!(peak_voices > 200, "only {peak_voices} voices");
         assert!(took < secs, "slower than real time: {took} s for {secs} s");
     }

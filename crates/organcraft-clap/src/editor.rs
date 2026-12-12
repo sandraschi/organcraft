@@ -87,6 +87,26 @@ pub struct EditorUi {
     styled: bool,
 }
 
+/// egui's own fonts, with Georgia in front when the system has it (as in the app): engraved
+/// stop names read better in a serif.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let windir = std::env::var_os("WINDIR").map(std::path::PathBuf::from);
+    if let Some(bytes) =
+        windir.and_then(|w| std::fs::read(w.join("Fonts").join("georgia.ttf")).ok())
+    {
+        fonts.font_data.insert(
+            "georgia".to_owned(),
+            egui::FontData::from_owned(bytes).into(),
+        );
+        if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            family.insert(0, "georgia".to_owned());
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
 /// Dark-wood visuals with high-contrast text, as the app's Baroque Console skin.
 pub fn style(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
@@ -403,12 +423,16 @@ fn param_slider(ui: &mut Ui, view: &View, out: &mut Vec<Action>, id: u32, label:
     };
     let mut v = view.param(id);
     ui.vertical(|ui| {
-        ui.label(RichText::new(label).color(MUTED));
-        let r = ui.add(
-            egui::Slider::new(&mut v, def.min..=def.max)
-                .fixed_decimals(2)
-                .show_value(true),
-        );
+        let name = ui.label(RichText::new(label).color(MUTED));
+        let r = ui
+            .horizontal(|ui| {
+                let r = ui
+                    .add(egui::Slider::new(&mut v, def.min..=def.max).show_value(false))
+                    .labelled_by(name.id);
+                ui.label(RichText::new(format!("{v:.2}")).color(TEXT).monospace());
+                r
+            })
+            .inner;
         if r.drag_started() {
             out.push(Action::Param(GuiMsg::Begin(id)));
         }
@@ -611,6 +635,54 @@ mod tests {
         assert_eq!(channel_of(&view, 1), Some(1));
         assert_eq!(channel_of(&view, 2), Some(2));
         assert_eq!(channel_of(&view, 0), Some(4));
+    }
+
+    /// Clicks on the painted knobs, tablets and buttons come back as the right actions.
+    #[test]
+    fn clicks_become_actions() {
+        use egui_kittest::kittest::Queryable;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        let view = View {
+            organ_name: Some("Test Chapel".into()),
+            manuals: vec![
+                ("Pedal".into(), true, 36, 30),
+                ("Great".into(), false, 36, 56),
+            ],
+            stops: vec![
+                ("Subbas 16'".into(), 0, false),
+                ("Principal 8'".into(), 1, true),
+            ],
+            couplers: vec![("Great to Pedal".into(), false)],
+            tremulants: vec![("Tremulant".into(), false)],
+            ..View::defaults()
+        };
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&got);
+        let mut st = EditorUi::default();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1040.0, 680.0))
+            .build_ui(move |ui| {
+                let actions = show(ui, &view, &mut st);
+                sink.borrow_mut().extend(actions);
+            });
+        h.run();
+        h.get_by_label("Subbas 16'").click();
+        h.run();
+        h.get_by_label("Principal 8'").click();
+        h.run();
+        h.get_by_label("Great to Pedal").click();
+        h.run();
+        h.get_by_label("Plenum").click();
+        h.run();
+        h.get_by_label("General Cancel").click();
+        h.run();
+        let got = got.borrow();
+        assert!(got.contains(&Action::Stop(0, true)), "{got:?}");
+        assert!(got.contains(&Action::Stop(1, false)), "{got:?}");
+        assert!(got.contains(&Action::Coupler(0, true)), "{got:?}");
+        assert!(got.contains(&Action::Param(GuiMsg::Set(PARAM_REGISTRATION, 1.0))));
+        assert!(got.contains(&Action::GeneralCancel));
     }
 
     #[test]
