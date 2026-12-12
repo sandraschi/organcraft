@@ -506,15 +506,47 @@ fn own_switches(organ: &LoadedOrgan) -> Vec<Option<usize>> {
         .stops
         .iter()
         .map(|s| {
-            refs(s)
+            let unique: Vec<usize> = refs(s)
                 .into_iter()
-                .rev()
-                .find(|r| uses.get(r) == Some(&1))
-                .and_then(|r| r.checked_sub(1))
-                .map(|r| r as usize)
+                .filter(|r| uses.get(r) == Some(&1))
+                .filter_map(|r| r.checked_sub(1).map(|r| r as usize))
                 .filter(|&r| r < organ.def.switch_defaults.len())
+                .collect();
+            let name = |r: usize| {
+                organ
+                    .def
+                    .switches
+                    .get(r)
+                    .map(|c| c.name.trim().to_lowercase())
+                    .unwrap_or_default()
+            };
+            let label = s.label.trim().to_lowercase();
+            let named = unique.iter().copied().find(|&r| {
+                let n = name(r);
+                !n.is_empty() && (label.starts_with(&n) || n.starts_with(&label))
+            });
+            // A switch named like the stop is its knob; otherwise only a single candidate is
+            // taken, so a stop with two private switches keeps the old behaviour.
+            named.or_else(|| (unique.len() == 1).then(|| unique[0]))
         })
         .collect()
+}
+
+/// Whether stop `index` sounds: its drawn state combined with its switches.
+fn stop_effective_in(
+    org: &LoadedOrgan,
+    drawn: &[bool],
+    switches_on: &[bool],
+    index: usize,
+) -> bool {
+    let d = drawn.get(index).copied().unwrap_or(false);
+    let Some(stop) = org.stops.get(index) else {
+        return d;
+    };
+    match org.def.stop_details.get(&stop.group) {
+        Some(det) => det.function.eval(d, &det.switch_refs, switches_on),
+        None => d,
+    }
 }
 
 struct Control {
@@ -526,6 +558,8 @@ struct Control {
     /// For a stop that sounds only through `Function=And` switches (Pitea and many other
     /// modern sets), the switch that is its drawknob: the one no other stop refers to.
     own_switch: Vec<Option<usize>>,
+    /// The manual (index into the definition's manuals) each coupler adds, resolved at install.
+    coupler_dest: Vec<Option<usize>>,
     /// Keys physically held, per manual.
     held: Vec<[bool; 128]>,
     /// How many sources (the key itself, couplers) currently sound each key, per manual.
@@ -564,6 +598,7 @@ impl Control {
             ir_trash_rx,
             drawn: Vec::new(),
             own_switch: Vec::new(),
+            coupler_dest: Vec::new(),
             held: Vec::new(),
             sounding: Vec::new(),
             couplers_on: Vec::new(),
@@ -602,6 +637,19 @@ impl Control {
         self.switches_on = organ.def.switch_defaults.clone();
         self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
         self.own_switch = own_switches(&organ);
+        self.coupler_dest = organ
+            .def
+            .couplers
+            .iter()
+            .map(|c| {
+                let group = format!("Manual{:03}", c.destination_manual);
+                organ
+                    .def
+                    .manuals
+                    .iter()
+                    .position(|m| m.group.eq_ignore_ascii_case(&group))
+            })
+            .collect();
         // A stop whose drawknob is a switch passes its own input: the switch decides.
         for (d, own) in self.drawn.iter_mut().zip(&self.own_switch) {
             *d = own.is_some();
@@ -669,46 +717,40 @@ impl Control {
     }
 
     fn stop_effective(&self, index: usize) -> bool {
-        let drawn = self.drawn.get(index).copied().unwrap_or(false);
-        let Some(org) = &self.organ else {
-            return drawn;
-        };
-        let Some(stop) = org.stops.get(index) else {
-            return drawn;
-        };
-        match org.def.stop_details.get(&stop.group) {
-            Some(d) => d.function.eval(drawn, &d.switch_refs, &self.switches_on),
-            None => drawn,
+        match &self.organ {
+            Some(org) => stop_effective_in(org, &self.drawn, &self.switches_on, index),
+            None => self.drawn.get(index).copied().unwrap_or(false),
         }
     }
 
-    fn pipe_messages(
-        &self,
-        manual: usize,
-        note: usize,
-        only_stop: Option<usize>,
-        on: bool,
-    ) -> Vec<Msg> {
-        let mut out = Vec::new();
-        if let Some(org) = &self.organ {
-            for (i, s) in org.stops.iter().enumerate() {
-                let wanted = only_stop.map_or(self.stop_effective(i), |o| o == i);
-                if s.manual == manual && wanted {
-                    for (ri, p) in s.by_note[note].iter().enumerate() {
-                        let id = Self::voice_id(i, ri, note);
-                        out.push(if on {
-                            Msg::On {
-                                id,
-                                sample: p.clone(),
-                            }
-                        } else {
-                            Msg::Off { id }
-                        });
+    /// Start or stop the pipes of `manual` at `note`: every effective stop, or just `only_stop`.
+    /// Pushes straight to the renderer without collecting the messages first, so a key press
+    /// allocates nothing (it runs on the plug-in's audio thread).
+    fn send_pipes(&mut self, manual: usize, note: usize, only_stop: Option<usize>, on: bool) {
+        let Some(org) = self.organ.take() else {
+            return;
+        };
+        for (i, s) in org.stops.iter().enumerate() {
+            let wanted = only_stop.map_or_else(
+                || stop_effective_in(&org, &self.drawn, &self.switches_on, i),
+                |o| o == i,
+            );
+            if s.manual != manual || !wanted {
+                continue;
+            }
+            for (ri, p) in s.by_note[note].iter().enumerate() {
+                let id = Self::voice_id(i, ri, note);
+                self.push(if on {
+                    Msg::On {
+                        id,
+                        sample: p.clone(),
                     }
-                }
+                } else {
+                    Msg::Off { id }
+                });
             }
         }
-        out
+        self.organ = Some(org);
     }
 
     fn switch(&mut self, index: usize, on: bool) {
@@ -739,9 +781,7 @@ impl Control {
                 .get(manual)
                 .map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
             for n in notes {
-                for m in self.pipe_messages(manual, n, Some(i), now) {
-                    self.push(m);
-                }
+                self.send_pipes(manual, n, Some(i), now);
             }
         }
     }
@@ -773,36 +813,31 @@ impl Control {
         if (before == 0) == (after == 0) {
             return;
         }
-        for m in self.pipe_messages(manual, note, None, after > 0) {
-            self.push(m);
-        }
+        self.send_pipes(manual, note, None, after > 0);
     }
 
-    /// Keys on other manuals that `note` on `manual` plays through couplers. With `only`, just
-    /// that coupler regardless of its state; otherwise every coupler that is on.
-    fn coupled(&self, manual: usize, note: usize, only: Option<usize>) -> Vec<(usize, usize)> {
-        let Some(org) = &self.organ else {
-            return Vec::new();
-        };
-        org.def
-            .couplers
-            .iter()
-            .enumerate()
-            .filter(|(i, c)| {
-                c.source_manual == manual
-                    && only.map_or(self.couplers_on.get(*i).copied().unwrap_or(false), |o| {
-                        o == *i
-                    })
-            })
-            .filter_map(|(_, c)| {
-                let dest = org.def.manuals.iter().position(|m| {
-                    m.group
-                        .eq_ignore_ascii_case(&format!("Manual{:03}", c.destination_manual))
-                })?;
-                let n = note as i32 + c.keyshift;
-                (0..128).contains(&n).then_some((dest, n as usize))
-            })
-            .collect()
+    /// The key that coupler `ci` adds when `note` sounds on `manual`: only if the coupler is drawn
+    /// on `manual` and (with `only`) is that coupler, else when it is on. Destinations are
+    /// resolved at install, so this allocates nothing.
+    fn coupler_target(
+        &self,
+        ci: usize,
+        manual: usize,
+        note: usize,
+        only: Option<usize>,
+    ) -> Option<(usize, usize)> {
+        let org = self.organ.as_ref()?;
+        let c = org.def.couplers.get(ci)?;
+        let active = only.map_or_else(
+            || self.couplers_on.get(ci).copied().unwrap_or(false),
+            |o| o == ci,
+        );
+        if c.source_manual != manual || !active {
+            return None;
+        }
+        let dest = self.coupler_dest.get(ci).copied().flatten()?;
+        let n = note as i32 + c.keyshift;
+        (0..128).contains(&n).then_some((dest, n as usize))
     }
 
     fn key(&mut self, manual: usize, note: u8, down: bool) {
@@ -826,8 +861,10 @@ impl Control {
         if !self.unison_off_active(manual) {
             self.sound(manual, n, down);
         }
-        for (m, k) in self.coupled(manual, n, None) {
-            self.sound(m, k, down);
+        for ci in 0..self.couplers_on.len() {
+            if let Some((m, k)) = self.coupler_target(ci, manual, n, None) {
+                self.sound(m, k, down);
+            }
         }
     }
 
@@ -856,9 +893,7 @@ impl Control {
             .get(manual)
             .map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
         for n in notes {
-            for m in self.pipe_messages(manual, n, Some(index), on) {
-                self.push(m);
-            }
+            self.send_pipes(manual, n, Some(index), on);
         }
     }
 
@@ -890,7 +925,7 @@ impl Control {
             }
         }
         for n in notes {
-            for (m, k) in self.coupled(source, n, Some(index)) {
+            if let Some((m, k)) = self.coupler_target(index, source, n, Some(index)) {
                 self.sound(m, k, on);
             }
         }

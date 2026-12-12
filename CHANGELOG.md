@@ -13,7 +13,8 @@
   General Cancel, Master, Swell and Tremulant, or the drawbars with no set; Ctrl + mouse wheel
   zooms. macOS and Linux hosts get no editor yet. Fixed on the way, all found by tests: Piteå
   was silent because its stops sound only through their own `Function=And` switch, which drawing
-  the stop never turned on (also in the app: a stop with a switch of its own now draws with it);
+  the stop never turned on (also in the app: a stop now draws with the private switch named like
+  it, or its only private switch; stops sharing a knob switch are not covered);
   the editor showed boxes for every letter (egui 0.37 bundles fonts only with `default_fonts`);
   the editor overflowed its frame at 150 % in a DPI-unaware host (REAPER) and lost its right
   side and footer (it now fills the frame the host made); sliders had no accessible names.

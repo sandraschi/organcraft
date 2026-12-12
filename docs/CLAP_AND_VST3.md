@@ -19,9 +19,11 @@ REAPER, SoundCraft, Bitwig, Studio One, and FL Studio scan both folders automati
 
 ## What the plug-in plays
 
-`OrganCraft.clap` runs the app's own organ engine: the same stops, couplers, switches,
-tremulants, enclosures and windchest model as the OrganCraft window, so a stop or coupler drawn
-while keys are held speaks at once, and a coupler takes the stops of the manual it couples. With
+`OrganCraft.clap` runs the app's own organ engine: the same stops, couplers, tremulants,
+enclosures, switch logic and windchest model as the OrganCraft window, so a stop or coupler
+drawn while keys are held speaks at once, and a coupler takes the stops of the manual it
+couples. The editor has no panel for an organ's other switches (blower, divisional
+"Introduction" switches): they stay as the set defines them. With
 no sample set loaded it plays the built-in 9-drawbar tonewheel voice and rotary cabinet, so it
 sounds in any DAW straight away.
 
@@ -47,7 +49,9 @@ button). It shows the organ as a console, in the app's Baroque Console colours:
   MIDI channel that plays it. Click a drawknob to draw it (ivory, pulled out) or push it in.
 - **Couplers and tremulants** as tablets below the jambs.
 - **Registration:** the six built-in registrations and **General Cancel**. A registration chosen
-  here is sent to the host as the *Registration* parameter, so it records as automation.
+  here is sent to the host as the *Registration* parameter, so the choice of registration
+  records as automation (single drawknob, coupler and General Cancel clicks do not; they set the
+  parameter back to Manual). The host re-sending the same step does not redraw it.
 - **Master, Swell, Tremulant** and the tonewheel tremolo's rate and depth; with no sample set,
   the nine **drawbars** (drag or click) and the rotary speed.
 - **Ctrl + mouse wheel** zooms the whole editor; the zoom is kept while the plug-in is open.
@@ -112,6 +116,22 @@ Commands: `craft.health`, `organ.console` (stops, couplers, tremulants, voices),
 `stop.set_all`, `coupler.set`, `tremulant.set` (with `index` one tremulant, without it the
 Tremulant parameter), `registration.set`, `enclosure.set`, `engine.gain`, `engine.panic`,
 `combo.general_cancel`, `combo.recall`, `combo.stepper_next`, `combo.stepper_prev`.
+
+## Known limits
+
+- Loading a set on `activate` or from a project blocks the host's main thread while it decodes
+  (Piteå, 3,399 pipes: about 30 s). **Open organ...** in the editor decodes without stopping the
+  sound; the old organ plays until the new one is in.
+- While another thread holds the engine (saving state, the control port, an organ being
+  installed), a block is silent and its notes and parameter changes are applied one block late.
+- Key presses no longer allocate on the audio thread, but Program Change and the Registration
+  parameter still build a registration there, and the editor reads the console every frame
+  under the same short lock the audio thread takes for notes.
+- A stop whose only sound path is a `Function=And` switch draws with the switch named like it
+  (or its only private switch). Two stops sharing one knob switch, or a stop with two private
+  switches and neither named like it, keep the old behaviour: drawing them may not be enough.
+- The editor fills the window the host gives it (needed for DPI-unaware hosts such as REAPER);
+  a host that embeds it in a larger window would show it larger.
 
 ## Tested
 

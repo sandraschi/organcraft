@@ -254,21 +254,31 @@ unsafe extern "C" fn params_flush(
         let (Some(pl), Some(list)) = (unsafe { this(p) }, unsafe { input.as_ref() }) else {
             return;
         };
-        let Ok(mut engine) = pl.engine.try_lock() else {
-            return;
-        };
+        // SAFETY: `_output` may be null or the host's list for this call.
+        let out = unsafe { _output.as_ref() };
         // SAFETY: calling host callback with its own list pointer.
         let n = list.size.map_or(0, |f| unsafe { f(list) });
+        let Ok(mut engine) = pl.engine.try_lock() else {
+            // The engine is busy on another thread: keep the events for the next block.
+            for i in 0..n {
+                let Some(get) = list.get else { break };
+                // SAFETY: `i < n` and `list` is valid for this call.
+                if let Some(ev) = unsafe { get(list, i).as_ref() } {
+                    pl.stash(ev);
+                }
+            }
+            return;
+        };
+        pl.replay(&mut engine, out);
         for i in 0..n {
             let Some(get) = list.get else { break };
             // SAFETY: `i < n` and `list` is valid for this call.
             let Some(ev) = (unsafe { get(list, i).as_ref() }) else {
                 continue;
             };
-            pl.handle_event(&mut engine, ev);
+            pl.handle_event(&mut engine, ev, out);
         }
-        // SAFETY: `_output` may be null or the host's list for this call.
-        pl.drain_gui(&mut engine, unsafe { _output.as_ref() });
+        pl.drain_gui(&mut engine, out);
     }));
 }
 

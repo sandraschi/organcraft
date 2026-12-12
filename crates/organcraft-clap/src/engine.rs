@@ -49,6 +49,9 @@ pub struct ClapOrganEngine {
     combos: Option<CombinationBank>,
     /// Parameter edits from the editor window, applied on the audio thread.
     pub(crate) gui_rx: Option<rtrb::Consumer<GuiMsg>>,
+    /// `false` until the host first activates the plug-in: a project's set is decoded only then,
+    /// at the host's sample rate, not first at a guessed rate and again at the real one.
+    activated: bool,
 }
 
 impl ClapOrganEngine {
@@ -66,6 +69,7 @@ impl ClapOrganEngine {
             organ: None,
             combos: None,
             gui_rx: None,
+            activated: false,
         };
         eng.apply_state();
         eng
@@ -81,31 +85,56 @@ impl ClapOrganEngine {
         &self.console
     }
 
-    /// Re-initialise for a new host sample rate (called on `activate`): a fresh console and
-    /// renderer, the organ reloaded at the new rate, the registration carried over.
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    /// Called on `activate`: rebuild for a new host sample rate if it changed (registration
+    /// carried over), then load the project's set if it is not loaded yet.
+    pub fn activate(&mut self, sample_rate: f32) {
         let sr = sample_rate.max(8_000.0);
-        if (self.sample_rate - sr).abs() < 1.0 {
-            return;
+        if (self.sample_rate - sr).abs() >= 1.0 {
+            self.capture_registration();
+            self.sample_rate = sr;
+            self.reset_console();
         }
-        self.capture_registration();
-        self.sample_rate = sr;
-        let (console, renderer) = Console::headless(sr as u32);
+        self.activated = true;
+        if self.organ.is_none() {
+            if let Some(path) = self.state.organ_path.clone() {
+                let p = Path::new(&path);
+                if organcraft_core::source::exists(p) {
+                    let _ = self.load_organ_path(p);
+                }
+            }
+        }
+        self.apply_state();
+    }
+
+    /// A fresh console and renderer at the current rate: no organ, the tonewheel voice.
+    fn reset_console(&mut self) {
+        let (console, renderer) = Console::headless(self.sample_rate as u32);
         self.console = Arc::new(console);
         self.renderer = renderer;
         *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&self.console);
         self.console.set_tonewheel_mode(true);
         self.organ = None;
-        if let Some(path) = self.state.organ_path.clone() {
-            let _ = self.load_organ_path(Path::new(&path));
-        }
-        self.apply_state();
+        self.combos = None;
+    }
+
+    /// The rate sets are decoded at (for decoding off the engine lock, then [`Self::install`]).
+    pub fn decode_rate(&self) -> u32 {
+        self.sample_rate as u32
     }
 
     /// Load a GrandOrgue `.organ` file or `.orgue` package (main thread; decoding happens
     /// without holding the console, so the audio thread keeps running).
     pub fn load_organ_path(&mut self, path: &Path) -> Result<(), String> {
-        let report = self.console.load(path).map_err(|e| e.to_string())?;
+        let loaded = organcraft_core::engine::load_organ(path, self.decode_rate())
+            .map_err(|e| e.to_string())?;
+        self.install(path, loaded);
+        Ok(())
+    }
+
+    /// Make a set decoded elsewhere (at [`Self::decode_rate`]) the playing organ: the editor
+    /// decodes on its own time and holds the engine only for this.
+    pub fn install(&mut self, path: &Path, loaded: organcraft_core::engine::LoadedOrgan) {
+        let report = self.console.install(loaded);
         let path_s = path.display().to_string();
         let saved = self.state.organ_path.as_deref() == Some(path_s.as_str())
             && (self.state.has_registration || !self.state.active_stops.is_empty());
@@ -136,7 +165,6 @@ impl ClapOrganEngine {
         ));
         self.capture_registration();
         self.apply_state();
-        Ok(())
     }
 
     /// Draw exactly the stops, couplers and tremulants listed in the state.
@@ -196,6 +224,8 @@ impl ClapOrganEngine {
         if self.organ.is_none() {
             return;
         }
+        // Whatever a Program Change draws, it is no longer the Registration parameter's step.
+        self.state.registration = 0;
         match program {
             0 => self.console.general_cancel(),
             1..=64 => {
@@ -396,7 +426,17 @@ impl ClapOrganEngine {
         match id {
             PARAM_MASTER_VOLUME => Some(self.state.master_volume),
             PARAM_SWELL => Some(self.state.swell),
-            PARAM_TREMULANT => Some(if self.state.tremulant { 1.0 } else { 0.0 }),
+            PARAM_TREMULANT => {
+                // With an organ that has tremulants, the parameter shows whether any is on (the
+                // editor and control port switch them one by one).
+                let trems = self.console.tremulants();
+                let on = if self.organ.is_some() && !trems.is_empty() {
+                    trems.iter().any(|t| t.1)
+                } else {
+                    self.state.tremulant
+                };
+                Some(if on { 1.0 } else { 0.0 })
+            }
             PARAM_TREMULANT_RATE => Some(self.state.tremulant_rate_hz),
             PARAM_TREMULANT_DEPTH => Some(self.state.tremulant_depth),
             PARAM_ROTARY_FAST => Some(if self.state.rotary_fast { 1.0 } else { 0.0 }),
@@ -450,9 +490,13 @@ impl ClapOrganEngine {
             }
             PARAM_REGISTRATION => {
                 let step = v as u8;
-                self.state.registration = step;
-                if let Some(&preset) = Preset::ALL.get(usize::from(step).wrapping_sub(1)) {
-                    self.apply_preset(preset);
+                // Only a change draws: a host re-sending the same automation value (on play or
+                // seek) must not wipe a registration made by hand since.
+                if step != self.state.registration {
+                    self.state.registration = step;
+                    if let Some(&preset) = Preset::ALL.get(usize::from(step).wrapping_sub(1)) {
+                        self.apply_preset(preset);
+                    }
                 }
             }
             id if (PARAM_DRAWBAR_BASE..PARAM_DRAWBAR_BASE + DRAWBARS as u32).contains(&id) => {
@@ -544,17 +588,32 @@ impl ClapOrganEngine {
     pub fn load_state_json(&mut self, bytes: &[u8]) -> Result<(), String> {
         let parsed: PluginState = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         self.state = parsed;
-        if let Some(path) = self.state.organ_path.clone() {
-            if self.organ.as_ref().is_some_and(|o| o.path == path) {
-                // Same organ: no reload, just its registration.
+        let loaded = self.organ.as_ref().map(|o| o.path.clone());
+        match (self.state.organ_path.clone(), loaded) {
+            // Same organ: no reload, just its registration.
+            (Some(path), Some(cur)) if path == cur => {
                 if self.state.has_registration || !self.state.active_stops.is_empty() {
                     self.restore_registration();
                 }
-            } else {
-                // A package organ is `set.orgue::Organ.organ`, which is not a file name itself.
-                let p = Path::new(&path);
-                if organcraft_core::source::exists(p) {
-                    let _ = self.load_organ_path(p);
+            }
+            // A project without a set: the tonewheel voice, whatever was loaded before.
+            (None, Some(_)) => self.reset_console(),
+            (None, None) => {}
+            (Some(path), _) => {
+                // Not activated yet: `activate` decodes it once, at the host's rate.
+                if self.activated {
+                    // A package organ is `set.orgue::Organ.organ`, not a file name itself.
+                    let p = Path::new(&path);
+                    let ok = organcraft_core::source::exists(p) && self.load_organ_path(p).is_ok();
+                    if !ok {
+                        // Missing set: play the tonewheel voice, but keep the path and the saved
+                        // registration in the state so the project still has them when the set
+                        // is back.
+                        self.reset_console();
+                        self.state.organ_path = Some(path);
+                    }
+                } else if self.organ.is_some() {
+                    self.reset_console();
                 }
             }
         }
@@ -740,6 +799,8 @@ mod tests {
         // A fresh instance restores exactly that, not the default registration.
         let mut f = ClapOrganEngine::new(SR);
         f.load_state_json(&saved).unwrap();
+        assert!(!f.has_sampled_organ(), "decoded before activate");
+        f.activate(SR);
         assert_eq!(
             f.console()
                 .couplers()
@@ -891,6 +952,14 @@ mod tests {
         assert!(e
             .execute_control("coupler.set", &json!({ "index": 9, "on": true }))
             .is_err());
+        // A host re-sending the same step does not wipe a hand registration.
+        e.console().set_all_stops(false);
+        let _ = e.set_param(PARAM_REGISTRATION, 4.0);
+        assert!(e.console().stops().iter().all(|s| !s.2), "re-send re-drew");
+        // A project without a set unloads the organ.
+        let tonewheel = serde_json::to_vec(&PluginState::default()).unwrap();
+        e.load_state_json(&tonewheel).unwrap();
+        assert!(!e.has_sampled_organ());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

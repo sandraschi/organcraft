@@ -10,7 +10,7 @@
 
 use crate::editor::{self, Action, EditorUi, View, BASE_SIZE};
 use crate::engine::{ClapOrganEngine, ConsoleSlot};
-use crate::params::{param_index, GuiMsg, N_PARAMS};
+use crate::params::{param_index, GuiMsg, N_PARAMS, PARAM_REGISTRATION};
 use crate::plugin::this;
 use clap_sys::ext::gui::{
     clap_gui_resize_hints, clap_plugin_gui, clap_window, CLAP_WINDOW_API_WIN32,
@@ -146,6 +146,26 @@ impl EditorApp {
 
     fn apply(&mut self, action: Action) {
         let console = Arc::clone(&self.slot.lock().unwrap_or_else(PoisonError::into_inner));
+        // A hand change leaves the Registration parameter's step: set it back to Manual (0),
+        // which draws nothing, so host and editor stop showing a registration that is gone.
+        if matches!(
+            action,
+            Action::Stop(..) | Action::Coupler(..) | Action::Tremulant(..) | Action::GeneralCancel
+        ) {
+            if let Some(i) = param_index(PARAM_REGISTRATION) {
+                if f32::from_bits(self.params[i].load(Ordering::Relaxed)) != 0.0 {
+                    self.params[i].store(0.0f32.to_bits(), Ordering::Relaxed);
+                    for m in [
+                        GuiMsg::Begin(PARAM_REGISTRATION),
+                        GuiMsg::Set(PARAM_REGISTRATION, 0.0),
+                        GuiMsg::End(PARAM_REGISTRATION),
+                    ] {
+                        let _ = self.tx.push(m);
+                    }
+                    self.host.request_flush();
+                }
+            }
+        }
         match action {
             Action::Stop(i, on) => console.set_stop(i, on),
             Action::Coupler(i, on) => console.set_coupler(i, on),
@@ -173,11 +193,31 @@ impl EditorApp {
         else {
             return;
         };
+        // Decode without holding the engine (Pitea takes about 30 s), so the audio thread keeps
+        // playing the old organ meanwhile; then install under a short lock.
+        let rate = self
+            .engine
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .decode_rate();
+        let loaded = match organcraft_core::engine::load_organ(&path, rate) {
+            Ok(l) => l,
+            Err(e) => {
+                self.error = Some(format!("Could not load {}: {e}", path.display()));
+                return;
+            }
+        };
         let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        self.error = engine
-            .load_organ_path(&path)
-            .err()
-            .map(|e| format!("Could not load {}: {e}", path.display()));
+        if engine.decode_rate() == rate {
+            engine.install(&path, loaded);
+            self.error = None;
+        } else {
+            // The host changed the rate meanwhile: decode again at the new one.
+            self.error = engine
+                .load_organ_path(&path)
+                .err()
+                .map(|e| format!("Could not load {}: {e}", path.display()));
+        }
         for (slot, v) in self.params.iter().zip(engine.param_values()) {
             slot.store(v.to_bits(), Ordering::Relaxed);
         }
@@ -323,7 +363,10 @@ unsafe extern "C" fn gui_destroy(p: *const clap_plugin) {
         let Some(pl) = editor_of(p) else {
             return;
         };
-        if let Some(ed) = pl.editor.borrow_mut().take() {
+        // Release the borrow before closing: the host may call back into the gui while the
+        // window is torn down.
+        let ed = pl.editor.borrow_mut().take();
+        if let Some(ed) = ed {
             ed.window.close();
         }
         if let Ok(mut engine) = pl.engine.lock() {

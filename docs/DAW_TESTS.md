@@ -11,8 +11,8 @@ are in [`scripts/daw-tests`](../scripts/daw-tests).
 |---|---|---|---|
 | clap-validator | 0.4.1 (built from free-audio/clap-validator) | `validate.py`: the full validator, once with the tonewheel sound and once with a set loaded | 34 passed, 0 failed, 0 warnings, 10 skipped, both times (the validator does not exercise editors) |
 | SoundCraft | 0.21.0 | `sc_tests.py`: `soundcraft-cli script` builds a session (instrument track, MIDI clip, notes, plug-in state), bounces it to WAV | 45 of 45 checks passed |
-| REAPER | 7.86 (evaluation licence) | `rp_tests.py` starts REAPER with `reaper_tests.lua`, which builds each project through the ReaScript API, renders it and saves the `.rpp`; the last case of a run opens the editor, which the driver photographs | 73 of 73 checks passed (one Piteå run had to be repeated, see below) |
-| `cargo test -p organcraft-clap` | - | Rust tests on the plug-in engine, with a synthetic two-manual organ written by the test, and Piteå for the tutti test | 13 of 13 passed |
+| REAPER | 7.86 (evaluation licence) | `rp_tests.py` starts REAPER with `reaper_tests.lua`, which builds each project through the ReaScript API, renders it and saves the `.rpp`; the last case of a run opens the editor, which the driver photographs | 73 of 73 checks passed in one run with the final build (an earlier Piteå run had to be repeated, see below) |
+| `cargo test -p organcraft-clap` | - | Rust tests on the plug-in engine, with a synthetic two-manual organ written by the test, and Piteå for the tutti test | 14 of 14 passed |
 
 The sets used are the two free sets by Lars Palo: Bureå Gravkapell (one manual and pedal,
 plain folder) and Piteå Extended (three manuals and pedal, inside a `.orgue` package).
@@ -51,7 +51,9 @@ Registration parameter draws a preset and Program Change 0 clears it; the projec
 stops and couplers and restores exactly them. Tutti on Piteå (every stop and coupler, 48 keys on
 four channels): 931 voices, no message lost between console and renderer, 5 s of audio rendered
 in 4.1 s in 64-frame blocks on one core. That is real time with little to spare: a full tutti
-with every coupler can crack on a loaded machine.
+with every coupler can crack on a loaded machine. "No message lost" is about the queue from the
+console to the renderer; host events of a block in which the engine was busy are kept and
+applied one block late (a Rust test checks that a note from such a block still plays).
 
 ## What the tests found, and what was changed
 
@@ -75,8 +77,9 @@ Second run (2026-12-13):
 5. **Piteå was silent on the new engine.** Its stops sound only through `Function=And` switches
    (a shared "Introduction" switch and one switch per stop, which GrandOrgue shows as the
    drawknob), and drawing the stop left its own switch off. The old plug-in engine ignored
-   switches and so never showed this; the app's engine had the same gap. Now a stop with a switch
-   of its own draws by turning that switch on, everywhere (app, plug-in, registrations).
+   switches and so never showed this; the app's engine had the same gap. Now a stop with a
+   private switch named like it (or a single private switch) draws by turning that switch on, in
+   the app, the plug-in and registrations. Stops that share one knob switch are not covered.
 6. **The editor showed boxes instead of text.** egui-baseview starts without fonts; the editor
    now installs egui's fonts (with Georgia in front, as in the app).
 7. **The editor overflowed its frame at 150 % display scale.** REAPER sizes the frame in

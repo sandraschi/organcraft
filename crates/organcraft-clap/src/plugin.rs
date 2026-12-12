@@ -2,7 +2,9 @@
 
 use crate::engine::ClapOrganEngine;
 use crate::ext;
-use crate::params::{param_index, GuiMsg, N_PARAMS, PARAM_ROTARY_FAST, PARAM_SWELL};
+use crate::params::{
+    param_index, GuiMsg, N_PARAMS, PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL,
+};
 use clap_sys::events::{
     clap_event_header, clap_event_midi, clap_event_note, clap_event_param_gesture,
     clap_event_param_value, clap_output_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI,
@@ -103,7 +105,19 @@ pub(crate) struct Plugin {
     /// Editor zoom (`f32` bits), kept while the window is closed and reopened.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) editor_zoom: Arc<AtomicU32>,
+    /// Host events of blocks in which another thread held the engine (saving state, the control
+    /// port, the editor): kept and applied at the start of the next block, so a note-off or a
+    /// parameter change is late by a block instead of lost. Only `process` and `params.flush`
+    /// touch it, and the host never runs those two at once.
+    pending: Mutex<Vec<RawEvent>>,
 }
+
+/// Room for one stashed host event (note, MIDI and parameter events are at most 56 bytes).
+#[repr(C, align(8))]
+#[derive(Clone, Copy)]
+pub(crate) struct RawEvent([u8; 64]);
+
+const PENDING_EVENTS: usize = 1024;
 
 /// Recover `&Plugin` from a `clap_plugin` pointer created by [`Plugin::create`].
 ///
@@ -149,6 +163,7 @@ impl Plugin {
             #[cfg(windows)]
             editor: std::cell::RefCell::new(None),
             editor_zoom: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+            pending: Mutex::new(Vec::with_capacity(PENDING_EVENTS)),
         });
         let raw = Box::into_raw(boxed);
         // SAFETY: `raw` was just produced by `Box::into_raw`, so it is valid and unique.
@@ -220,7 +235,48 @@ impl Plugin {
         }
     }
 
-    pub(crate) fn handle_event(&self, engine: &mut ClapOrganEngine, h: &clap_event_header) {
+    /// Keep a host event for the next block (no allocation: the store is reserved up front).
+    pub(crate) fn stash(&self, h: &clap_event_header) {
+        let size = h.size as usize;
+        if !(std::mem::size_of::<clap_event_header>()..=64).contains(&size) {
+            return;
+        }
+        let Ok(mut pending) = self.pending.try_lock() else {
+            return;
+        };
+        if pending.len() < pending.capacity() {
+            let mut raw = RawEvent([0; 64]);
+            // SAFETY: the host guarantees `size` readable bytes at `h`; `raw` has 64 >= size.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    std::ptr::from_ref(h).cast::<u8>(),
+                    raw.0.as_mut_ptr(),
+                    size,
+                );
+            }
+            pending.push(raw);
+        }
+    }
+
+    /// Apply the events stashed while the engine was busy.
+    pub(crate) fn replay(&self, engine: &mut ClapOrganEngine, out: Option<&clap_output_events>) {
+        let Ok(mut pending) = self.pending.try_lock() else {
+            return;
+        };
+        for raw in pending.iter() {
+            // SAFETY: `raw` holds a complete event copied by `stash`, 8-byte aligned.
+            let h = unsafe { &*raw.0.as_ptr().cast::<clap_event_header>() };
+            self.handle_event(engine, h, out);
+        }
+        pending.clear();
+    }
+
+    pub(crate) fn handle_event(
+        &self,
+        engine: &mut ClapOrganEngine,
+        h: &clap_event_header,
+        out: Option<&clap_output_events>,
+    ) {
         if h.space_id != CLAP_CORE_EVENT_SPACE_ID {
             return;
         }
@@ -262,18 +318,25 @@ impl Plugin {
                             let swell = f32::from(d2) / 127.0;
                             if let Some(v) = engine.set_param(PARAM_SWELL, swell) {
                                 self.store_param(PARAM_SWELL, v);
+                                push_param_value(out, PARAM_SWELL, v);
                             }
                         }
                         1 => {
                             let fast = if d2 >= 64 { 1.0 } else { 0.0 };
                             if let Some(v) = engine.set_param(PARAM_ROTARY_FAST, fast) {
                                 self.store_param(PARAM_ROTARY_FAST, v);
+                                push_param_value(out, PARAM_ROTARY_FAST, v);
                             }
                         }
                         120 | 123 => engine.all_notes_off(),
                         _ => {}
                     },
-                    0xC0 => engine.program_change(d1),
+                    0xC0 => {
+                        engine.program_change(d1);
+                        // The stops are no longer the Registration parameter's step.
+                        self.store_param(PARAM_REGISTRATION, 0.0);
+                        push_param_value(out, PARAM_REGISTRATION, 0.0);
+                    }
                     _ => {}
                 }
             }
@@ -441,7 +504,7 @@ unsafe extern "C" fn p_activate(
         let Ok(mut engine) = pl.engine.lock() else {
             return false;
         };
-        engine.set_sample_rate(sample_rate as f32);
+        engine.activate(sample_rate as f32);
         if !engine.has_sampled_organ() {
             if let Ok(env_path) = std::env::var("ORGANCRAFT_ORGAN") {
                 let p = Path::new(env_path.trim());
@@ -509,14 +572,30 @@ unsafe extern "C" fn p_process(p: *const clap_plugin, process: *const clap_proce
         // SAFETY: as above for the right channel.
         let right = unsafe { std::slice::from_raw_parts_mut(right_ptr, frames) };
 
+        // SAFETY: `out_events` may be null or a valid host event list for this block.
+        let out = unsafe { proc.out_events.as_ref() };
         let Ok(mut engine) = pl.engine.try_lock() else {
+            // Another thread holds the engine (saving state, the control port, the editor):
+            // silence for this block, but keep its events for the next one.
+            // SAFETY: `in_events` may be null or a valid host event list for this block.
+            if let Some(list) = unsafe { proc.in_events.as_ref() } {
+                // SAFETY: calling host callback with its own list pointer.
+                let n = list.size.map_or(0, |f| unsafe { f(list) });
+                for i in 0..n {
+                    let Some(get) = list.get else { break };
+                    // SAFETY: `i < n` and `list` is valid for this block.
+                    if let Some(ev) = unsafe { get(list, i).as_ref() } {
+                        pl.stash(ev);
+                    }
+                }
+            }
             left.fill(0.0);
             right.fill(0.0);
             return CLAP_PROCESS_CONTINUE;
         };
 
-        // SAFETY: `out_events` may be null or a valid host event list for this block.
-        pl.drain_gui(&mut engine, unsafe { proc.out_events.as_ref() });
+        pl.replay(&mut engine, out);
+        pl.drain_gui(&mut engine, out);
         let mut cursor = 0usize;
         // SAFETY: `in_events` may be null or a valid host event list for this block.
         if let Some(list) = unsafe { proc.in_events.as_ref() } {
@@ -533,7 +612,7 @@ unsafe extern "C" fn p_process(p: *const clap_plugin, process: *const clap_proce
                     engine.render_stereo(&mut left[cursor..at], &mut right[cursor..at]);
                     cursor = at;
                 }
-                pl.handle_event(&mut engine, ev);
+                pl.handle_event(&mut engine, ev, out);
             }
         }
         if cursor < frames {
@@ -677,6 +756,93 @@ mod tests {
                 peak_l > 0.01 && peak_r > 0.01,
                 "expected audio, got {peak_l}/{peak_r}"
             );
+            ((*p).deactivate.unwrap())(p);
+            ((*p).destroy.unwrap())(p);
+        }
+    }
+
+    /// A block whose engine is held elsewhere (state save, editor) is silent, but its note is
+    /// kept and plays from the next block instead of being lost.
+    #[test]
+    fn events_of_a_busy_block_play_in_the_next() {
+        let mut events = vec![clap_event_note {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_note>() as u32,
+                time: 0,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_NOTE_ON,
+                flags: 0,
+            },
+            note_id: 1,
+            port_index: 0,
+            channel: 0,
+            key: 60,
+            velocity: 0.9,
+        }];
+        unsafe extern "C" fn ev_size(list: *const clap_input_events) -> u32 {
+            // SAFETY: ctx points to `Vec<clap_event_note>` for the duration of this test.
+            let v = unsafe { &*(*list).ctx.cast::<Vec<clap_event_note>>() };
+            v.len() as u32
+        }
+        unsafe extern "C" fn ev_get(
+            list: *const clap_input_events,
+            idx: u32,
+        ) -> *const clap_event_header {
+            // SAFETY: ctx points to `Vec<clap_event_note>` for the duration of this test.
+            let v = unsafe { &*(*list).ctx.cast::<Vec<clap_event_note>>() };
+            std::ptr::from_ref(&v[idx as usize].header)
+        }
+        let mut none: Vec<clap_event_note> = Vec::new();
+        let with_note = clap_input_events {
+            ctx: std::ptr::from_mut(&mut events).cast(),
+            size: Some(ev_size),
+            get: Some(ev_get),
+        };
+        let empty = clap_input_events {
+            ctx: std::ptr::from_mut(&mut none).cast(),
+            size: Some(ev_size),
+            get: Some(ev_get),
+        };
+        let out_events = clap_output_events {
+            ctx: std::ptr::null_mut(),
+            try_push: None,
+        };
+        let mut left = vec![0.0f32; 512];
+        let mut right = vec![0.0f32; 512];
+        let mut ptrs = [left.as_mut_ptr(), right.as_mut_ptr()];
+        let mut bus = clap_audio_buffer {
+            data32: ptrs.as_mut_ptr(),
+            data64: std::ptr::null_mut(),
+            channel_count: 2,
+            latency: 0,
+            constant_mask: 0,
+        };
+        let mut proc = clap_process {
+            steady_time: 0,
+            frames_count: 512,
+            transport: std::ptr::null(),
+            audio_inputs: std::ptr::null(),
+            audio_outputs: &mut bus,
+            audio_inputs_count: 0,
+            audio_outputs_count: 1,
+            in_events: &with_note,
+            out_events: &out_events,
+        };
+        // SAFETY: driving a live test plug-in instance through CLAP lifecycle.
+        unsafe {
+            let p = create_for_test();
+            assert!(((*p).init.unwrap())(p));
+            assert!(((*p).activate.unwrap())(p, 48_000.0, 64, 512));
+            let pl = this(p).unwrap();
+            {
+                let _busy = pl.engine.lock().unwrap();
+                assert_eq!(((*p).process.unwrap())(p, &proc), CLAP_PROCESS_CONTINUE);
+            }
+            let peak = |v: &[f32]| v.iter().fold(0.0f32, |a, &b| a.max(b.abs()));
+            assert_eq!(peak(&left), 0.0, "a busy block must be silent");
+            proc.in_events = &empty;
+            assert_eq!(((*p).process.unwrap())(p, &proc), CLAP_PROCESS_CONTINUE);
+            assert!(peak(&left) > 0.01, "the kept note did not play");
             ((*p).deactivate.unwrap())(p);
             ((*p).destroy.unwrap())(p);
         }
