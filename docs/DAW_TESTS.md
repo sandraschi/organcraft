@@ -1,15 +1,18 @@
 # OrganCraft.clap in DAWs: test record
 
-Run on 2026-12-03 on Goliath (Windows 11, x64) with the release build of `organcraft-clap`,
+First run on 2026-12-03, second run on 2026-12-13 (after the plug-in moved onto the app's
+engine and got its editor), on Goliath (Windows 11, x64, display at 150 %) with the release
+build of `organcraft-clap`,
 installed as `%LOCALAPPDATA%\Programs\Common\CLAP\OrganCraft.clap`. Every test renders audio
 without a person at the keyboard and measures the file; nothing was judged by ear. The scripts
 are in [`scripts/daw-tests`](../scripts/daw-tests).
 
 | Host | Version | How it was driven | Result |
 |---|---|---|---|
-| clap-validator | 0.4.1 (built from free-audio/clap-validator) | `validate.py`: the full validator, once with the tonewheel sound and once with a set loaded | 34 passed, 0 failed, 0 warnings, 10 skipped, both times |
+| clap-validator | 0.4.1 (built from free-audio/clap-validator) | `validate.py`: the full validator, once with the tonewheel sound and once with a set loaded | 34 passed, 0 failed, 0 warnings, 10 skipped, both times (the validator does not exercise editors) |
 | SoundCraft | 0.21.0 | `sc_tests.py`: `soundcraft-cli script` builds a session (instrument track, MIDI clip, notes, plug-in state), bounces it to WAV | 45 of 45 checks passed |
-| REAPER | 7.86 (evaluation licence) | `rp_tests.py` starts REAPER with `reaper_tests.lua`, which builds each project through the ReaScript API, renders it and saves the `.rpp`; REAPER quits at the end | 63 of 63 checks passed |
+| REAPER | 7.86 (evaluation licence) | `rp_tests.py` starts REAPER with `reaper_tests.lua`, which builds each project through the ReaScript API, renders it and saves the `.rpp`; the last case of a run opens the editor, which the driver photographs | 73 of 73 checks passed (one Piteå run had to be repeated, see below) |
+| `cargo test -p organcraft-clap` | - | Rust tests on the plug-in engine, with a synthetic two-manual organ written by the test, and Piteå for the tutti test | 13 of 13 passed |
 
 The sets used are the two free sets by Lars Palo: Bureå Gravkapell (one manual and pedal,
 plain folder) and Piteå Extended (three manuals and pedal, inside a `.orgue` package).
@@ -33,6 +36,22 @@ Every render: no NaN or infinite samples, no sample at or above full scale.
 | Set inside a package (`set.orgue::Organ.organ`) | yes (Piteå) | yes (Piteå) |
 | MIDI channel plan: channel 1 manual, channel 4 pedal (Subbas 16' at C2 sounds 32.7 Hz), channel 2 silent on a one-manual organ | not testable: SoundCraft sends every note on channel 0 | yes (Bureå) |
 | Every channel of a three-manual organ sounds | - | yes (Piteå, channels 1 to 4) |
+| Registration parameter set by the host (Plenum against the default Foundations) | - | yes, Piteå louder by more than 2 dB |
+| Program Change 0 (General Cancel) silences the organ | - | yes, Piteå below -80 dBFS |
+| Editor opens embedded (CLAP gui, win32) and paints | - | yes, tonewheel and Piteå; screenshots below |
+
+![The editor with Piteå Extended](images/clap-editor-pitea.png)
+
+![The editor with no sample set: the drawbars](images/clap-editor-tonewheel.png)
+
+Rust tests (no host): couplers and stop changes reach keys already held; a stop wired through
+`Function=And` switches draws with its knob switch; the same note schedule rendered in one block
+and in random blocks of 1 to 300 frames differs by less than 1e-4 (tonewheel and organ); the
+Registration parameter draws a preset and Program Change 0 clears it; the project state keeps
+stops and couplers and restores exactly them. Tutti on Piteå (every stop and coupler, 48 keys on
+four channels): 931 voices, no message lost between console and renderer, 5 s of audio rendered
+in 4.1 s in 64-frame blocks on one core. That is real time with little to spare: a full tutti
+with every coupler can crack on a loaded machine.
 
 ## What the tests found, and what was changed
 
@@ -51,6 +70,28 @@ Every render: no NaN or infinite samples, no sample at or above full scale.
 4. Earlier the same day: MIDI channels found the pedal by assuming it is the first manual of
    the definition; they now use the definition's pedal flag, as the app does.
 
+Second run (2026-12-13):
+
+5. **Piteå was silent on the new engine.** Its stops sound only through `Function=And` switches
+   (a shared "Introduction" switch and one switch per stop, which GrandOrgue shows as the
+   drawknob), and drawing the stop left its own switch off. The old plug-in engine ignored
+   switches and so never showed this; the app's engine had the same gap. Now a stop with a switch
+   of its own draws by turning that switch on, everywhere (app, plug-in, registrations).
+6. **The editor showed boxes instead of text.** egui-baseview starts without fonts; the editor
+   now installs egui's fonts (with Georgia in front, as in the app).
+7. **The editor overflowed its frame at 150 % display scale.** REAPER sizes the frame in
+   unscaled pixels while the editor is DPI aware, so the right side and the footer were cut off.
+   The editor now fills the frame the host made.
+
+## OrganCraft limits seen
+
+- **Loading a big set blocks the host.** The plug-in loads its set on `activate`, on the host's
+  main thread: Piteå (3,399 pipes) takes about 30 s, and in one of the three REAPER runs on
+  2026-12-13 Windows closed REAPER as "not responding" in that time. The run passed when
+  repeated. The app loads on a worker thread; the plug-in does not yet.
+- **A full tutti with every coupler is close to the limit of one core** (Piteå, 931 voices,
+  5 s of audio in 4.1 s).
+
 ## Host limits seen (not OrganCraft's)
 
 - SoundCraft 0.21 sends CLAP notes on channel 0 only, so a pedal part needs its own instance or
@@ -65,8 +106,12 @@ Every render: no NaN or infinite samples, no sample at or above full scale.
 - Playing live from a MIDI keyboard, and the audio device at small buffer sizes; all tests
   here render offline.
 - Bitwig, and hosts on macOS or Linux (the plug-in is built and tested on Windows only).
-- Hundreds of voices at once with a large set; the biggest chord on a set here is eight notes.
-- Couplers and stop changes from the host: the plug-in has neither yet.
+- Couplers from the host project (the Registration parameter, Program Change, the editor and
+  the control port reach them; a coupler has no parameter of its own). Tested in Rust only.
+- Clicking in the editor inside a host: the screenshots show it opens and paints; its drawknobs,
+  coupler tablets, registration and General Cancel buttons were clicked headless in Rust
+  (egui_kittest), not by mouse in REAPER.
+- The editor on macOS and Linux: there is none yet; those hosts use the parameters.
 
 ## Running the tests again
 
@@ -80,8 +125,10 @@ Copy-Item target\release\organcraft_clap.dll "$env:LOCALAPPDATA\Programs\Common\
 cd scripts\daw-tests
 python validate.py
 uv run --with numpy --with soundfile python sc_tests.py
-uv run --with numpy --with soundfile python rp_tests.py
+uv run --with numpy --with soundfile --with pillow python rp_tests.py
+$env:ORGANCRAFT_TEST_ORGAN = "$env:ORGANCRAFT_TEST_PITEA"   # optional: the tutti test
+cargo test --release -p organcraft-clap
 ```
 
-REAPER opens its window for about a minute while it builds and renders the projects, and quits
-by itself. Output goes to `%TEMP%\organcraft-daw-tests` (or `ORGANCRAFT_DAW_OUT`).
+REAPER opens its window for a few minutes while it builds and renders the projects; the driver
+photographs the editor at the end of each run and then closes REAPER. Output goes to `%TEMP%\organcraft-daw-tests` (or `ORGANCRAFT_DAW_OUT`).

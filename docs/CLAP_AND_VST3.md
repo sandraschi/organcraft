@@ -17,70 +17,106 @@ Copy-Item target\release\organcraft_clap.dll "$env:LOCALAPPDATA\Programs\Common\
 System-wide alternative: `C:\Program Files\Common Files\CLAP\OrganCraft.clap`.
 REAPER, SoundCraft, Bitwig, Studio One, and FL Studio scan both folders automatically.
 
-## Loading a Sample Set and Controlling Parameters
+## What the plug-in plays
 
-When no sample set is configured, `OrganCraft.clap` plays its zero-config 9-drawbar tonewheel +
-windchest + rotary speaker engine immediately.
+`OrganCraft.clap` runs the app's own organ engine: the same stops, couplers, switches,
+tremulants, enclosures and windchest model as the OrganCraft window, so a stop or coupler drawn
+while keys are held speaks at once, and a coupler takes the stops of the manual it couples. With
+no sample set loaded it plays the built-in 9-drawbar tonewheel voice and rotary cabinet, so it
+sounds in any DAW straight away.
 
-To load a GrandOrgue `.organ` file or `.orgue` package (`set.orgue::Organ.organ`):
+A GrandOrgue `.organ` file or `.orgue` package (`set.orgue::Organ.organ`) is loaded by:
 
-1. Set the environment variable `ORGANCRAFT_ORGAN` before starting your DAW, or
-2. Save a DAW project / session whose plug-in JSON state contains `organ_path` and `active_stops`.
+1. **Open organ...** in the plug-in's editor (Windows), or
+2. the environment variable `ORGANCRAFT_ORGAN`, set before the DAW starts, or
+3. a saved DAW project: its plug-in state holds `organ_path` and the drawn stops, couplers and
+   tremulants, and restores exactly those.
 
-### 1. Host Parameters (15 Automatable CLAP Parameters)
+A set loaded without a saved registration starts on the Foundations registration (8' and 4'
+flues), plus one unison stop on any keyboard that would otherwise be silent, so every MIDI
+channel plays.
 
-`OrganCraft.clap` has no embedded GUI window yet (`CLAP_EXT_GUI` is Planned), so DAWs display
-generic sliders for its 15 CLAP parameters:
+## The editor (Windows)
 
-- **Console:** `Master Volume` (0.0..1.5), `Swell Expression` (0.0..1.0, amplitude + wooden-shutter
-  low-pass filter), `Tremulant` (off/on), `Tremulant Rate Hz` (2..9), `Tremulant Depth` (0..0.5).
+![The editor with Pitea Extended](images/clap-editor-pitea.png)
+
+Open the plug-in's window in the host (REAPER: the FX window; Bitwig: the plug-in's editor
+button). It shows the organ as a console, in the app's Baroque Console colours:
+
+- **Stop jambs:** one panel per division, top manual first and pedal last, each labelled with the
+  MIDI channel that plays it. Click a drawknob to draw it (ivory, pulled out) or push it in.
+- **Couplers and tremulants** as tablets below the jambs.
+- **Registration:** the six built-in registrations and **General Cancel**. A registration chosen
+  here is sent to the host as the *Registration* parameter, so it records as automation.
+- **Master, Swell, Tremulant** and the tonewheel tremolo's rate and depth; with no sample set,
+  the nine **drawbars** (drag or click) and the rotary speed.
+- **Ctrl + mouse wheel** zooms the whole editor; the zoom is kept while the plug-in is open.
+
+macOS and Linux hosts get no editor yet (it is built on Windows only); they use the parameters,
+Program Change and the control port below.
+
+## Host parameters (16, automatable)
+
+- **Console:** `Master Volume` (0.0..1.5), `Swell Expression` (0.0..1.0: the organ's enclosures,
+  or the whole organ when it has none; the tonewheel volume), `Tremulant` (off/on: every
+  tremulant of the organ, and the tonewheel tremolo), `Tremulant Rate Hz` (2..9) and
+  `Tremulant Depth` (0..0.5) for the tonewheel tremolo (an organ's own tremulants keep the rate
+  and depth of its definition), `Registration` (0 = Manual, leaves the stops alone; 1 Plenum,
+  2 Grand Choeur, 3 Festive, 4 Foundations, 5 Soft, 6 Solo Reed).
 - **Tonewheel:** `Rotary Fast` (slow/fast), `Drawbar 16'` through `Drawbar 1'` (0..8).
 
-In **REAPER**: open the FX window for OrganCraft to see all 15 sliders, write Track Automation
-Envelopes, bind any slider to hardware via `Param > FX parameter list > Learn`, or automate from
-ReaScript (`reaper.TrackFX_SetParam`) / REAPER OSC.
+Single stops and couplers have no parameters of their own (an organ has dozens and they differ
+from set to set); the editor, Registration, Program Change and the control port reach them.
 
-In **SoundCraft 0.21**: SoundCraft's CLI parameter commands cover built-in instruments only; for
-third-party CLAP plug-ins, set parameters in the session's stored plug-in JSON state.
+In **REAPER**: automate any parameter with envelopes, learn it to hardware
+(`Param > FX parameter list > Learn`), or set it from ReaScript (`reaper.TrackFX_SetParam`).
 
-### 2. Live MIDI Control
+In **SoundCraft 0.21**: its CLI parameter commands cover built-in instruments only; set
+OrganCraft's parameters in the session's stored plug-in state.
 
-- **Channels 1-3:** Manuals 1-3 in order.
-- **Channel 4:** Pedalboard.
+## Live MIDI control
+
+- **Channels 1-3:** the keyboards in order (first, second, third non-pedal manual).
+- **Channel 4:** the pedalboard.
 - **CC 11 / CC 7:** Swell Expression (0..127 -> 0.0..1.0).
-- **CC 1 (Mod Wheel):** Rotary Fast/Slow (`>= 64` = Fast) for the tonewheel engine.
-- **CC 120 / CC 123:** All Sound Off / All Notes Off.
-- **MIDI Program Change (`0xC0`):**
-  - `0`: General Cancel (clear all stops).
-  - `1..64`: Recall saved General `program - 1` from `%LOCALAPPDATA%\organcraft\combinations\`.
-    If slots `1..6` are empty, they fall back to the 6 built-in registration presets
-    (1 = Foundations, 2 = Plenum, 3 = Quiet, 4 = Solo, 5 = Tutti, 6 = PedalSolo).
-  - `126`: Stepper Previous cue.
-  - `127`: Stepper Next cue.
+- **CC 1 (mod wheel):** rotary fast/slow (`>= 64` = fast) for the tonewheel voice.
+- **CC 120 / CC 123:** all sound off / all notes off.
+- **Program Change:**
+  - `0`: General Cancel (stops, couplers and tremulants in).
+  - `1..64`: recall saved General `program - 1` from `%LOCALAPPDATA%\organcraft\combinations\`.
+    Empty slots `1..6` fall back to the built-in registrations in the order of the
+    Registration parameter (1 = Plenum ... 6 = Solo Reed).
+  - `126` / `127`: stepper previous / next.
 
-### 3. External Control from Outside the DAW (Opt-in Control Port)
+## External control from outside the DAW (opt-in control port)
 
-To drive a live `OrganCraft.clap` instance inside REAPER or SoundCraft from `organcraft-mcp`,
-the CLI, or an AI agent, set `ORGANCRAFT_CLAP_CONTROL` to a localhost TCP port before launching
-the DAW:
+To drive a live `OrganCraft.clap` inside REAPER or SoundCraft from `organcraft-mcp`, the CLI or
+an AI agent, set `ORGANCRAFT_CLAP_CONTROL` to a localhost TCP port before starting the DAW:
 
 ```powershell
 $env:ORGANCRAFT_CLAP_CONTROL = "14135"
 ```
 
-When set, `OrganCraft.clap` binds `127.0.0.1:14135` (localhost only; completely off unless set)
-and speaks the same JSON-line protocol as the standalone app:
+The plug-in then listens on `127.0.0.1:14135` (localhost only; off unless set) and speaks the
+same JSON-line protocol as the standalone app:
 
 ```powershell
 organcraft-mcp run --connect 14135 --cmd organ.console='{}'
 organcraft-mcp run --connect 14135 --cmd stop.set='{"index":0,"on":true}'
-organcraft-mcp run --connect 14135 --cmd combo.recall='{"slot":1}'
+organcraft-mcp run --connect 14135 --cmd coupler.set='{"index":0,"on":true}'
+organcraft-mcp run --connect 14135 --cmd registration.set='{"step":4}'
 organcraft-mcp run --connect 14135 --cmd enclosure.set='{"position":0.35}'
 ```
 
-Supported commands on the CLAP control port: `craft.health`, `organ.console`, `stop.set`,
-`stop.set_all`, `enclosure.set`, `tremulant.set`, `engine.gain`, `engine.panic`,
+Commands: `craft.health`, `organ.console` (stops, couplers, tremulants, voices), `stop.set`,
+`stop.set_all`, `coupler.set`, `tremulant.set` (with `index` one tremulant, without it the
+Tremulant parameter), `registration.set`, `enclosure.set`, `engine.gain`, `engine.panic`,
 `combo.general_cancel`, `combo.recall`, `combo.stepper_next`, `combo.stepper_prev`.
+
+## Tested
+
+Validator, SoundCraft and REAPER runs, and what they found: [DAW_TESTS.md](DAW_TESTS.md).
+Not yet: Bitwig, macOS and Linux hosts, and clicking the editor with a mouse inside a host.
 
 ---
 

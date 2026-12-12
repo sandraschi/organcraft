@@ -47,6 +47,11 @@ local function build(c)
     local e = reaper.MIDI_GetPPQPosFromProjTime(take, n[1] + n[2])
     reaper.MIDI_InsertNote(take, false, false, s, e, n[3], n[4], n[5] or 100, true)
   end
+  for _, pc in ipairs(c.pcs or {}) do
+    -- pc = {time_s, chan, program}
+    local p = reaper.MIDI_GetPPQPosFromProjTime(take, pc[1])
+    reaper.MIDI_InsertCC(take, false, false, p, 0xC0, pc[2], pc[3], 0, true)
+  end
   for _, cc in ipairs(c.ccs or {}) do
     -- cc = {time_s, chan, cc number, value}
     local p = reaper.MIDI_GetPPQPosFromProjTime(take, cc[1])
@@ -106,8 +111,32 @@ for _, c in ipairs(cases) do
     end
   end
 end
-L("DONE")
-log:close()
--- leave nothing unsaved, then quit (the driver ends REAPER if a prompt still appears)
-reaper.Main_SaveProjectEx(0, dir .. "last.rpp", 0)
-reaper.Main_OnCommand(40004, 0)
+local function finish()
+  L("DONE")
+  log:close()
+  -- leave nothing unsaved, then quit (the driver ends REAPER if a prompt still appears)
+  reaper.Main_SaveProjectEx(0, dir .. "last.rpp", 0)
+  reaper.Main_OnCommand(40004, 0)
+end
+
+-- A case with `shot` is built again at the end with its editor open in a floating window. The
+-- script then ends without quitting, so REAPER's message loop paints the editor; the driver
+-- photographs it and ends REAPER. (A deferred wait does not work here: the evaluation-licence
+-- dialog is modal and stops deferred scripts.)
+local shot
+for _, c in ipairs(cases) do
+  if c.shot then shot = c end
+end
+if not shot then
+  finish()
+else
+  local tr, fx = build(shot)
+  if tr then
+    reaper.TrackFX_Show(tr, fx, 3)
+    local hwnd = reaper.TrackFX_GetFloatingWindow(tr, fx)
+    L("GUI|" .. (hwnd and "open" or "none"))
+  end
+  L("DONE")
+  log:close()
+  reaper.Main_SaveProjectEx(0, dir .. "last.rpp", 0)
+end

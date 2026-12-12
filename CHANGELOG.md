@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+- 2026-12-13 `OrganCraft.clap` on the app's engine, with its editor checked in a host. The plug-in
+  no longer has its own copy of a sampler: `organcraft-core` splits the engine into a `Console`
+  (stops, couplers, switches, tremulants, keys, swell) and a `Renderer` (sound), and the plug-in
+  runs both, so couplers work, a stop or coupler drawn under held keys speaks at once, and an
+  organ's switches and tremulants behave as in the window. New automatable `Registration`
+  parameter (the six built-in registrations), control-port commands `coupler.set` and
+  `registration.set`, project state with couplers and tremulants. The editor (Windows, embedded
+  win32) shows stop jambs with drawknobs per division, couplers, tremulants, registrations,
+  General Cancel, Master, Swell and Tremulant, or the drawbars with no set; Ctrl + mouse wheel
+  zooms. macOS and Linux hosts get no editor yet. Fixed on the way, all found by tests: Piteå
+  was silent because its stops sound only through their own `Function=And` switch, which drawing
+  the stop never turned on (also in the app: a stop with a switch of its own now draws with it);
+  the editor showed boxes for every letter (egui 0.37 bundles fonts only with `default_fonts`);
+  the editor overflowed its frame at 150 % in a DPI-unaware host (REAPER) and lost its right
+  side and footer (it now fills the frame the host made); sliders had no accessible names.
+  Tests: block-size invariance (random 1 to 300 frame blocks against one block), couplers and
+  switches on a synthetic organ, an egui_kittest click test of the editor, a Piteå tutti test
+  (931 voices, no lost message, real time with little to spare on one core); REAPER 73 of 73
+  with new Registration, Program Change 0 and editor screenshot checks, SoundCraft 45 of 45,
+  clap-validator 34/0/10. Record and screenshots in `docs/DAW_TESTS.md`.
+
 ## [0.3.0] - 2026-12-07
 
 Impulse-response convolution reverb, progressive Crescendo pedal, ODF `[SwitchNNN]` + round-robin attacks, `OrganCraft.clap` native egui editor window + NSIS bundling, expanded *Gespraech mit Bach* with biography skill and 10 playable Brandenburg/Bach melodies, voice-panel hardening, and DesignCraft Owner's Manual (100 commands, 0 clippy warnings).

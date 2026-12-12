@@ -25,6 +25,7 @@ RUNS = {
          "envelopes": [["Master Volume", [[0.0, 0.85], [2.0, 0.85], [2.001, 0.2]]]]},
         {"name": "ra6_cc11", "notes": [[1.0, 2.5, 0, 69, 100]], "ccs": [[0.0, 0, 11, 127], [2.0, 0, 11, 32]]},
         {"name": "ra7_reopen_ra4", "reopen": "ra4_master_02"},
+        {"name": "ra8_editor", "notes": [], "len": 1, "shot": True},
     ]),
     "burea": (BUREA, [
         {"name": "rb1_c4_ch1", "notes": [[1.0, 2.0, 0, 60, 100]]},
@@ -38,6 +39,11 @@ RUNS = {
     "pitea": (PITEA, [
         {"name": "rc1_four_divisions", "len": 9,
          "notes": [[1.0, 1.5, 0, 60, 100], [3.0, 1.5, 1, 60, 100], [5.0, 1.5, 2, 60, 100], [7.0, 1.5, 3, 36, 100]]},
+        {"name": "rc2_registration_plenum", "len": 4, "notes": [[1.0, 1.5, 0, 60, 100]],
+         "params": [["Registration", 1]]},
+        {"name": "rc3_program_change_0", "len": 4, "notes": [[1.0, 1.5, 0, 60, 100]],
+         "pcs": [[0.5, 0, 0]]},
+        {"name": "rc4_editor", "notes": [], "len": 1, "shot": True},
     ]),
 }
 
@@ -54,6 +60,76 @@ def lua_value(v):
     if isinstance(v, dict):
         return "{" + ", ".join(f"{k} = {lua_value(x)}" for k, x in v.items()) + "}"
     raise TypeError(v)
+
+
+# The editor's wood colours (Baroque Console skin: panel, division, band), to tell our window
+# from an empty or foreign one.
+EDITOR_WOOD = [(52, 33, 21), (66, 43, 27), (33, 21, 14)]
+
+
+def grab_window(title_part, out):
+    """Capture the first visible window whose title contains `title_part` with PrintWindow, so
+    a window covered by another one (or behind a modal dialog) is still captured."""
+    import ctypes
+    from ctypes import wintypes
+    from PIL import Image
+    user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(h, _):
+        if user32.IsWindowVisible(h):
+            n = user32.GetWindowTextLengthW(h)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(h, buf, n + 1)
+            if title_part in buf.value:
+                found.append((h, buf.value))
+        return True
+
+    user32.EnumWindows(each, 0)
+    if not found:
+        return None
+    h, title = found[0]
+    r = wintypes.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    w, ht = r.right - r.left, r.bottom - r.top
+    hdc = user32.GetWindowDC(h)
+    mdc = gdi32.CreateCompatibleDC(hdc)
+    bmp = gdi32.CreateCompatibleBitmap(hdc, w, ht)
+    gdi32.SelectObject(mdc, bmp)
+    user32.PrintWindow(h, mdc, 2)  # PW_RENDERFULLCONTENT: includes the OpenGL child
+
+    class BIH(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                    ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD),
+                    ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                    ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG),
+                    ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
+
+    bi = BIH(ctypes.sizeof(BIH), w, -ht, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * ht * 4)
+    gdi32.GetDIBits(mdc, bmp, 0, ht, buf, ctypes.byref(bi), 0)
+    Image.frombuffer("RGBA", (w, ht), buf, "raw", "BGRA", 0, 1).convert("RGB").save(out)
+    gdi32.DeleteObject(bmp)
+    gdi32.DeleteDC(mdc)
+    user32.ReleaseDC(h, hdc)
+    return title
+
+
+def bg_fraction(path):
+    from PIL import Image
+    px = np.asarray(Image.open(path).convert("RGB")).reshape(-1, 3).astype(int)
+    near = np.zeros(len(px), dtype=bool)
+    for c in EDITOR_WOOD:
+        near |= np.abs(px - np.array(c)).sum(axis=1) < 24
+    return float(near.mean())
+
+
+SHOTS = {}
 
 
 def run_reaper(label, organ, cases, timeout=600):
@@ -73,14 +149,23 @@ def run_reaper(label, organ, cases, timeout=600):
         env["ORGANCRAFT_ORGAN"] = organ
     proc = subprocess.Popen([REAPER, "-nosplash", "-new", os.path.join(W, "reaper_tests.lua")], env=env)
     t0 = time.time()
+    shot_taken = False
     while time.time() - t0 < timeout:
-        if os.path.exists(logp) and "DONE" in open(logp).read():
+        text = open(logp).read() if os.path.exists(logp) else ""
+        if "GUI|open" in text and not shot_taken:
+            shot_taken = True
+            time.sleep(4)
+            out = os.path.join(RP, f"editor_{label}.png")
+            title = grab_window("CLAPi: OrganCraft", out)
+            SHOTS[label] = (out, title)
+        if "DONE" in text:
             break
         if proc.poll() is not None:
             break
         time.sleep(2)
     try:
-        proc.wait(timeout=20)
+        # a run that ends with the editor open leaves REAPER running for the screenshot
+        proc.wait(timeout=2 if shot_taken else 20)
     except subprocess.TimeoutExpired:
         proc.kill()
         subprocess.run(["taskkill", "/F", "/IM", "reaper.exe"], capture_output=True)
@@ -208,10 +293,32 @@ def analyse(label):
             check("rb7 chord with pedal sounds", db(rms(d, sr, 1.3, 2.8)) > -40, f"{db(rms(d, sr, 1.3, 2.8)):.1f} dBFS")
     if label == "pitea":
         d, sr = basic("rc1_four_divisions")
+        found = None
         if d is not None:
             for ch, (a, b) in enumerate([(1.3, 2.4), (3.3, 4.4), (5.3, 6.4), (7.3, 8.4)]):
                 v = db(rms(d, sr, a, b))
                 check(f"rc1 channel {ch + 1} sounds on Pitea Extended", v > -60, f"{v:.1f} dBFS")
+            found = rms(d, sr, 1.3, 2.4)
+        d, sr = basic("rc2_registration_plenum")
+        if d is not None and found:
+            r = db(rms(d, sr, 1.3, 2.4)) - db(found)
+            check("rc2 Registration parameter = Plenum is louder than the default Foundations",
+                  r > 2.0, f"{r:+.1f} dB")
+        d, sr = basic("rc3_program_change_0")
+        if d is not None:
+            v = db(rms(d, sr, 1.3, 2.4))
+            check("rc3 Program Change 0 (General Cancel) silences the organ", v < -80, f"{v:.1f} dBFS")
+    log = open(os.path.join(RP, "log.txt")).read() if os.path.exists(os.path.join(RP, "log.txt")) else ""
+    if any(c.get("shot") for c in RUNS[label][1]):
+        check(f"{label} editor opens in REAPER (CLAP gui, embedded win32)", "GUI|open" in log,
+              "REAPER created the floating FX window" if "GUI|open" in log else "no editor window")
+        out, title = SHOTS.get(label, (None, None))
+        if out and os.path.exists(out):
+            frac = bg_fraction(out)
+            check(f"{label} editor painted (screenshot {os.path.basename(out)})", frac > 0.2,
+                  f"{frac:.0%} of the window in the editor's wood colour; window '{title}'")
+        else:
+            check(f"{label} editor painted", False, "no screenshot (window not found)")
 
 
 if __name__ == "__main__":
