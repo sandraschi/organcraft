@@ -49,6 +49,9 @@ pub struct ClapOrganEngine {
     slot: ConsoleSlot,
     organ: Option<OrganInfo>,
     combos: Option<CombinationBank>,
+    /// The built-in registrations for this organ, in [`Preset::ALL`] order, worked out at
+    /// install so drawing one (Program Change, the Registration parameter) does not allocate.
+    presets: Vec<arrange::Registration>,
     /// Parameter edits from the editor window, applied on the audio thread.
     pub(crate) gui_rx: Option<rtrb::Consumer<GuiMsg>>,
     /// `false` until the host first activates the plug-in: a project's set is decoded only then,
@@ -75,6 +78,7 @@ impl ClapOrganEngine {
             renderer,
             organ: None,
             combos: None,
+            presets: Vec::new(),
             gui_rx: None,
             activated: false,
             wanted: None,
@@ -164,6 +168,7 @@ impl ClapOrganEngine {
         self.console.set_tonewheel_mode(true);
         self.organ = None;
         self.combos = None;
+        self.presets.clear();
     }
 
     /// The rate sets are decoded at (for decoding off the engine lock, then [`Self::install`]).
@@ -202,6 +207,11 @@ impl ClapOrganEngine {
             enclosures: self.console.enclosures().len(),
         });
         self.state.organ_path = Some(path_s);
+        let view = arrange::view(&self.console);
+        self.presets = Preset::ALL
+            .iter()
+            .map(|&p| arrange::registration(&view, p))
+            .collect();
         if saved {
             self.restore_registration();
         } else if let Some(&preset) =
@@ -258,9 +268,15 @@ impl ClapOrganEngine {
         if self.organ.is_none() {
             return;
         }
-        let reg = arrange::registration(&arrange::view(&self.console), preset);
+        let Some(reg) = Preset::ALL
+            .iter()
+            .position(|&p| p == preset)
+            .and_then(|i| self.presets.get(i))
+        else {
+            return;
+        };
         self.console.set_all_stops(false);
-        for i in 0..self.console.couplers().len() {
+        for i in 0..self.console.coupler_count() {
             self.console.set_coupler(i, false);
         }
         for &i in &reg.stops {
@@ -285,35 +301,23 @@ impl ClapOrganEngine {
         self.state.registration = 0;
         match program {
             0 => self.console.general_cancel(),
+            // Borrowed, not cloned: this runs on the audio thread.
             1..=64 => {
                 let slot = usize::from(program - 1);
-                if let Some(reg) = self
-                    .combos
-                    .as_ref()
-                    .and_then(|b| b.recall_general(slot))
-                    .cloned()
-                {
-                    self.console.apply_registration(&reg);
+                if let Some(reg) = self.combos.as_ref().and_then(|b| b.recall_general(slot)) {
+                    self.console.apply_registration(reg);
                 } else if let Some(&preset) = Preset::ALL.get(slot) {
                     self.apply_preset(preset);
                 }
             }
             126 => {
-                if let Some(reg) = self
-                    .combos
-                    .as_mut()
-                    .and_then(|b| b.stepper_prev().map(|(_, r)| r.clone()))
-                {
-                    self.console.apply_registration(&reg);
+                if let Some((_, reg)) = self.combos.as_mut().and_then(|b| b.stepper_prev()) {
+                    self.console.apply_registration(reg);
                 }
             }
             127 => {
-                if let Some(reg) = self
-                    .combos
-                    .as_mut()
-                    .and_then(|b| b.stepper_next().map(|(_, r)| r.clone()))
-                {
-                    self.console.apply_registration(&reg);
+                if let Some((_, reg)) = self.combos.as_mut().and_then(|b| b.stepper_next()) {
+                    self.console.apply_registration(reg);
                 }
             }
             _ => {}
@@ -724,7 +728,7 @@ fn default_stops(view: &OrganView) -> Vec<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
 
@@ -757,7 +761,7 @@ mod tests {
 
     /// Two manuals (Great on channel 1, Swell on channel 2), one stop each, and a Swell to
     /// Great coupler. Written to a temp folder; returns the `.organ` path.
-    fn synthetic_organ(tag: &str) -> PathBuf {
+    pub(crate) fn synthetic_organ(tag: &str) -> PathBuf {
         synthetic_organ_with(tag, false)
     }
 

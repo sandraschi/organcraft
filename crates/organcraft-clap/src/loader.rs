@@ -52,6 +52,8 @@ struct Inner {
     generation: u64,
     alive: bool,
     loading: Option<(PathBuf, Origin)>,
+    /// The rate of the decode in flight.
+    loading_rate: u32,
     done: Option<Finished>,
     /// The decode in flight, to cancel it when it is superseded or the plug-in goes away.
     progress: Option<Arc<LoadProgress>>,
@@ -96,6 +98,11 @@ fn lock(m: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 impl Loader {
     /// Decode `path` at `rate` on a new thread; `notify` runs on that thread when the result
     /// is ready (not when it was superseded, nor after [`Self::shutdown`]).
+    ///
+    /// Does nothing after [`Self::shutdown`], when the same set is already decoding at that
+    /// rate (a host activating twice, or loading the same state again, keeps the progress), or
+    /// when a project request meets a set the user picked in the editor (the user's pick
+    /// wins; a rate change is caught when it is installed).
     pub fn start(
         &self,
         path: PathBuf,
@@ -106,7 +113,17 @@ impl Loader {
         let progress = Arc::new(LoadProgress::default());
         let generation = {
             let mut inner = lock(&self.shared.inner);
+            if !inner.alive {
+                return;
+            }
+            if let Some((busy, busy_origin)) = &inner.loading {
+                let same = *busy == path && inner.loading_rate == rate;
+                if same || (origin == Origin::Project && *busy_origin == Origin::Editor) {
+                    return;
+                }
+            }
             inner.stop();
+            inner.loading_rate = rate;
             inner.loading = Some((path.clone(), origin));
             inner.progress = Some(Arc::clone(&progress));
             inner.generation

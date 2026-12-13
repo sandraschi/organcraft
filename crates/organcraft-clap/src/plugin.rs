@@ -651,7 +651,20 @@ unsafe extern "C" fn p_process(p: *const clap_plugin, process: *const clap_proce
 
         // SAFETY: `out_events` may be null or a valid host event list for this block.
         let out = unsafe { proc.out_events.as_ref() };
-        let Ok(mut engine) = pl.engine.try_lock() else {
+        let offline = pl.offline.load(Ordering::Relaxed);
+        if offline && pl.loader.is_loading() {
+            // A bounce must not start with silence while the project's set decodes: offline,
+            // waiting is allowed, but not with the engine held (the host's main thread may
+            // need it meanwhile).
+            pl.loader.wait(Duration::from_secs(600));
+        }
+        // Offline, wait for the engine too rather than render a silent block into the bounce.
+        let engine = if offline {
+            pl.engine.lock().ok()
+        } else {
+            pl.engine.try_lock().ok()
+        };
+        let Some(mut engine) = engine else {
             // Another thread holds the engine (saving state, the control port, the editor):
             // silence for this block, but keep its events for the next one.
             // SAFETY: `in_events` may be null or a valid host event list for this block.
@@ -671,12 +684,7 @@ unsafe extern "C" fn p_process(p: *const clap_plugin, process: *const clap_proce
             return CLAP_PROCESS_CONTINUE;
         };
 
-        if pl.offline.load(Ordering::Relaxed) {
-            // A bounce must not start with silence or the wrong instrument while the project's
-            // set decodes: offline, waiting here is allowed.
-            if pl.loader.is_loading() {
-                pl.loader.wait(Duration::from_secs(600));
-            }
+        if offline {
             pl.install_finished(&mut engine);
         }
         pl.replay(&mut engine, out);
@@ -1032,5 +1040,81 @@ mod tests {
             ((*p).destroy.unwrap())(p);
             ((*p2).destroy.unwrap())(p2);
         }
+    }
+}
+
+/// Proof that the audio-thread paths for registrations do not allocate: a counting allocator
+/// (counts only on the thread that asks, while it asks).
+#[cfg(test)]
+mod alloc_tests {
+    use crate::engine::ClapOrganEngine;
+    use crate::params::PARAM_REGISTRATION;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Counting;
+
+    thread_local! {
+        static COUNT: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    fn bump() {
+        let _ = COUNT.try_with(|c| {
+            if let Some(n) = c.get() {
+                c.set(Some(n + 1));
+            }
+        });
+    }
+
+    // SAFETY: every call is forwarded unchanged to the system allocator; this only counts.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            bump();
+            // SAFETY: same contract as the caller's.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: `ptr` came from `System` through this allocator.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            bump();
+            // SAFETY: same contract as the caller's.
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            bump();
+            // SAFETY: `ptr` came from `System` through this allocator.
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: Counting = Counting;
+
+    fn allocations(f: impl FnOnce()) -> usize {
+        COUNT.with(|c| c.set(Some(0)));
+        f();
+        COUNT.with(|c| c.replace(None)).unwrap_or(0)
+    }
+
+    #[test]
+    fn program_change_and_the_registration_parameter_do_not_allocate() {
+        let path = crate::engine::tests::synthetic_organ("noalloc");
+        let mut e = ClapOrganEngine::new(48_000.0);
+        e.activate(48_000.0);
+        e.load_organ_path(&path).unwrap();
+        let run = |e: &mut ClapOrganEngine| {
+            for p in [0u8, 1, 2, 3, 4, 5, 6, 126, 127, 0] {
+                e.program_change(p);
+            }
+            for step in [1.0f32, 3.0, 0.0, 5.0, 2.0] {
+                let _ = e.set_param(PARAM_REGISTRATION, step);
+            }
+        };
+        // First use may size buffers that live on (the renderer's queues).
+        run(&mut e);
+        let n = allocations(|| run(&mut e));
+        assert_eq!(n, 0, "{n} allocations drawing registrations");
     }
 }

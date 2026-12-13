@@ -616,6 +616,9 @@ struct Control {
     /// Last expression (CC 7/11 or the plug-in's swell), 0.0 to 1.0.
     expression: f32,
     dropped: u64,
+    /// Room for one flag per stop, coupler and tremulant, sized at install, so applying a
+    /// registration (a plug-in's Program Change, on the audio thread) does not allocate.
+    scratch: Vec<bool>,
 }
 
 impl Control {
@@ -631,6 +634,7 @@ impl Control {
             trash_rx,
             ir_trash_rx,
             drawn: Vec::new(),
+            scratch: Vec::new(),
             own_switch: Vec::new(),
             coupler_dest: Vec::new(),
             held: Vec::new(),
@@ -664,6 +668,9 @@ impl Control {
         self.drain_trash();
         self.push(Msg::AllOff);
         self.drawn = vec![false; organ.stops.len()];
+        self.scratch = Vec::with_capacity(
+            organ.stops.len() + organ.def.couplers.len() + organ.def.tremulants.len(),
+        );
         self.held = vec![[false; 128]; organ.def.manuals.len()];
         self.sounding = vec![[0; 128]; organ.def.manuals.len()];
         self.couplers_on = vec![false; organ.def.couplers.len()];
@@ -1542,6 +1549,14 @@ impl Console {
         }
     }
 
+    /// How many couplers the loaded organ has (without building [`Self::couplers`]).
+    pub fn coupler_count(&self) -> usize {
+        lock(&self.control)
+            .organ
+            .as_ref()
+            .map_or(0, |o| o.def.couplers.len())
+    }
+
     /// (name, on) for every coupler of the loaded organ.
     pub fn couplers(&self) -> Vec<(String, bool)> {
         let c = lock(&self.control);
@@ -1907,34 +1922,39 @@ impl Console {
     /// Apply a full registration snapshot (generals, stepper, undo/redo).
     pub fn apply_registration(&self, reg: &crate::combinations::Registration) {
         let mut c = lock(&self.control);
-        let (stop_groups, coupler_groups, trem_groups) = match &c.organ {
-            Some(org) => (
-                org.stops
-                    .iter()
-                    .map(|s| s.group.clone())
-                    .collect::<Vec<_>>(),
-                org.def
-                    .couplers
-                    .iter()
-                    .map(|k| k.group.clone())
-                    .collect::<Vec<_>>(),
-                org.def
-                    .tremulants
-                    .iter()
-                    .map(|t| t.group.clone())
-                    .collect::<Vec<_>>(),
-            ),
-            None => return,
+        // Decide every flag first (borrowing the organ), then switch (mutating the control),
+        // in the room `install` reserved: no allocation.
+        let mut on = std::mem::take(&mut c.scratch);
+        on.clear();
+        let Some(org) = c.organ.as_ref() else {
+            c.scratch = on;
+            return;
         };
-        for (i, g) in stop_groups.iter().enumerate() {
-            c.stop(i, reg.stops.iter().any(|x| x.eq_ignore_ascii_case(g)));
+        let named = |list: &[String], g: &str| list.iter().any(|x| x.eq_ignore_ascii_case(g));
+        on.extend(org.stops.iter().map(|s| named(&reg.stops, &s.group)));
+        on.extend(
+            org.def
+                .couplers
+                .iter()
+                .map(|k| named(&reg.couplers, &k.group)),
+        );
+        on.extend(
+            org.def
+                .tremulants
+                .iter()
+                .map(|t| named(&reg.tremulants, &t.group)),
+        );
+        let (stops, couplers) = (org.stops.len(), org.def.couplers.len());
+        for (i, &flag) in on.iter().enumerate() {
+            if i < stops {
+                c.stop(i, flag);
+            } else if i < stops + couplers {
+                c.coupler(i - stops, flag);
+            } else {
+                c.tremulant(i - stops - couplers, flag);
+            }
         }
-        for (i, g) in coupler_groups.iter().enumerate() {
-            c.coupler(i, reg.couplers.iter().any(|x| x.eq_ignore_ascii_case(g)));
-        }
-        for (i, g) in trem_groups.iter().enumerate() {
-            c.tremulant(i, reg.tremulants.iter().any(|x| x.eq_ignore_ascii_case(g)));
-        }
+        c.scratch = on;
     }
 
     /// Apply only the stops belonging to `manual` (for divisional pistons).
