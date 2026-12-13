@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-14 One expression pedal per swell box. The MIDI page offers a Learn button for every swell box of the loaded organ, named as in the set (Piteå: Récit and Positif). Before, it had two fixed buttons, Swell 1 and Swell 2, although the engine bound any number of boxes. Bindings read in words ("CC 11 on any channel moves swell box Récit Exp."). `scripts/screenshots.py` marks the Welcome as seen unless `--welcome`.
+
 - 2026-12-14 Documentation brought up to date with the code. README, HELP (the Help Center), GETTING_STARTED, CLI_AND_MCP, ARCHITECTURE, DEVELOPMENT and SCREENSHOTS still described the state of 2026-12-03 to 2026-12-07. Now they cover the first start with the tonewheel organ and the starter organs; 111 commands with their open-world and destructive flags; the `ui.*` window commands; `organs.installed`; the plug-in's background loading and 16 parameters; nine crates with `organcraft-clap` as the one with `unsafe`; `cargo xtask ci` as the gate GitHub CI runs; and versionless release file names. Planned Extensions in HELP is rebuilt from FEATURES.md: it listed as planned the sheet music, the organ page, the tonewheel voice, switches, MIDI learn, audio device choice and the installer, all of which exist. A troubleshooting row about multi-rank stops is gone (all ranks play).
 
 - 2026-12-13 Window commands, closing the gaps the CLI/MCP audit found.

@@ -17,7 +17,7 @@ and documentation, no code read. Updated 2026-12-13.
 | Alternative attacks (round robin) | Implemented |
 | Couplers, including unison off and key shift | Implemented |
 | Switches and their logic functions | Implemented; a stop wired through switches draws with its knob switch |
-| Enclosures (swell boxes) | Implemented; one expression pedal moves all boxes (one per box Planned) |
+| Enclosures (swell boxes) | Implemented; one pedal for all boxes, or one pedal per box learned on the MIDI page |
 | Tremulants | Partial: synthesised from period and depth; recorded wave tremulants Planned |
 | Windchest wind model | Partial (first order) |
 | Combinations stored in the definition | Planned (OrganCraft's own generals, divisionals, stepper work) |

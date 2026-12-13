@@ -242,25 +242,55 @@ pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         .map(|e| e.midi_map())
         .unwrap_or_default();
     let bindings = &midi_map.bindings;
-    if let Some(target) = learning {
+    // One expression pedal per swell box: a Learn button for every enclosure of the organ.
+    let boxes: Vec<String> = app
+        .session
+        .engine()
+        .map(|e| e.enclosures().into_iter().map(|(n, _)| n).collect())
+        .unwrap_or_default();
+    let target_name = |t: &organcraft_core::midi_map::MidiTarget| -> String {
+        use organcraft_core::midi_map::MidiTarget as T;
+        match t {
+            T::Enclosure { index } => boxes.get(*index).map_or_else(
+                || format!("swell box {}", index + 1),
+                |n| format!("swell box {n}"),
+            ),
+            T::Stop { index } => format!("stop {}", index + 1),
+            T::Coupler { index } => format!("coupler {}", index + 1),
+            T::Tremulant { index } => format!("tremulant {}", index + 1),
+            T::ReverbWet => "the reverb".to_owned(),
+            T::GeneralCancel => "General Cancel".to_owned(),
+        }
+    };
+    if let Some(target) = &learning {
         note(
             ui,
             skin,
-            &format!("Listening for next MIDI CC to bind to {:?}...", target),
+            &format!(
+                "Move the pedal or knob now: the next MIDI controller is bound to {}.",
+                target_name(target)
+            ),
+        );
+    }
+    if boxes.is_empty() {
+        note(
+            ui,
+            skin,
+            "Load an organ with swell boxes to give each box its own expression pedal.",
         );
     }
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Learn Swell 1").clicked() {
-            app.exec(
-                "midi.learn",
-                &serde_json::json!({ "kind": "enclosure", "index": 0 }),
-            );
-        }
-        if ui.button("Learn Swell 2").clicked() {
-            app.exec(
-                "midi.learn",
-                &serde_json::json!({ "kind": "enclosure", "index": 1 }),
-            );
+        for (i, name) in boxes.iter().enumerate() {
+            if ui
+                .button(format!("Learn {name}"))
+                .on_hover_text("Bind the next MIDI controller you move to this swell box")
+                .clicked()
+            {
+                app.exec(
+                    "midi.learn",
+                    &serde_json::json!({ "kind": "enclosure", "index": i }),
+                );
+            }
         }
         if ui.button("Learn Reverb").clicked() {
             app.exec("midi.learn", &serde_json::json!({ "kind": "reverb" }));
@@ -282,14 +312,20 @@ pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         note(
             ui,
             skin,
-            "No custom CC bindings yet (CC 7 and CC 11 move all swell boxes together).",
+            "No custom CC bindings yet: CC 7 and CC 11 move all swell boxes together. Once any box \
+             has its own pedal, CC 7 and 11 move only the boxes bound to them.",
         );
     } else {
         for b in bindings {
-            let ch = b
-                .channel
-                .map_or_else(|| "any".to_owned(), |c| format!("{}", c + 1));
-            note(ui, skin, &format!("Ch {ch} CC {} -> {:?}", b.cc, b.target));
+            let ch = b.channel.map_or_else(
+                || "any channel".to_owned(),
+                |c| format!("channel {}", c + 1),
+            );
+            note(
+                ui,
+                skin,
+                &format!("CC {} on {ch} moves {}", b.cc, target_name(&b.target)),
+            );
         }
     }
 }

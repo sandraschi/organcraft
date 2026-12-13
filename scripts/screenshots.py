@@ -33,9 +33,15 @@ def main():
     ap.add_argument("--skins", default="light,baroque")
     ap.add_argument("--zoom", type=float, default=1.0)
     ap.add_argument("--organ", help="an organ to load first (what organ.load takes)")
+    ap.add_argument("--welcome", action="store_true", help="show the first-run Welcome as a new user sees it")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     home = tempfile.mkdtemp(prefix="organcraft-shots-")
+    if not a.welcome:
+        # A fresh settings folder opens the first-run Welcome over every page; mark it seen.
+        os.makedirs(os.path.join(home, "organcraft"), exist_ok=True)
+        with open(os.path.join(home, "organcraft", "ui.json"), "w", encoding="utf-8") as f:
+            json.dump({"onboarded": True}, f)
     env = dict(os.environ, LOCALAPPDATA=home, APPDATA=home, XDG_CONFIG_HOME=home)
     app = subprocess.Popen([a.exe, "--control", str(a.port)], env=env)
     try:

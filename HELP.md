@@ -273,7 +273,7 @@ status is in docs/FEATURES.md. Not built yet:
 
 - Combinations read from the organ definition, and recorded (wave) tremulants; the tremulant is
   synthesised today.
-- One expression pedal per swell box (today one pedal moves every box), a MIDI monitor,
+- A MIDI monitor,
   per-input channel mapping, and picking up a keyboard plugged in after start.
 - Photographic consoles from a set's own images.
 - Theatre organ extras (second touch, traps), a tonewheel demo programme and vibrato, the
