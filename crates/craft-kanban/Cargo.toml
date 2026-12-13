@@ -1,0 +1,16 @@
+[package]
+name = "craft-kanban"
+description = "Kanban board with workflow rules, vendored from craft-biz-ui for OrganCraft's Sample Set page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+# Monochrome emoji and DejaVu Sans: the board's icons draw where Segoe UI Symbol is missing.
+egui = { workspace = true, features = ["monochrome_emoji_fonts", "default_fonts"] }
+dejavu = "2.37"
+
+[lints]
+workspace = true

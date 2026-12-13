@@ -8,6 +8,7 @@ members = [
     "crates/organcraft-mcp",
     "crates/organcraft-clap",
     "crates/organcraft-app",
+    "crates/craft-kanban",
     "xtask",
 ]
 resolver = "2"

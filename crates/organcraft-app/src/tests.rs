@@ -158,7 +158,7 @@ fn the_sample_set_page_shows_the_ledger_as_a_board_and_runs_commands() {
     h.state_mut().page = Page::SampleSet;
     h.run_steps(4);
     // The board paints its columns and cards; it records where it drew each one.
-    use craft_biz_ui::kanban;
+    use craft_kanban::kanban;
     for stage in organcraft_capture::ledger::Stage::ALL {
         assert!(
             kanban::cell_rect(&h.ctx, "sampleset-board", stage.id(), "").is_some(),

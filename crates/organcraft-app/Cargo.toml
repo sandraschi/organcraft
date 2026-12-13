@@ -19,9 +19,8 @@ path = "src/main.rs"
 organcraft-core = { path = "../organcraft-core" }
 organcraft-odf = { path = "../organcraft-odf" }
 organcraft-capture = { path = "../organcraft-capture" }
-# The kanban board of the back-office craft suite (public repo, pinned). Without the default
-# gantt feature it needs no sibling checkout.
-craft-biz-ui = { git = "https://github.com/sandraschi/craft-biz", rev = "ff7692fa2964aac3d80eb27f0b85b98824d52d14", default-features = false }
+# The kanban board of the back-office craft suite, vendored (crates/craft-kanban).
+craft-kanban = { path = "../craft-kanban" }
 serde.workspace = true
 serde_json.workspace = true
 eframe.workspace = true
