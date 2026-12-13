@@ -241,6 +241,11 @@ impl ClapOrganEngine {
             self.console
                 .set_tremulant(i, self.state.active_tremulants.contains(&i));
         }
+        if let Some(on) = &self.state.active_switches {
+            for (i, _, _) in self.console.panel_switches() {
+                self.console.set_switch(i, on.contains(&i));
+            }
+        }
     }
 
     /// Copy the console's stops, couplers and tremulants into the state.
@@ -251,6 +256,7 @@ impl ClapOrganEngine {
         self.state.active_stops = on_indices(self.console.stops().iter().map(|s| s.2));
         self.state.active_couplers = on_indices(self.console.couplers().iter().map(|c| c.1));
         self.state.active_tremulants = on_indices(self.console.tremulants().iter().map(|t| t.1));
+        self.state.active_switches = Some(on_switches(&self.console));
         self.state.has_registration = true;
     }
 
@@ -629,6 +635,7 @@ impl ClapOrganEngine {
             state.active_stops = on_indices(self.console.stops().iter().map(|s| s.2));
             state.active_couplers = on_indices(self.console.couplers().iter().map(|c| c.1));
             state.active_tremulants = on_indices(self.console.tremulants().iter().map(|t| t.1));
+            state.active_switches = Some(on_switches(&self.console));
             state.has_registration = true;
         }
         state
@@ -677,6 +684,15 @@ impl ClapOrganEngine {
         self.apply_state();
         Ok(())
     }
+}
+
+/// The panel switches (not a stop's drawknob) that are on.
+fn on_switches(console: &Console) -> Vec<usize> {
+    console
+        .panel_switches()
+        .into_iter()
+        .filter_map(|(i, _, on)| on.then_some(i))
+        .collect()
 }
 
 fn on_indices(flags: impl Iterator<Item = bool>) -> Vec<usize> {
@@ -753,6 +769,32 @@ pub(crate) mod tests {
 
     /// Two manuals (Great on channel 1, Swell on channel 2), one stop each, and a Swell to
     /// Great coupler. Written to a temp folder; returns the `.organ` path.
+    #[test]
+    fn panel_switches_skip_knob_switches_and_are_saved_with_the_project() {
+        let path = synthetic_organ_with("panelswitch", true);
+        let mut e = ClapOrganEngine::new(SR);
+        e.activate(SR);
+        e.load_organ_path(&path).unwrap();
+        let panel = e.console().panel_switches();
+        assert_eq!(
+            panel.len(),
+            1,
+            "only the shared switch, not the knob switch: {panel:?}"
+        );
+        let (intro, _, on) = panel[0].clone();
+        assert!(on, "the shared switch is on by default");
+        e.console().set_switch(intro, false);
+        let saved = e.save_state_json().unwrap();
+        let mut f = ClapOrganEngine::new(SR);
+        f.load_state_json(&saved).unwrap();
+        f.activate(SR);
+        f.load_wanted_now();
+        assert!(
+            !f.console().panel_switches()[0].2,
+            "the switch came back on after reload"
+        );
+    }
+
     pub(crate) fn synthetic_organ(tag: &str) -> PathBuf {
         synthetic_organ_with(tag, false)
     }

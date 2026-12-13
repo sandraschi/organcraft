@@ -223,6 +223,9 @@ pub struct PluginState {
     pub active_couplers: Vec<usize>,
     /// Indices of the organ's own tremulants that are on.
     pub active_tremulants: Vec<usize>,
+    /// The console switches (not a stop's drawknob) that are on, by index; `None` in projects
+    /// saved before 2026-12-14, which keep the set's default switches.
+    pub active_switches: Option<Vec<usize>>,
     /// `true` when the stop, coupler and tremulant lists above were saved with the organ, so an
     /// empty list means "all pushed in" rather than "use the default registration".
     pub has_registration: bool,
@@ -245,6 +248,7 @@ impl Default for PluginState {
             active_stops: Vec::new(),
             active_couplers: Vec::new(),
             active_tremulants: Vec::new(),
+            active_switches: None,
             has_registration: false,
             registration: 0,
         }

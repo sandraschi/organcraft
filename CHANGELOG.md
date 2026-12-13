@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-14 Switch panel in the plug-in editor: the set's switches that are not a stop's drawknob (shared "Introduction" style switches, effects) appear as tablets under the tremulants. They are saved with the project (`active_switches`); projects saved earlier keep the set's default switches. New `Console::panel_switches()` in the core. Test: the knob switch is left out, the shared switch is listed, and turning it off survives a save and reload.
+
 - 2026-12-14 The plug-in editor stops taking the console's lock every frame. `Console::changes()` counts changes of stops, couplers, tremulants, switches and organs (an atomic, bumped in the engine); the editor keeps its view and rebuilds it only when the count moves. Before, it took the lock the audio thread needs for every note ten times a second. It also no longer `try_lock`s the engine every frame for the load error (a collision there was a silent block in `process`); the loader keeps that error. Test: keys do not count as a change, stop/coupler/tremulant changes do. clap-validator 34/0/10; REAPER end to end 10 of 10 (the editor still paints "Loading the organ" and then the stops, with the voice count running).
 
 - 2026-12-14 One expression pedal per swell box. The MIDI page offers a Learn button for every swell box of the loaded organ, named as in the set (Piteå: Récit and Positif). Before, it had two fixed buttons, Swell 1 and Swell 2, although the engine bound any number of boxes. Bindings read in words ("CC 11 on any channel moves swell box Récit Exp."). `scripts/screenshots.py` marks the Welcome as seen unless `--welcome`.

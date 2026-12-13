@@ -1672,6 +1672,28 @@ impl Console {
         })
     }
 
+    /// `(index, name, on)` for the switches a console panel should show: every switch that is
+    /// not the drawknob of a stop (those move with their stop), so the player sees the set's own
+    /// extra switches (wind, effects, "Introduction") once, not a second copy of every stop.
+    pub fn panel_switches(&self) -> Vec<(usize, String, bool)> {
+        let c = lock(&self.control);
+        c.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def
+                .switches
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !c.own_switch.contains(&Some(*i)))
+                .map(|(i, s)| {
+                    (
+                        i,
+                        s.name.clone(),
+                        c.switches_on.get(i).copied().unwrap_or(false),
+                    )
+                })
+                .collect()
+        })
+    }
+
     /// Toggle one `[SwitchNNN]` console switch, updating any sounding stops that reference it.
     pub fn set_switch(&self, index: usize, on: bool) {
         lock(&self.control).switch(index, on);

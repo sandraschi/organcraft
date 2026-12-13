@@ -138,6 +138,7 @@ impl EditorApp {
                 stops: console.stops(),
                 couplers: console.couplers(),
                 tremulants: console.tremulants(),
+                switches: console.panel_switches(),
                 ..View::default()
             };
             self.cache = Some((id, changes, built));
@@ -165,7 +166,11 @@ impl EditorApp {
         // which draws nothing, so host and editor stop showing a registration that is gone.
         if matches!(
             action,
-            Action::Stop(..) | Action::Coupler(..) | Action::Tremulant(..) | Action::GeneralCancel
+            Action::Stop(..)
+                | Action::Coupler(..)
+                | Action::Tremulant(..)
+                | Action::Switch(..)
+                | Action::GeneralCancel
         ) {
             if let Some(i) = param_index(PARAM_REGISTRATION) {
                 if f32::from_bits(self.params[i].load(Ordering::Relaxed)) != 0.0 {
@@ -185,6 +190,7 @@ impl EditorApp {
             Action::Stop(i, on) => console.set_stop(i, on),
             Action::Coupler(i, on) => console.set_coupler(i, on),
             Action::Tremulant(i, on) => console.set_tremulant(i, on),
+            Action::Switch(i, on) => console.set_switch(i, on),
             Action::GeneralCancel => console.general_cancel(),
             Action::Param(msg) => {
                 if let GuiMsg::Set(id, v) = msg {

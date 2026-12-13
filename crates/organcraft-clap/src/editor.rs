@@ -48,6 +48,8 @@ pub struct View {
     pub stops: Vec<(String, usize, bool)>,
     pub couplers: Vec<(String, bool)>,
     pub tremulants: Vec<(String, bool)>,
+    /// (switch index, name, on) for the set's switches that are not a stop's drawknob.
+    pub switches: Vec<(usize, String, bool)>,
     pub voices: usize,
     pub params: Vec<f32>,
     pub error: Option<String>,
@@ -79,6 +81,8 @@ pub enum Action {
     Stop(usize, bool),
     Coupler(usize, bool),
     Tremulant(usize, bool),
+    /// A console switch by its index in the organ definition.
+    Switch(usize, bool),
     GeneralCancel,
     /// A parameter edit, to go to the audio thread and on to the host as automation.
     Param(GuiMsg),
@@ -281,7 +285,7 @@ fn divisions(ui: &mut Ui, view: &View, out: &mut Vec<Action>) {
         });
         ui.add_space(10.0);
     }
-    if !view.couplers.is_empty() || !view.tremulants.is_empty() {
+    if !view.couplers.is_empty() || !view.tremulants.is_empty() || !view.switches.is_empty() {
         division_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             if !view.couplers.is_empty() {
@@ -306,6 +310,17 @@ fn divisions(ui: &mut Ui, view: &View, out: &mut Vec<Action>) {
                     for (i, (name, on)) in view.tremulants.iter().enumerate() {
                         if tablet(ui, name, *on, None).clicked() {
                             out.push(Action::Tremulant(i, !on));
+                        }
+                    }
+                });
+            }
+            if !view.switches.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Switches").size(17.0).strong().color(ACCENT));
+                ui.horizontal_wrapped(|ui| {
+                    for (i, name, on) in &view.switches {
+                        if tablet(ui, name, *on, None).clicked() {
+                            out.push(Action::Switch(*i, !on));
                         }
                     }
                 });

@@ -21,7 +21,7 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 | Allocation on the audio thread for Program Change and registrations | Done 2026-12-13: nothing allocates there (counting-allocator test). |
 | Editor reads the console under the notes' lock | Done 2026-12-14: the console counts changes of what a view shows (lock-free); the editor keeps its copy and takes the lock only when the count moves, not ten times a second. The load error comes from the loader, so the editor never touches the engine's lock that `process` needs. |
 | Tutti headroom | Pitea, every stop and coupler, 936 voices: 5 s rendered in 3.9 s on one core. |
-| No switch panel in the editor | Switch-wired stops draw with their knob switch; other switches keep the set's defaults. |
+| No switch panel in the editor | Done 2026-12-14: the editor shows the set's switches that are not a stop's drawknob (`Console::panel_switches`), as tablets, and the project saves them (`active_switches`; older projects keep the set's defaults). |
 | Editor on macOS and Linux; Bitwig | Windows only so far; tested in REAPER and SoundCraft, each with a suite and an end-to-end run (BWV 565 on Pitea, played live and bounced). |
 | A live session is silent while a project's set decodes | About 30 s for Pitea. A progress note in the editor exists ("Loading ..."); the host shows nothing. |
 | One REAPER check out of limit | Settled 2026-12-13: the rotary cabinet's angle; the check compares the mono sum now (0.11 dB apart). |
