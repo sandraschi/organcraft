@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- 2026-12-13 Window commands, closing the gaps the CLI/MCP audit found.
+  - `ui.state`, `ui.page`, `ui.skin`, `ui.zoom` and `ui.screenshot` work on the open window's control port (`organcraft --control PORT`; `organcraft-mcp run --connect PORT` or `mcp --connect PORT`). The screenshot is egui's own capture of the next frame; it never overwrites a file. A headless session answers that these need the window.
+  - `coupler.set_all` and `tremulant.set_all` (with undo), the window's "Couplers off" and "Tremulants off" as commands.
+  - `scripts/screenshots.py` takes the README screenshots through these commands, with private settings.
+  - Checked live: page, skin, zoom and a 1920 x 1080 screenshot; a second screenshot to the same file is refused. 111 commands.
+
 - 2026-12-13 Quality gate and CLI/MCP audit.
   - `cargo xtask ci` runs in a fresh clone (the `cargo xtask` alias was never committed) and passes all 7 steps. It is now a CI job (`gate`). The wasm step checks the domain crates (`odf`, `dsp`, `ai`, `capture`, `craft-kanban`) chosen by `[package.metadata.craft] wasm`; `organcraft-core` declares itself native, and it had not built for wasm32 since ureq arrived. serde_json 1.0.157 fixes two advisories.
   - New command `organs.installed`: the organs on this machine, from the Library page's scan, now in `organcraft-core::library`.

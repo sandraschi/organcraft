@@ -438,6 +438,63 @@ impl OrganCraftApp {
         }
     }
 
+    /// `ui.state`, `ui.page`, `ui.skin`, `ui.zoom` from the control port.
+    fn ui_command(&mut self, ctx: &egui::Context, what: &str, p: &Value) -> Result<Value, String> {
+        let text = |k: &str| {
+            p.get(k)
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| format!("missing '{k}'"))
+        };
+        match what {
+            "state" => {}
+            "page" => {
+                let want = text("page")?;
+                let page = Page::ALL
+                    .iter()
+                    .find(|(_, label, _)| label.to_ascii_lowercase().starts_with(&want))
+                    .ok_or_else(|| {
+                        format!("no page '{want}': console, library, midi, music, demo, find, llm, score, organ, sample, settings, help")
+                    })?;
+                self.page = page.0;
+            }
+            "skin" => {
+                let want = text("skin")?;
+                let i = SKINS
+                    .iter()
+                    .position(|s| s.name.to_ascii_lowercase().starts_with(&want))
+                    .ok_or_else(|| format!("no skin '{want}'; ui.state lists them"))?;
+                self.settings.follow_system_theme = false;
+                self.settings.skin = i;
+                self.save_settings();
+            }
+            "zoom" => {
+                let z = p
+                    .get("zoom")
+                    .and_then(Value::as_f64)
+                    .ok_or("missing 'zoom' (a number, 0.6 to 2.5)")?;
+                if !(0.6..=2.5).contains(&z) {
+                    return Err(format!("zoom {z} is outside 0.6 to 2.5"));
+                }
+                ctx.set_zoom_factor(z as f32);
+            }
+            other => return Err(format!("unknown window command ui.{other}")),
+        }
+        ctx.request_repaint();
+        let label = Page::ALL
+            .iter()
+            .find(|(pg, _, _)| *pg == self.page)
+            .map_or("", |p| p.1);
+        Ok(json!({
+            "page": label,
+            "skin": self.skin().name,
+            "zoom": ctx.zoom_factor(),
+            "pages": Page::ALL.iter().map(|p| p.1).collect::<Vec<_>>(),
+            "skins": SKINS.iter().map(|s| s.name).collect::<Vec<_>>(),
+        }))
+    }
+
     /// Run the commands waiting on the control port, and release notes whose time is up.
     fn serve_control(&mut self, ctx: &egui::Context) {
         let waiting: Vec<ControlRequest> = self
@@ -445,6 +502,26 @@ impl OrganCraftApp {
             .as_ref()
             .map_or_else(Vec::new, |(_, queue)| queue.try_iter().collect());
         for request in waiting {
+            if let Some(what) = request.command.strip_prefix("ui.") {
+                // Window commands: answered here, not by the session (which has no window).
+                if what == "screenshot" {
+                    match screenshot_target(&request.params) {
+                        Ok(path) => {
+                            // egui reads the next drawn frame and calls back with it.
+                            ctx.request_screenshot(move |image| {
+                                request.answer(save_png(&image, &path));
+                            });
+                            ctx.request_repaint();
+                        }
+                        Err(e) => request.answer(Err(e)),
+                    }
+                } else {
+                    let what = what.to_owned();
+                    let result = self.ui_command(ctx, &what, &request.params);
+                    request.answer(result);
+                }
+                continue;
+            }
             if request.command == "key.play" {
                 // Press now, answer when the note is released, without stalling the window.
                 match self.session.execute("key.press", &request.params) {
@@ -1419,3 +1496,41 @@ fn main() -> eframe::Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+/// The PNG path of a `ui.screenshot`: given, ending in .png, new, in an existing folder.
+fn screenshot_target(p: &Value) -> Result<PathBuf, String> {
+    let path = PathBuf::from(
+        p.get("path")
+            .and_then(Value::as_str)
+            .ok_or("missing 'path' (where to write the PNG)")?,
+    );
+    if !path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("png"))
+    {
+        return Err(format!("{} does not end in .png", path.display()));
+    }
+    if path.exists() {
+        return Err(format!("{} exists; it is not overwritten", path.display()));
+    }
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        if !dir.is_dir() {
+            return Err(format!("no folder {}", dir.display()));
+        }
+    }
+    Ok(path)
+}
+
+/// Write an egui frame as a PNG.
+fn save_png(image: &egui::ColorImage, path: &Path) -> Result<Value, String> {
+    let [w, h] = image.size;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for c in &image.pixels {
+        rgba.extend_from_slice(&c.to_srgba_unmultiplied());
+    }
+    let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)
+        .ok_or("the captured frame has the wrong size")?;
+    img.save_with_format(path, image::ImageFormat::Png)
+        .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    Ok(json!({ "path": path, "width": w, "height": h }))
+}

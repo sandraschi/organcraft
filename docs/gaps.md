@@ -28,7 +28,7 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 
 ## Command line and MCP (audit 2026-12-13)
 
-Every one of the 104 bus commands is a CLI command (`organcraft-mcp run`, `commands`), an MCP
+Every one of the bus commands (104 at the audit, 111 after the fixes) is a CLI command (`organcraft-mcp run`, `commands`), an MCP
 tool and a live-control command, because all three list the bus catalog. The audit looked for
 what the window can do that the catalog cannot, and for wrong MCP annotations.
 
@@ -36,9 +36,9 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 |---|---|
 | Installed organs could not be listed | Fixed 2026-12-13: `organs.installed` (the Library page's scan, moved into `organcraft-core`). Before, an assistant saw only the starter organs. |
 | MCP annotations | Fixed 2026-12-13: `openWorldHint` and `destructiveHint` come from the catalog (`CommandSpec::open_world`, `destructive`), also in `commands --json`. Before, `llm.models`, `llm.test`, `speech.say` and `voice.start` (text to a cloud model or voice) were not marked open-world, and only `midi.delete` was marked destructive; now also `sampleset.remove`, `midi.map_clear`, `combo.store`, `capture.build_odf`, `capture.package`. |
-| Window navigation and a screenshot of the live window | Open. No command shows a page or photographs the window; the DAW tests use PrintWindow. SoundCraft has `ui.screenshot`. |
-| All couplers off, all tremulants off | Open. Menu actions in the window; over the bus a loop of `coupler.set` / `tremulant.set`. |
-| Skin and zoom | Open, minor. Window-only settings. |
+| Window navigation and a screenshot of the live window | Fixed 2026-12-13: `ui.state`, `ui.page`, `ui.screenshot` (egui photographs its own next frame; an existing file is never overwritten). They need the open window (`organcraft --control PORT`); a headless session says so. `scripts/screenshots.py` uses them for the README screenshots. The DAW tests still photograph the plug-in's editor inside the host with PrintWindow: that window belongs to the host. |
+| All couplers off, all tremulants off | Fixed 2026-12-13: `coupler.set_all`, `tremulant.set_all` (with undo, like `stop.set_all`). |
+| Skin and zoom | Fixed 2026-12-13: `ui.skin`, `ui.zoom`. |
 | The CLAP plug-in's control port | Open. 14 commands of its own (stops, couplers, tremulants, registrations, combinations, gain); no tonewheel, tuning, storing combinations or `organs.*`. |
 
 ## Tier 5 - the Hauptwerk gap

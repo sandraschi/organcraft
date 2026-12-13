@@ -106,6 +106,7 @@ const DESTRUCTIVE: &[&str] = &[
 /// Commands that change nothing: no sound, no files, no settings, no network writes.
 const READ_ONLY: &[&str] = &[
     "craft.health",
+    "ui.state",
     "organs.installed",
     "organ.info",
     "craft.status",
@@ -189,6 +190,25 @@ const MANUAL: Param = (
     "Manual index from organ.console, from 0.",
 );
 const NOTE: Param = ("note", "integer", true, "MIDI note number, 0 to 127.");
+const PAGE: Param = (
+    "page",
+    "string",
+    true,
+    "console, library, midi, music, demo, find, llm, score, organ, sample, settings or help (a prefix is enough).",
+);
+const SKIN: Param = (
+    "skin",
+    "string",
+    true,
+    "A skin's name or the start of it (ui.state lists them).",
+);
+const ZOOM: Param = ("zoom", "number", true, "0.6 to 2.5; 1 is 100 %.");
+const PNG_OUT: Param = (
+    "path",
+    "string",
+    true,
+    "Where to write the PNG. An existing file is not overwritten; its folder must exist.",
+);
 const FOLDER: Param = (
     "folder",
     "string",
@@ -220,6 +240,8 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "stop.set", label: "Draw or retire one stop.", needs_organ: true, params: &[INDEX, ON] },
     CommandSpec { id: "stop.set_all", label: "Draw or retire every stop.", needs_organ: true, params: &[ON] },
     CommandSpec { id: "coupler.set", label: "Switch one coupler.", needs_organ: true, params: &[INDEX, ON] },
+    CommandSpec { id: "coupler.set_all", label: "Switch every coupler on or off (the window's Couplers off).", needs_organ: true, params: &[ON] },
+    CommandSpec { id: "tremulant.set_all", label: "Switch every tremulant on or off (the window's Tremulants off).", needs_organ: true, params: &[ON] },
     CommandSpec { id: "tremulant.set", label: "Switch one tremulant.", needs_organ: true, params: &[INDEX, ON] },
     CommandSpec { id: "switch.set", label: "Toggle one ODF [SwitchNNN] console switch (introductions, appels, logic switches).", needs_organ: true, params: &[INDEX, ON] },
     CommandSpec { id: "enclosure.set", label: "Move one swell enclosure.", needs_organ: true, params: &[
@@ -412,6 +434,11 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "music.download", label: "Download a Mutopia piece into the MIDI library (a zipped set becomes one entry per movement).", needs_organ: false, params: &[
         ("mutopia_id", "integer", true, "Piece id from music.catalogue."),
     ] },
+    CommandSpec { id: "ui.state", label: "The open window's page, skin and zoom, with the pages and skins it has. Window only: start OrganCraft with --control PORT and send this to that port (organcraft-mcp run --connect PORT, or mcp --connect PORT).", needs_organ: false, params: &[] },
+    CommandSpec { id: "ui.page", label: "Show one page of the open window (Console, Library, Score, ...). Window only, as ui.state.", needs_organ: false, params: &[PAGE] },
+    CommandSpec { id: "ui.skin", label: "Switch the open window's skin. Window only, as ui.state.", needs_organ: false, params: &[SKIN] },
+    CommandSpec { id: "ui.zoom", label: "Set the open window's zoom. Window only, as ui.state.", needs_organ: false, params: &[ZOOM] },
+    CommandSpec { id: "ui.screenshot", label: "Photograph the open window as it is drawn into a PNG file; answers with its size. Window only, as ui.state.", needs_organ: false, params: &[PNG_OUT] },
     CommandSpec { id: "organs.installed", label: "Organs installed on this machine: every .organ file and every organ inside a .orgue package in the usual GrandOrgue and OrganCraft folders (and `folder`, if given), with the path organ.load takes and the stop count. The window's Library shows the same list.", needs_organ: false, params: &[FOLDER] },
     CommandSpec { id: "organs.starters", label: "Free starter organs OrganCraft can install with one download (one .orgue package each, from the maker's own server), with licence and whether each is installed.", needs_organ: false, params: &[] },
     CommandSpec { id: "organs.install_starter", label: "Download one starter organ from its maker's server into the GrandOrgue packages folder (several hundred MB to 1 GB; waits until done). Only the listed sets can be installed.", needs_organ: false, params: &[
@@ -1845,6 +1872,33 @@ impl Session {
                     json!({ "source": cat.source, "policy": cat.policy, "matches": found.len(), "sets": found }),
                 )
             }
+            "coupler.set_all" | "tremulant.set_all" => {
+                let couplers = id == "coupler.set_all";
+                let (before, count, on) = {
+                    let e = self.organ()?;
+                    let on = p_bool(p, "on")?;
+                    let before = e.registration();
+                    let count = if couplers {
+                        e.coupler_count()
+                    } else {
+                        e.tremulants().len()
+                    };
+                    for i in 0..count {
+                        if couplers {
+                            e.set_coupler(i, on);
+                        } else {
+                            e.set_tremulant(i, on);
+                        }
+                    }
+                    (before, count, on)
+                };
+                self.undo.push(before);
+                Ok(json!({ "count": count, "on": on }))
+            }
+            "ui.state" | "ui.page" | "ui.skin" | "ui.zoom" | "ui.screenshot" => Err(bad(
+                "this needs the open OrganCraft window: start it with --control PORT and send the \
+                 command to that port (organcraft-mcp run --connect PORT, or mcp --connect PORT)",
+            )),
             "organs.installed" => {
                 let extra: Vec<PathBuf> = p
                     .get("folder")
@@ -2181,6 +2235,41 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn window_commands_need_the_window_and_say_how_to_reach_it() {
+        let mut s = Session::new();
+        for id in ["ui.state", "ui.page", "ui.skin", "ui.zoom", "ui.screenshot"] {
+            let e = s.execute(id, &json!({})).unwrap_err().to_string();
+            assert!(e.contains("--control"), "{id}: {e}");
+        }
+        assert!(catalog()
+            .iter()
+            .any(|c| c.id == "ui.state" && c.read_only()));
+    }
+
+    #[test]
+    fn all_couplers_and_tremulants_need_an_organ() {
+        let mut s = Session::new();
+        for id in ["coupler.set_all", "tremulant.set_all"] {
+            let e = s
+                .execute(id, &json!({ "on": false }))
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("organ.load"), "{id}: {e}");
+        }
+    }
+
+    #[test]
+    fn hints_name_existing_commands() {
+        for id in OPEN_WORLD.iter().chain(DESTRUCTIVE).chain(READ_ONLY) {
+            assert!(
+                catalog().iter().any(|c| c.id == *id),
+                "{id} is not a command"
+            );
+        }
+    }
+
     use super::*;
 
     #[test]
