@@ -861,7 +861,12 @@ impl OrganCraftApp {
             None => out.push("No organ is loaded; organs.catalogue lists sets to download, the Library page loads one.".to_owned()),
         }
         if let Some(l) = &self.loading {
-            out.push(format!("Loading now: {}", l.path.display()));
+            // The file name only: the full path would send the user's folder names to the model.
+            let name = l.path.file_name().map_or_else(
+                || l.path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            out.push(format!("Loading now: {name}"));
         }
         let p = self.session.player().status();
         if p.playing {

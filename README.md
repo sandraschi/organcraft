@@ -1,5 +1,7 @@
 # OrganCraft
 
+<sub>OrganCraft is an independent, open-source project and is not affiliated with, sponsored by or endorsed by the GrandOrgue project, Milan Digital Audio (Hauptwerk), Storyteller or any sample-set producer; their names are used only to say which files OrganCraft reads and for comparison.</sub>
+
 [ALPHA] A pure-Rust pipe organ workbench on the Storytold craft-app harness
 (see storytold/artcraft): host GrandOrgue-format sample sets, make new sample sets from recordings
 of real organs, and model instruments that were never sampled. It subsumes `grandorgue-mcp`.
@@ -69,7 +71,8 @@ Next steps: [Getting started](docs/GETTING_STARTED.md).
 | [Architecture](docs/ARCHITECTURE.md) | Crates, threads, data on disk |
 | [Development](docs/DEVELOPMENT.md) | Gates, adding commands and actions, module notes |
 | [DAW tests](docs/DAW_TESTS.md) | REAPER and SoundCraft: suites, end-to-end runs, what they found |
-| [Gaps](docs/gaps.md) | What is missing, tier by tier, and the CLI/MCP audit |
+| [Gaps](docs/gaps.md) | What is missing, tier by tier, against GrandOrgue and Hauptwerk, and the CLI/MCP audit |
+| [Privacy](PRIVACY.md) | What OrganCraft sends, to whom: downloads, the assistant, the voices |
 | [Other organ apps](docs/OTHER_ORGAN_APPS.md) | Hauptwerk, GrandOrgue, Organteq, Miditzer, setBfree and more |
 | [So you want to be an organist](docs/SO_YOU_WANT_TO_BE_AN_ORGANIST.md) | The pleasures and frustrations of the instrument |
 | [Glossary](docs/GLOSSARY.md) | Stops, ranks, couplers and other organ words |

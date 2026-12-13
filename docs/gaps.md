@@ -26,6 +26,27 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 | A live session is silent while a project's set decodes | About 30 s for Pitea. A progress note in the editor exists ("Loading ..."); the host shows nothing. |
 | One REAPER check out of limit | Settled 2026-12-13: the rotary cabinet's angle; the check compares the mono sum now (0.11 dB apart). |
 
+## Against GrandOrgue and Hauptwerk (2026-12-14)
+
+What the two established organ programs offer that OrganCraft does not, from their public
+documentation and feature lists, not their code (clean room). Where OrganCraft already matches
+or goes beyond them: [target-app-parity.md](target-app-parity.md). Hauptwerk is a trademark of
+Milan Digital Audio LLC; OrganCraft is not affiliated with either project.
+
+| Gap | GrandOrgue | Hauptwerk | OrganCraft today |
+|---|---|---|---|
+| Audio routing to several outputs (ranks or divisions to their own speakers), surround | Audio groups: ranks assigned to outputs | Advanced edition: mixer buses, up to 1024 channels, surround/3D | One stereo output |
+| Per-rank and per-pipe voicing (level, tuning, brightness, panning) | Organ settings per rank and pipe (amplitude, tuning, delay) | Advanced edition: per-pipe volume, brightness, tuning, expression, tremulant, wind, panning, EQ | Organ-wide tuning, temperament and gain; the set's own rank levels |
+| Loading only some ranks to save memory; memory compression | Ranks or audio groups can be left out | Per-rank memory options, lossless compression | Every pipe is decoded to 16-bit stereo in memory |
+| Polyphony limit you set | Through latency and buffer settings | Polyphony management | A fixed pool of 2048 voices |
+| MIDI output (drive lights, other instruments) | MIDI send events | MIDI output | None |
+| The set's own console panels and images | Panels from the organ definition | The set's console screens, several monitors | Drawn console; a photographic console is Planned (Tier 5) |
+| Combinations stored in the organ definition | Read from the ODF | The set's combination system | OrganCraft's own generals, divisionals and stepper; ODF combinations Planned (Tier 5) |
+| Recorded (wave) tremulants | Wave tremulants | Yes | Synthesised tremulant; wave tremulants Planned (Tier 5) |
+| Wind model | Basic | Detailed wind supply model | First order (Partial) |
+| ASIO, JACK | JACK on Linux; WDM/KS and WASAPI on Windows | ASIO | The system's default shared device (cpal) |
+| Packaged for Linux and macOS | AppImage, Debian packages, macOS builds | Windows and macOS installers | Windows tested; macOS and Linux binaries from 0.4.0, packaging in progress (beta checklist) |
+
 ## Command line and MCP (audit 2026-12-13)
 
 Every one of the bus commands (104 at the audit, 111 after the fixes) is a CLI command (`organcraft-mcp run`, `commands`), an MCP
