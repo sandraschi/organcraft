@@ -581,6 +581,13 @@ unsafe extern "C" fn p_activate(
             return false;
         };
         engine.activate(sample_rate as f32);
+        if let Some((path, Origin::Project)) = pl.loader.loading() {
+            // A project's set is still decoding (hosts often activate twice: at a default rate,
+            // then at the project's). Stay silent, not the tonewheel voice a rate change brings
+            // back, and decode at this rate now rather than finish at the old one and start
+            // again (the loader keeps a decode of the same set at the same rate going).
+            engine.want(path.display().to_string());
+        }
         if !engine.has_sampled_organ() && !engine.wants_set() && !pl.loader.is_loading() {
             if let Ok(env_path) = std::env::var("ORGANCRAFT_ORGAN") {
                 let p = Path::new(env_path.trim());

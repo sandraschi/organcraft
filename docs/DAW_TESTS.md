@@ -119,6 +119,33 @@ Second run (2026-12-13):
   (egui_kittest), not by mouse in REAPER.
 - The editor on macOS and Linux: there is none yet; those hosts use the parameters.
 
+## End to end in REAPER (2026-12-13)
+
+`e2e.py` with `reaper_e2e.lua` does what a user does:
+- starts REAPER (clicking "Still Evaluating" if the reminder shows);
+- puts OrganCraft on a track with the Piteå set;
+- adds the first 30 s of Bach's Toccata and Fugue in D minor (BWV 565, the Mutopia MIDI the app downloads) as a MIDI item, with the right hand on manual I, the left hand on manual II and the pedal on channel 4;
+- draws Plenum with the Registration parameter;
+- plays live through the audio device until the organ has sounded for 8 s;
+- renders the 30 s to WAV;
+- checks the WAV.
+
+The REAPER side is a ReaScript. The driver follows the plug-in through its control port and REAPER's open windows.
+
+Result, 8 of 8 checks:
+- Piteå installed 31 s after REAPER started.
+- Live playback was silent until then and sounded at once afterwards.
+- The render of 30 s took 2 s.
+- 48 kHz, peak -5.9 dBFS, sound in every 5 s window from the first note.
+- Plenum drawn.
+- REAPER quit by itself.
+
+Two faults were found and fixed on the way:
+- **A rate change during a decode.** A host that activates twice (at a default rate, then at the project's) brought back the tonewheel voice while Piteå decoded. It also let the decode finish at the old rate and start again: about 80 s before the first sound, and an offline render sat in "Rendering to file..." for all of it. The plug-in now stays silent and decodes once, at the new rate.
+- **A save prompt at quit.** The script saved a copy, which left the project "unsaved", so REAPER asked to save when quitting. The script now reopens its saved file before quitting.
+
+Known: in a live session the transport runs silent until the set is ready (about 30 s for Piteå). An offline render waits for the set and shows no progress meanwhile.
+
 ## Running the tests again
 
 Needs Python with `uv`, SoundCraft and REAPER installed in their default folders (or
@@ -132,6 +159,7 @@ cd scripts\daw-tests
 python validate.py
 uv run --with numpy --with soundfile python sc_tests.py
 uv run --with numpy --with soundfile --with pillow python rp_tests.py
+uv run --with numpy --with soundfile --with mido python e2e.py   # plays through the speakers
 $env:ORGANCRAFT_TEST_ORGAN = "$env:ORGANCRAFT_TEST_PITEA"   # optional: the tutti test
 cargo test --release -p organcraft-clap
 ```
