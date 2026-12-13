@@ -129,6 +129,49 @@ def bg_fraction(path):
     return float(near.mean())
 
 
+def dismiss_evaluation_reminder(pid):
+    """REAPER without a licence shows a reminder once a day at start; its "Still evaluating"
+    button is enabled after about ten seconds. Click that button (and only that one) in a
+    window of REAPER's own process, the way a person would, so an unattended run is not left
+    waiting. The owner of this test machine asked for this (2026-12-13). Returns True when
+    clicked."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    BM_CLICK = 0x00F5
+    hits = []
+
+    def text(h):
+        n = user32.GetWindowTextLengthW(h)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(h, buf, n + 1)
+        return buf.value
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def child(h, _):
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(h, cls, 64)
+        label = text(h).replace("&", "").lower()
+        if cls.value == "Button" and "still evaluating" in label:
+            hits.append(h)
+        return True
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def top(h, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(h):
+            user32.EnumChildWindows(h, child, 0)
+        return True
+
+    user32.EnumWindows(top, 0)
+    for h in hits:
+        if user32.IsWindowEnabled(h):
+            user32.PostMessageW(h, BM_CLICK, 0, 0)
+            return True
+    return False
+
+
 SHOTS = {}
 
 
@@ -150,7 +193,11 @@ def run_reaper(label, organ, cases, timeout=600):
     proc = subprocess.Popen([REAPER, "-nosplash", "-new", os.path.join(W, "reaper_tests.lua")], env=env)
     t0 = time.time()
     shot_taken = False
+    reminder = False
     while time.time() - t0 < timeout:
+        if not reminder and time.time() - t0 < 60 and dismiss_evaluation_reminder(proc.pid):
+            reminder = True
+            print(f"REAPER run {label}: evaluation reminder shown, 'Still evaluating' clicked")
         text = open(logp).read() if os.path.exists(logp) else ""
         if "GUI|open" in text and not shot_taken:
             shot_taken = True
@@ -162,7 +209,7 @@ def run_reaper(label, organ, cases, timeout=600):
             break
         if proc.poll() is not None:
             break
-        time.sleep(2)
+        time.sleep(1 if time.time() - t0 < 60 else 2)
     try:
         # a run that ends with the editor open leaves REAPER running for the screenshot
         proc.wait(timeout=2 if shot_taken else 20)

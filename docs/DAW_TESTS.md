@@ -136,5 +136,5 @@ $env:ORGANCRAFT_TEST_ORGAN = "$env:ORGANCRAFT_TEST_PITEA"   # optional: the tutt
 cargo test --release -p organcraft-clap
 ```
 
-REAPER opens its window for a few minutes while it builds and renders the projects; the driver
+Without a licence REAPER shows its evaluation reminder at start (an "About REAPER" window; its "Still Evaluating" button is enabled after about ten seconds). `rp_tests.py` clicks that one button in REAPER's own window when it is enabled and logs that it did, at the request of this machine's owner; it touches no other button. REAPER opens its window for a few minutes while it builds and renders the projects; the driver
 photographs the editor at the end of each run and then closes REAPER. Output goes to `%TEMP%\organcraft-daw-tests` (or `ORGANCRAFT_DAW_OUT`).
