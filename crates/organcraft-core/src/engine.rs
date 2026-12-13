@@ -245,6 +245,15 @@ type DecodeOutcome = (String, Result<(SampleBuf, riff::SamplerMeta), String>);
 pub struct LoadProgress {
     pub done: AtomicUsize,
     pub total: AtomicUsize,
+    /// Set from another thread to stop the load early (it then fails with `Interrupted`).
+    pub cancel: std::sync::atomic::AtomicBool,
+}
+
+impl LoadProgress {
+    /// Whether the load was asked to stop.
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
 }
 
 impl LoadProgress {
@@ -264,7 +273,15 @@ pub fn load_organ(path: &Path, output_rate: u32) -> Result<LoadedOrgan, CoreErro
     load_organ_with_progress(path, output_rate, &LoadProgress::default())
 }
 
-/// [`load_organ`], counting files into `progress` as it goes.
+fn load_cancelled() -> CoreError {
+    CoreError::Io(std::io::Error::new(
+        std::io::ErrorKind::Interrupted,
+        "loading was cancelled",
+    ))
+}
+
+/// [`load_organ`], counting files into `progress` as it goes; stops early (with an
+/// `Interrupted` error) when `progress.cancel` is set.
 pub fn load_organ_with_progress(
     path: &Path,
     output_rate: u32,
@@ -301,11 +318,18 @@ pub fn load_organ_with_progress(
     let raw: Vec<(String, String, Result<Vec<u8>, CoreError>)> = wanted
         .into_iter()
         .map(|(key, rel)| {
-            let bytes = source.read(&rel);
+            let bytes = if progress.cancelled() {
+                Err(load_cancelled())
+            } else {
+                source.read(&rel)
+            };
             progress.done.fetch_add(1, Ordering::Relaxed);
             (key, rel, bytes)
         })
         .collect();
+    if progress.cancelled() {
+        return Err(load_cancelled());
+    }
     let workers = std::thread::available_parallelism().map_or(4, usize::from);
     let chunk = raw.len().div_ceil(workers).max(1);
     let decoded: Vec<DecodeOutcome> = std::thread::scope(|scope| {
@@ -316,6 +340,7 @@ pub fn load_organ_with_progress(
                     part.iter()
                         .map(|(key, rel, bytes)| {
                             let result = match bytes {
+                                Ok(_) if progress.cancelled() => Err(String::from("cancelled")),
                                 Ok(b) => decode_sample(b).map_err(|e| format!("{rel}: {e}")),
                                 Err(e) => Err(format!("{rel}: {e}")),
                             };
@@ -335,6 +360,9 @@ pub fn load_organ_with_progress(
         problems.push("a decoding worker crashed; some pipes are missing".to_owned());
     }
     drop(raw);
+    if progress.cancelled() {
+        return Err(load_cancelled());
+    }
     let mut bytes = 0u64;
     let mut cache: HashMap<String, DecodedSample> = HashMap::with_capacity(decoded.len());
     for (key, result) in decoded {

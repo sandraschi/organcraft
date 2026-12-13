@@ -15,7 +15,7 @@ use crate::plugin::this;
 use clap_sys::ext::gui::{
     clap_gui_resize_hints, clap_plugin_gui, clap_window, CLAP_WINDOW_API_WIN32,
 };
-use clap_sys::ext::params::{clap_host_params, CLAP_EXT_PARAMS, CLAP_PARAM_RESCAN_VALUES};
+use clap_sys::ext::params::{clap_host_params, CLAP_EXT_PARAMS};
 use clap_sys::ext::state::{clap_host_state, CLAP_EXT_STATE};
 use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
@@ -106,16 +106,6 @@ impl HostRef {
             unsafe { f(self.0) };
         }
     }
-
-    fn rescan_values(&self) {
-        if let Some(f) = self
-            .ext::<clap_host_params>(CLAP_EXT_PARAMS)
-            .and_then(|p| p.rescan)
-        {
-            // SAFETY: main-thread host callback with the host's pointer.
-            unsafe { f(self.0, CLAP_PARAM_RESCAN_VALUES) };
-        }
-    }
 }
 
 struct EditorApp {
@@ -127,6 +117,8 @@ struct EditorApp {
     host: HostRef,
     ui_state: EditorUi,
     error: Option<String>,
+    loader: crate::loader::Loader,
+    callback: crate::plugin::HostCallback,
 }
 
 impl EditorApp {
@@ -140,7 +132,18 @@ impl EditorApp {
             tremulants: console.tremulants(),
             voices: console.voices(),
             params: editor::params_from_bits(&self.params),
-            error: self.error.clone(),
+            error: self.error.clone().or_else(|| {
+                self.engine
+                    .try_lock()
+                    .ok()
+                    .and_then(|e| e.load_error().map(str::to_string))
+            }),
+            loading: self.loader.loading().map(|(p, _)| {
+                p.file_name().map_or_else(
+                    || p.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            }),
         }
     }
 
@@ -193,36 +196,20 @@ impl EditorApp {
         else {
             return;
         };
-        // Decode without holding the engine (Pitea takes about 30 s), so the audio thread keeps
-        // playing the old organ meanwhile; then install under a short lock.
+        // Decoded on the loader's thread (Pitea takes about 30 s): the host's window and the
+        // audio thread go on, the old organ plays meanwhile, and the plug-in installs the set on
+        // the main thread when the host calls back.
         let rate = self
             .engine
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .decode_rate();
-        let loaded = match organcraft_core::engine::load_organ(&path, rate) {
-            Ok(l) => l,
-            Err(e) => {
-                self.error = Some(format!("Could not load {}: {e}", path.display()));
-                return;
-            }
-        };
-        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        if engine.decode_rate() == rate {
-            engine.install(&path, loaded);
-            self.error = None;
-        } else {
-            // The host changed the rate meanwhile: decode again at the new one.
-            self.error = engine
-                .load_organ_path(&path)
-                .err()
-                .map(|e| format!("Could not load {}: {e}", path.display()));
-        }
-        for (slot, v) in self.params.iter().zip(engine.param_values()) {
-            slot.store(v.to_bits(), Ordering::Relaxed);
-        }
-        drop(engine);
-        self.host.rescan_values();
+        self.error = None;
+        let cb = self.callback;
+        self.loader
+            .start(path, rate, crate::loader::Origin::Editor, move || {
+                cb.request()
+            });
     }
 }
 
@@ -338,6 +325,8 @@ unsafe extern "C" fn gui_create(p: *const clap_plugin, api: *const c_char, float
             host: HostRef(pl.host),
             ui_state: EditorUi::default(),
             error: None,
+            loader: pl.loader.clone(),
+            callback: pl.host_callback(),
         };
         let settings = EguiWindowSettings::new()
             .with_title("OrganCraft")

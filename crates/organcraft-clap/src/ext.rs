@@ -15,6 +15,9 @@ use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
     CLAP_PARAM_IS_STEPPED,
 };
+use clap_sys::ext::render::{
+    clap_plugin_render, clap_plugin_render_mode, CLAP_EXT_RENDER, CLAP_RENDER_OFFLINE,
+};
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
 use clap_sys::id::clap_id;
 use clap_sys::plugin::clap_plugin;
@@ -50,6 +53,29 @@ static STATE_EXT: clap_plugin_state = clap_plugin_state {
     load: Some(state_load),
 };
 
+static RENDER_EXT: clap_plugin_render = clap_plugin_render {
+    has_hard_realtime_requirement: Some(render_hard_realtime),
+    set: Some(render_set),
+};
+
+unsafe extern "C" fn render_hard_realtime(_p: *const clap_plugin) -> bool {
+    false
+}
+
+/// Offline rendering lets `process` wait for a set that is still decoding.
+unsafe extern "C" fn render_set(p: *const clap_plugin, mode: clap_plugin_render_mode) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `p` is a live plug-in from `Plugin::create`.
+        let Some(pl) = (unsafe { this(p) }) else {
+            return false;
+        };
+        pl.offline
+            .store(mode == CLAP_RENDER_OFFLINE, Ordering::Relaxed);
+        true
+    }))
+    .unwrap_or(false)
+}
+
 /// Return the CLAP extension vtable pointer for `id`, or null if unsupported.
 pub(crate) fn lookup(id: &CStr) -> *const c_void {
     if id == CLAP_EXT_AUDIO_PORTS {
@@ -60,6 +86,8 @@ pub(crate) fn lookup(id: &CStr) -> *const c_void {
         std::ptr::from_ref(&PARAMS_EXT).cast()
     } else if id == CLAP_EXT_STATE {
         std::ptr::from_ref(&STATE_EXT).cast()
+    } else if id == CLAP_EXT_RENDER {
+        std::ptr::from_ref(&RENDER_EXT).cast()
     } else if cfg!(windows) && id == clap_sys::ext::gui::CLAP_EXT_GUI {
         gui_ext()
     } else {
@@ -343,6 +371,16 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, stream: *const clap_istre
         };
         if engine.load_state_json(&buf).is_err() {
             return false;
+        }
+        if !pl.start_wanted(&mut engine) {
+            // This project has no set to decode now: a project decode still in flight belongs
+            // to the state it replaces (a set picked in the editor is left alone).
+            if matches!(
+                pl.loader.loading(),
+                Some((_, crate::loader::Origin::Project))
+            ) {
+                pl.loader.cancel();
+            }
         }
         pl.sync_param_cache(&engine);
         drop(engine);

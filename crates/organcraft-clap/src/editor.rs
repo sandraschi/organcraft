@@ -51,6 +51,8 @@ pub struct View {
     pub voices: usize,
     pub params: Vec<f32>,
     pub error: Option<String>,
+    /// The set being decoded, if any.
+    pub loading: Option<String>,
 }
 
 impl View {
@@ -202,6 +204,9 @@ fn header(ui: &mut Ui, view: &View, out: &mut Vec<Action>) {
             ui.label(RichText::new("Ctrl+wheel: zoom").color(MUTED));
         });
     });
+    if let Some(l) = &view.loading {
+        ui.label(RichText::new(format!("Loading {l} ...")).color(MUTED));
+    }
     if let Some(e) = &view.error {
         ui.label(RichText::new(e).color(ERROR));
     }

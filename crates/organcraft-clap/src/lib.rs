@@ -41,6 +41,7 @@ mod engine;
 mod ext;
 #[cfg(windows)]
 mod gui;
+mod loader;
 mod params;
 mod plugin;
 
@@ -64,7 +65,10 @@ unsafe extern "C" fn entry_init(_plugin_path: *const c_char) -> bool {
     true
 }
 
-unsafe extern "C" fn entry_deinit() {}
+unsafe extern "C" fn entry_deinit() {
+    // No loader thread may outlive the library: the host may unload it next.
+    let _ = std::panic::catch_unwind(loader::join_all);
+}
 
 unsafe extern "C" fn entry_get_factory(factory_id: *const c_char) -> *const c_void {
     if factory_id.is_null() {

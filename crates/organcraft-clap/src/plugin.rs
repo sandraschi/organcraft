@@ -2,6 +2,7 @@
 
 use crate::engine::ClapOrganEngine;
 use crate::ext;
+use crate::loader::{Loader, Origin};
 use crate::params::{
     param_index, GuiMsg, N_PARAMS, PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL,
 };
@@ -24,7 +25,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -110,6 +111,32 @@ pub(crate) struct Plugin {
     /// parameter change is late by a block instead of lost. Only `process` and `params.flush`
     /// touch it, and the host never runs those two at once.
     pending: Mutex<Vec<RawEvent>>,
+    /// Decodes sample sets off the main and audio threads.
+    pub(crate) loader: Loader,
+    /// The host renders offline (`clap.render`): `process` may wait for a set to decode.
+    pub(crate) offline: AtomicBool,
+}
+
+/// The host pointer, for `request_callback` from the loader's thread.
+#[derive(Clone, Copy)]
+pub(crate) struct HostCallback(*const clap_host);
+
+// SAFETY: only `clap_host.request_callback` is called through it, which CLAP marks thread-safe.
+// The loader makes no call after `Loader::shutdown`, and `p_destroy` runs that before the
+// instance ends, while the host is still valid for it.
+unsafe impl Send for HostCallback {}
+
+impl HostCallback {
+    pub(crate) fn request(self) {
+        // SAFETY: valid host pointer (see above); null handled.
+        let Some(host) = (unsafe { self.0.as_ref() }) else {
+            return;
+        };
+        if let Some(f) = host.request_callback {
+            // SAFETY: thread-safe host callback with the host's own pointer.
+            unsafe { f(self.0) };
+        }
+    }
 }
 
 /// Room for one stashed host event (note, MIDI and parameter events are at most 56 bytes).
@@ -164,6 +191,8 @@ impl Plugin {
             editor: std::cell::RefCell::new(None),
             editor_zoom: Arc::new(AtomicU32::new(1.0f32.to_bits())),
             pending: Mutex::new(Vec::with_capacity(PENDING_EVENTS)),
+            loader: Loader::default(),
+            offline: AtomicBool::new(false),
         });
         let raw = Box::into_raw(boxed);
         // SAFETY: `raw` was just produced by `Box::into_raw`, so it is valid and unique.
@@ -171,6 +200,50 @@ impl Plugin {
             (*raw).clap.plugin_data = raw.cast();
             std::ptr::addr_of!((*raw).clap)
         }
+    }
+
+    pub(crate) fn host_callback(&self) -> HostCallback {
+        HostCallback(self.host)
+    }
+
+    /// Hand the set the engine wants to the loader (main thread). `false` if it wants none.
+    pub(crate) fn start_wanted(&self, engine: &mut ClapOrganEngine) -> bool {
+        let Some(path) = engine.take_wanted() else {
+            return false;
+        };
+        let cb = self.host_callback();
+        self.loader.start(
+            PathBuf::from(path),
+            engine.decode_rate(),
+            Origin::Project,
+            move || cb.request(),
+        );
+        true
+    }
+
+    /// Install a finished decode: on the main thread, or in `process` when rendering offline.
+    /// `true` if the organ changed.
+    pub(crate) fn install_finished(&self, engine: &mut ClapOrganEngine) -> bool {
+        let Some(f) = self.loader.take() else {
+            return false;
+        };
+        match f.result {
+            Ok(loaded) if engine.decode_rate() == f.rate => engine.install(&f.path, loaded),
+            Ok(_) => {
+                // The host changed the rate meanwhile: decode again at the new one.
+                let cb = self.host_callback();
+                self.loader
+                    .start(f.path, engine.decode_rate(), f.origin, move || cb.request());
+                return false;
+            }
+            Err(e) => engine.load_failed(
+                &f.path.display().to_string(),
+                f.origin == Origin::Project,
+                format!("Could not load {}: {e}", f.path.display()),
+            ),
+        }
+        self.sync_param_cache(engine);
+        true
     }
 
     pub(crate) fn sync_param_cache(&self, engine: &ClapOrganEngine) {
@@ -485,7 +558,10 @@ unsafe extern "C" fn p_destroy(p: *const clap_plugin) {
         };
         if !clap.plugin_data.is_null() {
             // SAFETY: `plugin_data` came from `Box::into_raw` in `Plugin::create`.
-            let _ = unsafe { Box::from_raw(clap.plugin_data.cast::<Plugin>()) };
+            let pl = unsafe { Box::from_raw(clap.plugin_data.cast::<Plugin>()) };
+            // No loader callback may reach the host for this instance from now on.
+            pl.loader.shutdown();
+            drop(pl);
         }
     }));
 }
@@ -505,14 +581,15 @@ unsafe extern "C" fn p_activate(
             return false;
         };
         engine.activate(sample_rate as f32);
-        if !engine.has_sampled_organ() {
+        if !engine.has_sampled_organ() && !engine.wants_set() && !pl.loader.is_loading() {
             if let Ok(env_path) = std::env::var("ORGANCRAFT_ORGAN") {
                 let p = Path::new(env_path.trim());
                 if !env_path.trim().is_empty() && organcraft_core::source::exists(p) {
-                    let _ = engine.load_organ_path(p);
+                    engine.want(env_path.trim().to_string());
                 }
             }
         }
+        pl.start_wanted(&mut engine);
         pl.sync_param_cache(&engine);
         true
     }))
@@ -594,6 +671,14 @@ unsafe extern "C" fn p_process(p: *const clap_plugin, process: *const clap_proce
             return CLAP_PROCESS_CONTINUE;
         };
 
+        if pl.offline.load(Ordering::Relaxed) {
+            // A bounce must not start with silence or the wrong instrument while the project's
+            // set decodes: offline, waiting here is allowed.
+            if pl.loader.is_loading() {
+                pl.loader.wait(Duration::from_secs(600));
+            }
+            pl.install_finished(&mut engine);
+        }
         pl.replay(&mut engine, out);
         pl.drain_gui(&mut engine, out);
         let mut cursor = 0usize;
@@ -631,7 +716,21 @@ unsafe extern "C" fn p_get_extension(_p: *const clap_plugin, id: *const c_char) 
     ext::lookup(unsafe { CStr::from_ptr(id) })
 }
 
-unsafe extern "C" fn p_main_thread(_p: *const clap_plugin) {}
+unsafe extern "C" fn p_main_thread(p: *const clap_plugin) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `p` is a live plug-in from `Plugin::create`.
+        let Some(pl) = (unsafe { this(p) }) else {
+            return;
+        };
+        let Ok(mut engine) = pl.engine.lock() else {
+            return;
+        };
+        if pl.install_finished(&mut engine) {
+            drop(engine);
+            pl.request_value_rescan();
+        }
+    }));
+}
 
 #[cfg(test)]
 mod tests {

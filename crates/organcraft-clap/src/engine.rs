@@ -54,6 +54,11 @@ pub struct ClapOrganEngine {
     /// `false` until the host first activates the plug-in: a project's set is decoded only then,
     /// at the host's sample rate, not first at a guessed rate and again at the real one.
     activated: bool,
+    /// The project's set, to be decoded off this thread (taken by the plug-in, see
+    /// [`crate::loader`]).
+    wanted: Option<String>,
+    /// Why the last decode failed, for the editor.
+    load_error: Option<String>,
 }
 
 impl ClapOrganEngine {
@@ -72,6 +77,8 @@ impl ClapOrganEngine {
             combos: None,
             gui_rx: None,
             activated: false,
+            wanted: None,
+            load_error: None,
         };
         eng.apply_state();
         eng
@@ -101,11 +108,51 @@ impl ClapOrganEngine {
             if let Some(path) = self.state.organ_path.clone() {
                 let p = Path::new(&path);
                 if organcraft_core::source::exists(p) {
-                    let _ = self.load_organ_path(p);
+                    self.want(path);
                 }
             }
         }
         self.apply_state();
+    }
+
+    /// Ask for the project's set at `path`: silence until the loader has decoded it (the
+    /// tonewheel voice would be the wrong instrument in a project made with this set).
+    pub fn want(&mut self, path: String) {
+        self.console.set_tonewheel_mode(false);
+        self.wanted = Some(path);
+    }
+
+    /// Whether the project's set is waiting to be handed to the loader.
+    pub fn wants_set(&self) -> bool {
+        self.wanted.is_some()
+    }
+
+    /// The project's set that should be decoded now, taken once.
+    pub fn take_wanted(&mut self) -> Option<String> {
+        self.wanted.take()
+    }
+
+    /// A decode of `path` failed: a project's set leaves the tonewheel voice playing and keeps
+    /// its path and registration in the state, so the project has them when the set is back.
+    pub fn load_failed(&mut self, path: &str, project: bool, error: String) {
+        if project {
+            self.reset_console();
+            self.state.organ_path = Some(path.to_string());
+        }
+        self.load_error = Some(error);
+    }
+
+    /// Why the last decode failed, until a set is installed.
+    pub fn load_error(&self) -> Option<&str> {
+        self.load_error.as_deref()
+    }
+
+    /// Tests: decode the wanted set here and now, as the loader and main thread would.
+    #[cfg(test)]
+    pub fn load_wanted_now(&mut self) {
+        if let Some(p) = self.wanted.take() {
+            self.load_organ_path(Path::new(&p)).unwrap();
+        }
     }
 
     /// A fresh console and renderer at the current rate: no organ, the tonewheel voice.
@@ -124,8 +171,10 @@ impl ClapOrganEngine {
         self.sample_rate as u32
     }
 
-    /// Load a GrandOrgue `.organ` file or `.orgue` package (main thread; decoding happens
+    /// Load a GrandOrgue `.organ` file or `.orgue` package here and now (tests; the plug-in
+    /// decodes on the loader's thread). Decoding happens
     /// without holding the console, so the audio thread keeps running).
+    #[cfg(test)]
     pub fn load_organ_path(&mut self, path: &Path) -> Result<(), String> {
         let loaded = organcraft_core::engine::load_organ(path, self.decode_rate())
             .map_err(|e| e.to_string())?;
@@ -137,6 +186,7 @@ impl ClapOrganEngine {
     /// decodes on its own time and holds the engine only for this.
     pub fn install(&mut self, path: &Path, loaded: organcraft_core::engine::LoadedOrgan) {
         let report = self.console.install(loaded);
+        self.load_error = None;
         let path_s = path.display().to_string();
         let saved = self.state.organ_path.as_deref() == Some(path_s.as_str())
             && (self.state.has_registration || !self.state.active_stops.is_empty());
@@ -154,6 +204,11 @@ impl ClapOrganEngine {
         self.state.organ_path = Some(path_s);
         if saved {
             self.restore_registration();
+        } else if let Some(&preset) =
+            Preset::ALL.get(usize::from(self.state.registration).wrapping_sub(1))
+        {
+            // The Registration parameter was set while the set was still decoding.
+            self.apply_preset(preset);
         } else {
             // Draw the app's Foundations registration so the organ sounds at once on every
             // keyboard and the pedal.
@@ -605,9 +660,13 @@ impl ClapOrganEngine {
                 // Not activated yet: `activate` decodes it once, at the host's rate.
                 if self.activated {
                     // A package organ is `set.orgue::Organ.organ`, not a file name itself.
-                    let p = Path::new(&path);
-                    let ok = organcraft_core::source::exists(p) && self.load_organ_path(p).is_ok();
-                    if !ok {
+                    if organcraft_core::source::exists(Path::new(&path)) {
+                        // Decoded by the loader; silence meanwhile, not the previous organ.
+                        if self.organ.is_some() {
+                            self.reset_console();
+                        }
+                        self.want(path);
+                    } else {
                         // Missing set: play the tonewheel voice, but keep the path and the saved
                         // registration in the state so the project still has them when the set
                         // is back.
@@ -816,6 +875,7 @@ mod tests {
         f.load_state_json(&saved).unwrap();
         assert!(!f.has_sampled_organ(), "decoded before activate");
         f.activate(SR);
+        f.load_wanted_now();
         assert_eq!(
             f.console()
                 .couplers()
