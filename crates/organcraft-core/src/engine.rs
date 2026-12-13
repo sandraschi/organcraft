@@ -83,7 +83,7 @@ enum Msg {
     },
 }
 
-/// Snapshot of the built-in Hammond tonewheel + Doppler Leslie state.
+/// Snapshot of the built-in tonewheel voice and rotary speaker state.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TonewheelState {
     pub enabled: bool,
@@ -521,12 +521,18 @@ fn own_switches(organ: &LoadedOrgan) -> Vec<Option<usize>> {
                     .unwrap_or_default()
             };
             let label = s.label.trim().to_lowercase();
-            let named = unique.iter().copied().find(|&r| {
-                let n = name(r);
-                !n.is_empty() && (label.starts_with(&n) || n.starts_with(&label))
-            });
-            // A switch named like the stop is its knob; otherwise only a single candidate is
-            // taken, so a stop with two private switches keeps the old behaviour.
+            // A switch named like the stop is its knob, even when other stops use it too (sets
+            // wire a "stopknob noise" stop to the same knob switch, as the Burea choir organ does).
+            // Otherwise only a single private switch is taken, so a stop with two private
+            // switches keeps the old behaviour.
+            let named = refs(s)
+                .into_iter()
+                .filter_map(|r| r.checked_sub(1).map(|r| r as usize))
+                .filter(|&r| r < organ.def.switch_defaults.len())
+                .find(|&r| {
+                    let n = name(r);
+                    !n.is_empty() && (label.starts_with(&n) || n.starts_with(&label))
+                });
             named.or_else(|| (unique.len() == 1).then(|| unique[0]))
         })
         .collect()
@@ -1687,12 +1693,12 @@ impl Console {
         let _ = c.midi_map.save(&crate::midi_map::MidiMap::default_path());
     }
 
-    /// Snapshot of the built-in Hammond tonewheel + Doppler Leslie state.
+    /// Snapshot of the built-in tonewheel voice and rotary speaker state.
     pub fn tonewheel_state(&self) -> TonewheelState {
         lock(&self.control).tonewheel.clone()
     }
 
-    /// Enable or disable the built-in Hammond tonewheel + Doppler Leslie synth.
+    /// Switch the built-in tonewheel voice and rotary speaker on or off.
     pub fn set_tonewheel_mode(&self, enabled: bool) {
         let mut c = lock(&self.control);
         c.tonewheel.enabled = enabled;
@@ -1712,14 +1718,14 @@ impl Console {
         }
     }
 
-    /// Switch Leslie rotary cabinet speed (`true` = fast, `false` = slow).
+    /// Switch the rotary speaker's speed (`true` = fast, `false` = slow).
     pub fn set_tonewheel_rotary(&self, fast: bool) {
         let mut c = lock(&self.control);
         c.tonewheel.rotary_fast = fast;
         c.push(Msg::TwRotary(fast));
     }
 
-    /// Configure B3 single-trigger harmonic percussion.
+    /// Configure single-trigger harmonic percussion.
     pub fn set_tonewheel_percussion(&self, on: bool, third: bool, fast: bool) {
         let mut c = lock(&self.control);
         c.tonewheel.perc_on = on;

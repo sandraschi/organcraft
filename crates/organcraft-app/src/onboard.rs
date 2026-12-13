@@ -7,8 +7,11 @@ use crate::music::note;
 use crate::skins::Skin;
 use crate::{library, OrganCraftApp, Page};
 use eframe::egui::{self, RichText};
+use organcraft_core::starter;
 use serde_json::json;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 pub(crate) const STEPS: [&str; 5] = [
@@ -19,19 +22,140 @@ pub(crate) const STEPS: [&str; 5] = [
     "A quick tour",
 ];
 
-/// Free sets to start with: (name, maker, page).
-const STARTER_SETS: [(&str, &str, &str); 2] = [
-    (
-        "Pite\u{e5} School of Music (3 manuals and pedal, an Extended 61-stop version included)",
-        "Lars Palo",
-        "http://familjenpalo.se/vpo/pitea-mhs/",
-    ),
-    (
-        "Bure\u{e5} Funeral Chapel (1 manual, small and quick to load)",
-        "Lars Palo",
-        "http://familjenpalo.se/vpo/burea-funeral-chapel/",
-    ),
-];
+/// A starter organ downloading on a worker thread.
+pub(crate) struct StarterDownload {
+    pub name: &'static str,
+    pub done: Arc<AtomicU64>,
+    pub total: Arc<AtomicU64>,
+    pub cancel: Arc<AtomicBool>,
+    rx: mpsc::Receiver<Result<PathBuf, String>>,
+}
+
+/// Start downloading starter `id` (one at a time).
+pub(crate) fn start_starter(app: &mut OrganCraftApp, id: &str) {
+    if app.starter.is_some() {
+        return;
+    }
+    let Some(s) = starter::find(id) else {
+        return;
+    };
+    let (done, total, cancel) = (
+        Arc::new(AtomicU64::new(0)),
+        Arc::new(AtomicU64::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, rx) = mpsc::channel();
+    let (d, t, c) = (Arc::clone(&done), Arc::clone(&total), Arc::clone(&cancel));
+    let sid = s.id;
+    let spawned = std::thread::Builder::new()
+        .name("starter-download".into())
+        .spawn(move || {
+            let _ = tx.send(starter::install(sid, &d, &t, &c).map_err(|e| e.to_string()));
+        });
+    if spawned.is_err() {
+        app.error = Some("Could not start the download.".into());
+        return;
+    }
+    app.starter = Some(StarterDownload {
+        name: s.name,
+        done,
+        total,
+        cancel,
+        rx,
+    });
+}
+
+/// Finish a download: rescan, then load the new organ.
+fn poll_starter(app: &mut OrganCraftApp, ctx: &egui::Context) {
+    let Some(dl) = &app.starter else {
+        return;
+    };
+    match dl.rx.try_recv() {
+        Err(mpsc::TryRecvError::Empty) => {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        Err(mpsc::TryRecvError::Disconnected) => {
+            app.starter = None;
+            app.error = Some("The download stopped unexpectedly.".into());
+        }
+        Ok(Err(e)) => {
+            app.starter = None;
+            if !e.contains("cancelled") {
+                app.error = Some(e);
+            }
+        }
+        Ok(Ok(file)) => {
+            app.starter = None;
+            app.library = library::scan_all(&app.settings.extra_folders);
+            let entry = app
+                .library
+                .iter()
+                .find(|e| {
+                    e.path
+                        .to_string_lossy()
+                        .starts_with(&*file.to_string_lossy())
+                })
+                .map(|e| e.path.clone());
+            app.begin_load(&entry.unwrap_or(file));
+        }
+    }
+}
+
+/// The starter organs with an Install button each, or the download under way.
+pub(crate) fn starter_list(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
+    if let Some(dl) = &app.starter {
+        let (done, total) = (
+            dl.done.load(Ordering::Relaxed),
+            dl.total.load(Ordering::Relaxed),
+        );
+        ui.horizontal(|ui| {
+            ui.spinner();
+            let mb = |b: u64| b as f64 / 1_048_576.0;
+            let text = if total > 0 {
+                format!(
+                    "Downloading {}: {:.0} of {:.0} MB",
+                    dl.name,
+                    mb(done),
+                    mb(total)
+                )
+            } else {
+                format!("Downloading {}: {:.0} MB", dl.name, mb(done))
+            };
+            ui.label(RichText::new(text).size(16.0).color(skin.text));
+            if ui.button("Cancel").clicked() {
+                dl.cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        if total > 0 {
+            ui.add(egui::ProgressBar::new(done as f32 / total as f32).desired_width(420.0));
+        }
+        return;
+    }
+    let mut start = None;
+    for s in &starter::STARTERS {
+        ui.horizontal_wrapped(|ui| {
+            match starter::installed(s) {
+                Some(_) => {
+                    ui.label(RichText::new("Installed").color(skin.accent).strong());
+                }
+                None => {
+                    if ui
+                        .button(RichText::new(format!("Install ({} MB)", s.megabytes)).size(15.0))
+                        .on_hover_text("Downloads the set from its maker's server into GrandOrgue\\packages and loads it")
+                        .clicked()
+                    {
+                        start = Some(s.id);
+                    }
+                }
+            }
+            ui.hyperlink_to(RichText::new(s.name).size(16.0), s.page);
+            note(ui, skin, &format!("by {}, {}. {}", s.maker, s.licence, s.about));
+        });
+    }
+    if let Some(id) = start {
+        start_starter(app, id);
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Onboard {
@@ -79,6 +203,7 @@ pub(crate) fn tick(app: &mut OrganCraftApp, ctx: &egui::Context) {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
+    poll_starter(app, ctx);
 }
 
 pub(crate) fn wizard(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin, acts: &mut Vec<Act>) {
@@ -181,18 +306,13 @@ fn organs(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin, acts: &mut Ve
         body(
             ui,
             skin,
-            "No organs found yet. OrganCraft plays sample sets in the GrandOrgue format (.organ files and .orgue packages); none comes with it. These two are free, well made and a good start:",
+            "No organs found yet. Until you add one, the built-in tonewheel voice plays: press a key on your MIDI keyboard or on the Console. OrganCraft plays pipe organs recorded pipe by pipe (GrandOrgue sample sets); these two are free, made by Lars Palo, and install with one click:",
         );
-        for (name, maker, url) in STARTER_SETS {
-            ui.horizontal_wrapped(|ui| {
-                ui.hyperlink_to(RichText::new(name).size(16.0), url);
-                note(ui, skin, &format!("by {maker}, CC BY-SA"));
-            });
-        }
+        starter_list(ui, app, skin);
         note(
             ui,
             skin,
-            "Download one from its maker's page and put it in %USERPROFILE%\\GrandOrgue\\organs (unpacked) or ...\\packages (.orgue), or in any folder you add below. Find Organs (F7) lists 29 sets, free ones first.",
+            "Other sets: download from the maker's page and put them in %USERPROFILE%\\GrandOrgue\\organs (unpacked) or ...\\packages (.orgue), or in any folder you add below. Find Organs (F7) lists 29 sets, free ones first.",
         );
     } else {
         body(

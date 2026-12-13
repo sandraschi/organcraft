@@ -93,6 +93,7 @@ const READ_ONLY: &[&str] = &[
     "player.status",
     "music.catalogue",
     "organs.catalogue",
+    "organs.starters",
     "registration.presets",
     "registration.preview",
     "demo.list",
@@ -229,16 +230,16 @@ const CATALOG: &[CommandSpec] = &[
         ("cancel", "boolean", false, "If true, cancel any armed MIDI learn."),
     ] },
     CommandSpec { id: "midi.map_clear", label: "Clear all learned MIDI CC bindings.", needs_organ: false, params: &[] },
-    CommandSpec { id: "tonewheel.state", label: "Current state of the built-in Hammond tonewheel + Doppler Leslie synth.", needs_organ: false, params: &[] },
-    CommandSpec { id: "tonewheel.mode", label: "Enable or disable the built-in Hammond tonewheel + Doppler Leslie synth (works with or without a pipe organ loaded).", needs_organ: false, params: &[ON] },
+    CommandSpec { id: "tonewheel.state", label: "Current state of the built-in tonewheel organ voice and its rotary speaker.", needs_organ: false, params: &[] },
+    CommandSpec { id: "tonewheel.mode", label: "Switch the built-in tonewheel organ voice with its rotary speaker on or off (works with or without a pipe organ loaded; on at start when no organ is loaded).", needs_organ: false, params: &[ON] },
     CommandSpec { id: "tonewheel.drawbar", label: "Set one tonewheel drawbar (index 0..8 for 16' to 1', position 0..8).", needs_organ: false, params: &[
         INDEX,
         ("position", "integer", true, "Drawbar position 0 (in) to 8 (full out)."),
     ] },
-    CommandSpec { id: "tonewheel.rotary", label: "Switch Leslie rotary cabinet speed (fast = true, slow = false).", needs_organ: false, params: &[
+    CommandSpec { id: "tonewheel.rotary", label: "Switch the rotary speaker's speed (fast = true, slow = false).", needs_organ: false, params: &[
         ("fast", "boolean", true, "True for fast tremolo rotor, false for slow chorale."),
     ] },
-    CommandSpec { id: "tonewheel.percussion", label: "Configure B3 single-trigger harmonic percussion (2nd or 3rd harmonic, fast or slow decay).", needs_organ: false, params: &[
+    CommandSpec { id: "tonewheel.percussion", label: "Configure the tonewheel voice's single-trigger harmonic percussion (2nd or 3rd harmonic, fast or slow decay).", needs_organ: false, params: &[
         ON,
         ("third", "boolean", false, "True for 3rd harmonic, false for 2nd (default false)."),
         ("fast", "boolean", false, "True for fast decay, false for slow (default true)."),
@@ -365,6 +366,10 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "music.download", label: "Download a Mutopia piece into the MIDI library (a zipped set becomes one entry per movement).", needs_organ: false, params: &[
         ("mutopia_id", "integer", true, "Piece id from music.catalogue."),
+    ] },
+    CommandSpec { id: "organs.starters", label: "Free starter organs OrganCraft can install with one download (one .orgue package each, from the maker's own server), with licence and whether each is installed.", needs_organ: false, params: &[] },
+    CommandSpec { id: "organs.install_starter", label: "Download one starter organ from its maker's server into the GrandOrgue packages folder (several hundred MB to 1 GB; waits until done). Only the listed sets can be installed.", needs_organ: false, params: &[
+        ("id", "string", true, "Starter id from organs.starters, e.g. burea-choir."),
     ] },
     CommandSpec { id: "organs.catalogue", label: "Sample sets and where their makers offer them: free, demo, or commercial ODFs. Opens nothing, downloads nothing.", needs_organ: false, params: &[
         QUERY,
@@ -1781,6 +1786,27 @@ impl Session {
                 Ok(
                     json!({ "source": cat.source, "policy": cat.policy, "matches": found.len(), "sets": found }),
                 )
+            }
+            "organs.starters" => Ok(json!({
+                "folder": crate::starter::packages_dir().ok(),
+                "starters": crate::starter::STARTERS.iter().map(|s| json!({
+                    "id": s.id,
+                    "name": s.name,
+                    "maker": s.maker,
+                    "licence": s.licence,
+                    "page": s.page,
+                    "megabytes": s.megabytes,
+                    "about": s.about,
+                    "installed": crate::starter::installed(s),
+                })).collect::<Vec<_>>(),
+            })),
+            "organs.install_starter" => {
+                use std::sync::atomic::{AtomicBool, AtomicU64};
+                let id = p_str(p, "id")?;
+                let (done, total, cancel) =
+                    (AtomicU64::new(0), AtomicU64::new(0), AtomicBool::new(false));
+                let path = crate::starter::install(id, &done, &total, &cancel)?;
+                Ok(json!({ "installed": path, "bytes": done.into_inner() }))
             }
             "registration.presets" => Ok(presets_json()),
             "organcraft.skill_list" => Ok(serde_json::to_value(crate::skills::all())?),

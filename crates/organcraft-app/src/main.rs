@@ -196,6 +196,11 @@ pub(crate) struct OrganCraftApp {
     pub path_input: String,
     pub focus_path_input: bool,
     pub folder_input: String,
+    /// The tonewheel voice was switched on because no organ was there at start, so the first
+    /// key press makes a sound; it goes off again when an organ loads.
+    pub tonewheel_auto: bool,
+    /// A starter organ being downloaded (Welcome and the Library offer them).
+    pub starter: Option<onboard::StarterDownload>,
     pub midi_seen: Vec<u64>,
     pub midi_flash: Vec<f32>,
     pub page: Page,
@@ -248,6 +253,8 @@ impl OrganCraftApp {
             path_input: String::new(),
             focus_path_input: false,
             folder_input: String::new(),
+            tonewheel_auto: false,
+            starter: None,
             midi_seen: Vec::new(),
             midi_flash: Vec::new(),
             page: Page::Console,
@@ -343,6 +350,9 @@ impl OrganCraftApp {
         self.settings.recent.truncate(8);
         self.settings.last_organ = Some(path);
         self.save_settings();
+        if std::mem::take(&mut self.tonewheel_auto) {
+            self.exec("tonewheel.mode", &json!({ "on": false }));
+        }
         if std::mem::take(&mut self.all_stops_after_load) {
             self.exec("stop.set_all", &json!({ "on": true }));
         }
@@ -1053,6 +1063,8 @@ impl OrganCraftApp {
                     );
                 }
                 Act::TwMode(on) => {
+                    // Switched by hand: an organ loading later leaves it as it is.
+                    self.tonewheel_auto = false;
                     self.exec("tonewheel.mode", &json!({ "on": on }));
                 }
                 Act::TwDrawbar(i, pos) => {
@@ -1328,10 +1340,18 @@ fn main() -> eframe::Result<()> {
         app.page = p;
         app.onboard.open = false;
     }
+    let mut loading = false;
     if let Some(path) = organ.or_else(|| app.settings.last_organ.clone()) {
         if organcraft_core::source::exists(&path) {
             app.begin_load(&path);
+            loading = true;
         }
+    }
+    if !loading {
+        // No organ yet: the built-in tonewheel voice plays, so a key on a MIDI keyboard or on
+        // the screen makes a sound from the first minute.
+        app.exec("tonewheel.mode", &json!({ "on": true }));
+        app.tonewheel_auto = true;
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

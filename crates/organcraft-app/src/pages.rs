@@ -66,8 +66,10 @@ pub(crate) fn library(
         note(
             ui,
             skin,
-            r"No organs found. Put sets under GrandOrgue\organs or GrandOrgue\packages in your user folder, or add a folder in Settings > Library.",
+            r"No organs found. Until you add one, the built-in tonewheel voice plays. Install a free starter organ here, or put sets under GrandOrgue\organs or GrandOrgue\packages in your user folder, or add a folder in Settings > Library.",
         );
+        ui.add_space(6.0);
+        crate::onboard::starter_list(ui, app, skin);
         return;
     }
     let filter = app.library_filter.to_lowercase();

@@ -34,6 +34,7 @@ pub mod sheet;
 pub mod skills;
 pub mod source;
 pub mod speech;
+pub mod starter;
 pub mod voice;
 
 use organcraft_odf::{odf, riff, temperament};

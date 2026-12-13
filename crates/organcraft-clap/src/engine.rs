@@ -8,6 +8,8 @@
 //! notes play the built-in 9-drawbar tonewheel voice and rotary cabinet so the plug-in sounds in
 //! any DAW at once.
 
+#![forbid(unsafe_code)]
+
 use crate::params::{
     param_def, GuiMsg, PluginState, N_PARAMS, PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
     PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH,
@@ -742,6 +744,19 @@ mod tests {
                 "[Switch001]\nName=Introduction\nDefaultToEngaged=Y\n\
                  [Switch002]\nName=Flute 8\nDefaultToEngaged=N\n",
             );
+            // A "stopknob noise" stop on the same knob switch, as real sets wire them: the knob
+            // switch is then no longer private to the flute.
+            odf = odf.replace(
+                "NumberOfStops=1\n\
+            Stop001=002\n",
+                "NumberOfStops=2\nStop001=002\nStop002=003\n",
+            );
+            odf.push_str(
+                "[Stop003]\nName=Flute stopknob noise\nFunction=And\nSwitchCount=2\n\
+                 Switch001=001\nSwitch002=002\nNumberOfLogicalPipes=2\n\
+                 FirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=2\n\
+                 Pipe001=pipes\\s60.wav\nPipe002=pipes\\s61.wav\n",
+            );
         }
         let path = dir.join("Test.organ");
         std::fs::write(&path, odf).unwrap();
@@ -975,9 +990,10 @@ mod tests {
         };
         let mut e = ClapOrganEngine::new(SR);
         e.load_organ_path(Path::new(&path)).unwrap();
-        e.note_on(1, 60, 1.0);
+        // Channel 1 (the first keyboard) is there on every organ.
+        e.note_on(0, 60, 1.0);
         assert!(rms(&mut e, 9600) > 1e-3, "default registration is silent");
-        e.note_off(1, 60);
+        e.note_off(0, 60);
         e.console().set_all_stops(true);
         for i in 0..e.console().couplers().len() {
             e.console().set_coupler(i, true);
@@ -1000,7 +1016,8 @@ mod tests {
         let dropped = e.console().dropped_messages();
         eprintln!("{peak_voices} voices, {dropped} dropped: {secs} s of audio in {took:.2} s");
         assert_eq!(dropped, 0, "messages to the renderer were dropped");
-        assert!(peak_voices > 200, "only {peak_voices} voices");
+        // Pitea gives about 930, the small Burea choir organ about 120.
+        assert!(peak_voices > 100, "only {peak_voices} voices");
         assert!(took < secs, "slower than real time: {took} s for {secs} s");
     }
 }
