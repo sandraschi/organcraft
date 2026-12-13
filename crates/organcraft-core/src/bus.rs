@@ -231,6 +231,7 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "midi.map_clear", label: "Clear all learned MIDI CC bindings.", needs_organ: false, params: &[] },
     CommandSpec { id: "tonewheel.state", label: "Current state of the built-in tonewheel organ voice and its rotary speaker.", needs_organ: false, params: &[] },
+    CommandSpec { id: "tonewheel.key", label: "Press or release a key of the built-in tonewheel voice (no organ needed; switch the voice on with tonewheel.mode).", needs_organ: false, params: &[NOTE, ON] },
     CommandSpec { id: "tonewheel.mode", label: "Switch the built-in tonewheel organ voice with its rotary speaker on or off (works with or without a pipe organ loaded; on at start when no organ is loaded).", needs_organ: false, params: &[ON] },
     CommandSpec { id: "tonewheel.drawbar", label: "Set one tonewheel drawbar (index 0..8 for 16' to 1', position 0..8).", needs_organ: false, params: &[
         INDEX,
@@ -1335,6 +1336,18 @@ impl Session {
                     .map(|e| e.tonewheel_state())
                     .unwrap_or_default();
                 Ok(serde_json::to_value(st)?)
+            }
+            "tonewheel.key" => {
+                let note = p_note(p, "note")?;
+                let down = p_bool(p, "on")?;
+                let e = self.start_engine()?;
+                // Channel 1 note on or off: with no organ only the tonewheel voice answers.
+                e.midi(&[
+                    if down { 0x90 } else { 0x80 },
+                    note,
+                    if down { 100 } else { 0 },
+                ]);
+                Ok(json!({ "note": note, "down": down, "tonewheel": e.tonewheel_state().enabled }))
             }
             "tonewheel.mode" => {
                 let on = p_bool(p, "on")?;

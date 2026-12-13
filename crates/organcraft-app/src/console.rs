@@ -708,7 +708,12 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
 }
 
 /// Compact Tuning, Church Reverb preset, and Tonewheel (drawbars + rotary speaker) bar.
-fn tuning_and_tonewheel_bar(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
+pub(crate) fn tuning_and_tonewheel_bar(
+    ui: &mut egui::Ui,
+    skin: &Skin,
+    snap: &Snapshot,
+    acts: &mut Vec<Act>,
+) {
     ui.horizontal_wrapped(|ui| {
         ui.label(
             egui::RichText::new("TUNING")

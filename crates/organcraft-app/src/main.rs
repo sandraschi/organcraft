@@ -199,6 +199,8 @@ pub(crate) struct OrganCraftApp {
     /// The tonewheel voice was switched on because no organ was there at start, so the first
     /// key press makes a sound; it goes off again when an organ loads.
     pub tonewheel_auto: bool,
+    /// A key of the tonewheel keyboard held with the mouse while no organ is loaded.
+    tw_mouse_key: Option<u8>,
     /// A starter organ being downloaded (Welcome and the Library offer them).
     pub starter: Option<onboard::StarterDownload>,
     pub midi_seen: Vec<u64>,
@@ -254,6 +256,7 @@ impl OrganCraftApp {
             focus_path_input: false,
             folder_input: String::new(),
             tonewheel_auto: false,
+            tw_mouse_key: None,
             starter: None,
             midi_seen: Vec::new(),
             midi_flash: Vec::new(),
@@ -1150,7 +1153,7 @@ impl OrganCraftApp {
             ui.colored_label(shell::ERROR, err);
         }
         let Some(r) = self.report.clone() else {
-            ui.add_space(40.0);
+            ui.add_space(24.0);
             ui.label(
                 egui::RichText::new("No organ is loaded.")
                     .color(skin.text)
@@ -1159,6 +1162,41 @@ impl OrganCraftApp {
             ui.add_space(8.0);
             if ui.button("Open the Library (F3)").clicked() {
                 self.page = Page::Library;
+            }
+            // The built-in tonewheel voice plays without an organ: its drawbars and a keyboard
+            // to click, so the first minute already makes music.
+            ui.add_space(16.0);
+            if snap.tw_enabled {
+                ui.label(
+                    egui::RichText::new(
+                        "Meanwhile the built-in tonewheel organ plays: press keys on your MIDI keyboard or click them below.",
+                    )
+                    .color(skin.text)
+                    .size(16.0),
+                );
+            } else {
+                ui.label(
+                    egui::RichText::new(
+                        "Switch on the tonewheel organ to play without a pipe organ.",
+                    )
+                    .color(skin.muted)
+                    .size(15.0),
+                );
+            }
+            console::tuning_and_tonewheel_bar(ui, skin, snap, acts);
+            if snap.tw_enabled {
+                ui.add_space(10.0);
+                let held: Vec<u8> = self.tw_mouse_key.into_iter().collect();
+                let pressed = console::keyboard(ui, skin, 36, 49, false, &held);
+                if pressed != self.tw_mouse_key {
+                    if let Some(n) = self.tw_mouse_key {
+                        self.exec("tonewheel.key", &json!({ "note": n, "on": false }));
+                    }
+                    if let Some(n) = pressed {
+                        self.exec("tonewheel.key", &json!({ "note": n, "on": true }));
+                    }
+                    self.tw_mouse_key = pressed;
+                }
             }
             return None;
         };
