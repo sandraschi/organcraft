@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OrganCraft
+GenericName=Virtual pipe organ
+Comment=Play GrandOrgue-format pipe organ sample sets
+Exec=organcraft %f
+Icon=dev.sandraschi.organcraft
+Terminal=false
+Categories=Audio;Music;AudioVideo;
+Keywords=organ;pipe organ;GrandOrgue;MIDI;
+StartupWMClass=organcraft

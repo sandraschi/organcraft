@@ -1,0 +1,45 @@
+name: checksums
+
+# One SHA256SUMS.txt over every asset of a release, whichever machine built it. Called by
+# release.yml after the macOS and Linux packages are up, and by scripts/release.ps1 after the
+# Windows assets are up (gh workflow run checksums.yml -f tag=vX.Y.Z); the later run covers
+# everything. Removes the old per-platform SHA256SUMS-macos-linux.txt if a release has one.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v0.4.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sums:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download every asset, write SHA256SUMS.txt, upload it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --clobber
+          rm -f SHA256SUMS.txt SHA256SUMS-macos-linux.txt
+          sha256sum * | sort -k2 > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+          gh release upload "$TAG" ../SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for n in $names; do
+            if [ "$n" = "SHA256SUMS-macos-linux.txt" ]; then
+              gh release delete-asset "$TAG" SHA256SUMS-macos-linux.txt --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done

@@ -197,7 +197,8 @@ if ($cfg.LauncherZip) {
     $za = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in Get-ChildItem $zdir -Recurse -File) {
-            $entry = $zipRoot + '/' + $file.FullName.Substring($zdir.Length + 1).Replace('\', '/')
+            # Flat: organcraft.exe at the top level of the zip, no root folder (beta checklist).
+            $entry = $file.FullName.Substring($zdir.Length + 1).Replace('\', '/')
             $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $file.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal)
         }
     } finally { $za.Dispose() }
@@ -239,6 +240,9 @@ if ($Publish) {
     git push origin $Tag; Need $LASTEXITCODE 'git push tag'
     gh release create $Tag --title "$Name $Tag" --notes-file $latest; Need $LASTEXITCODE 'gh release create'
     foreach ($a in $assets) { gh release upload $Tag $a --clobber; Need $LASTEXITCODE "upload $(Split-Path -Leaf $a)" }
+    # One SHA256SUMS.txt over every asset, Windows, macOS and Linux: the checksums workflow
+    # rewrites it from the release itself (release.yml runs it too when its packages are up).
+    gh workflow run checksums.yml -f tag=$Tag; Need $LASTEXITCODE 'gh workflow run checksums.yml'
     Write-Ok "$($cfg.Repository)/releases/tag/$Tag"
 } else {
     Write-Phase 'Done (not published)'

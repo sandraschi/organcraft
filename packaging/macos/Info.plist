@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>OrganCraft</string>
+  <key>CFBundleDisplayName</key><string>OrganCraft</string>
+  <key>CFBundleIdentifier</key><string>dev.sandraschi.organcraft</string>
+  <key>CFBundleExecutable</key><string>organcraft</string>
+  <key>CFBundleIconFile</key><string>organcraft</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>OrganCraft records organ pipes, and listens when you talk with the assistant's voice.</string>
+  <key>NSHumanReadableCopyright</key><string>Sandra Schipal and the OrganCraft contributors, MIT OR Apache-2.0</string>
+</dict>
+</plist>

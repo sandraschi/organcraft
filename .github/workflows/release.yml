@@ -1,9 +1,15 @@
 name: release
 
-# macOS and Linux binaries for a release. The Windows assets (exes, per-user setup, mcpb,
-# OrganCraft.clap) are built and uploaded by scripts/release.ps1 on Windows; this workflow adds
-# the other two platforms to the same GitHub release when a tag is pushed, or builds them as
-# workflow artifacts when run by hand. Plain executables, no archives.
+# macOS and Linux packages for a release. The Windows assets (exes, the per-user setup, the
+# launcher zip, the mcpb bundle, OrganCraft.clap) are built and uploaded by scripts/release.ps1
+# on Windows; this workflow adds the other two platforms to the same GitHub release when a tag
+# is pushed, then writes one SHA256SUMS.txt over every asset of the release (checksums.yml).
+# Run by hand (workflow_dispatch) it builds the packages as workflow artifacts only.
+#
+# Linux: organcraft-<ver>-linux-x64.tar.gz (bin/ and share/ layout) and an AppImage.
+# macOS: organcraft-<ver>-macos-arm64.tar.gz (same layout) and a .dmg holding OrganCraft.app.
+# Bundle id everywhere: dev.sandraschi.organcraft. Not signed or notarised yet: on macOS, open
+# the app with right-click > Open the first time.
 
 on:
   push:
@@ -20,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: linux-x64
           - os: macos-latest
             target: macos-arm64
@@ -30,15 +36,75 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux desktop, audio and MIDI libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libgtk-3-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libgtk-3-dev desktop-file-utils appstream
       - name: Build release binaries
         run: cargo build --release -p organcraft-app -p organcraft-mcp
-      - name: Stage release assets
+      - name: Version
+        id: v
         shell: bash
         run: |
-          mkdir -p dist
-          cp target/release/organcraft "dist/organcraft-${{ matrix.target }}"
-          cp target/release/organcraft-mcp "dist/organcraft-mcp-${{ matrix.target }}"
+          v=$(sed -n -E 's/^version *= *"([^"]+)".*/\1/p' Cargo.toml | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "stem=organcraft-$v-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+      - name: tar.gz (bin/ and share/)
+        shell: bash
+        run: |
+          set -euo pipefail
+          stem="${{ steps.v.outputs.stem }}"
+          root="stage/$stem"
+          mkdir -p "$root/bin" "$root/share/doc/organcraft" dist
+          cp target/release/organcraft target/release/organcraft-mcp "$root/bin/"
+          cp README.md PRIVACY.md LICENSE-MIT LICENSE-APACHE NOTICE "$root/share/doc/organcraft/"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            mkdir -p "$root/share/applications" "$root/share/icons/hicolor/256x256/apps" "$root/share/metainfo"
+            cp packaging/linux/dev.sandraschi.organcraft.desktop "$root/share/applications/"
+            cp packaging/linux/dev.sandraschi.organcraft.metainfo.xml "$root/share/metainfo/"
+            cp assets/icon.png "$root/share/icons/hicolor/256x256/apps/dev.sandraschi.organcraft.png"
+            desktop-file-validate "$root/share/applications/dev.sandraschi.organcraft.desktop"
+            appstreamcli validate --no-net --explain "$root/share/metainfo/dev.sandraschi.organcraft.metainfo.xml" || true
+          fi
+          tar -C stage -czf "dist/$stem.tar.gz" "$stem"
+          tar -tzf "dist/$stem.tar.gz"
+      - name: AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="${{ steps.v.outputs.version }}"
+          app=AppDir
+          mkdir -p "$app/usr/bin" "$app/usr/share/applications" "$app/usr/share/icons/hicolor/256x256/apps" "$app/usr/share/metainfo"
+          cp target/release/organcraft target/release/organcraft-mcp "$app/usr/bin/"
+          cp packaging/linux/dev.sandraschi.organcraft.desktop "$app/usr/share/applications/"
+          cp packaging/linux/dev.sandraschi.organcraft.desktop "$app/"
+          cp packaging/linux/dev.sandraschi.organcraft.metainfo.xml "$app/usr/share/metainfo/dev.sandraschi.organcraft.appdata.xml"
+          cp assets/icon.png "$app/usr/share/icons/hicolor/256x256/apps/dev.sandraschi.organcraft.png"
+          cp assets/icon.png "$app/dev.sandraschi.organcraft.png"
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/organcraft" "$@"\n' > "$app/AppRun"
+          chmod +x "$app/AppRun"
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool "$app" "dist/organcraft-$v-linux-x86_64.AppImage"
+          ls -la dist
+      - name: macOS app and dmg (unsigned)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="${{ steps.v.outputs.version }}"
+          app="dmgroot/OrganCraft.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/release/organcraft target/release/organcraft-mcp "$app/Contents/MacOS/"
+          sed "s/__VERSION__/$v/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          plutil -lint "$app/Contents/Info.plist"
+          mkdir -p organcraft.iconset
+          for s in 16 32 64 128 256; do sips -z $s $s assets/icon.png --out "organcraft.iconset/icon_${s}x${s}.png" >/dev/null; done
+          for s in 16 32 64 128; do d=$((s*2)); sips -z $d $d assets/icon.png --out "organcraft.iconset/icon_${s}x${s}@2x.png" >/dev/null; done
+          iconutil -c icns organcraft.iconset -o "$app/Contents/Resources/organcraft.icns"
+          cp README.md PRIVACY.md dmgroot/
+          ln -s /Applications dmgroot/Applications
+          hdiutil create -volname "OrganCraft $v" -srcfolder dmgroot -ov -format UDZO "dist/organcraft-$v-macos-arm64.dmg"
+          hdiutil imageinfo "dist/organcraft-$v-macos-arm64.dmg" | head -5
+          ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: organcraft-${{ matrix.target }}
@@ -53,10 +119,14 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Checksums for these assets
-        working-directory: artifacts
-        run: sha256sum * > SHA256SUMS-macos-linux.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
           draft: false
+
+  checksums:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/checksums.yml
+    with:
+      tag: ${{ github.ref_name }}

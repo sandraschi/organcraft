@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.sandraschi.organcraft</id>
+  <name>OrganCraft</name>
+  <summary>Virtual pipe organ for GrandOrgue-format sample sets</summary>
+  <developer id="dev.sandraschi">
+    <name>Sandra Schipal</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <url type="homepage">https://github.com/sandraschi/organcraft</url>
+  <url type="bugtracker">https://github.com/sandraschi/organcraft/issues</url>
+  <description>
+    <p>OrganCraft plays pipe organ sample sets in the GrandOrgue organ definition format from a
+    MIDI keyboard, the mouse or a MIDI file, with a console of drawknobs, keyboards and a
+    pedalboard, a score that follows the music, and a built-in tonewheel organ that plays
+    before any sample set is installed. Written in Rust; not affiliated with the GrandOrgue
+    project.</p>
+  </description>
+  <launchable type="desktop-id">dev.sandraschi.organcraft.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+</component>
