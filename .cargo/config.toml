@@ -1,0 +1,4 @@
+# `cargo xtask <task>` (ci, assets, layers, wasm, deny, version, ico): the repository's own
+# task runner in xtask/, so a fresh clone needs nothing installed beyond Rust.
+[alias]
+xtask = "run --package xtask --quiet --"
