@@ -99,3 +99,66 @@
 - **Email** in the form.
 - **Submit** the four-field form at https://getartcraft.com/beta.
 
+## Sandra's checklist from the 2026-12-13 review (state on 2026-12-14)
+
+1. **Windows package.** Done: the launcher zip has `organcraft.exe` at the top level, with no
+   root folder (checked in a dry run of `scripts/release.ps1`). The per-user setup stays as an
+   extra. No MSI: the WiX toolset is not installed on Goliath.
+2. **Linux and macOS packages.** Built by `release.yml` in a workflow_dispatch run on 2026-12-14
+   (artifacts only):
+   - `organcraft-0.3.0-linux-x64.tar.gz` (bin/ and share/ with desktop file, metainfo and icon)
+     and `organcraft-0.3.0-linux-x86_64.AppImage`;
+   - `organcraft-0.3.0-macos-arm64.tar.gz` and `.dmg` (OrganCraft.app, unsigned).
+
+   In an Ubuntu 22.04 container the CLI runs (`--version`, `commands`, `run --cmd
+   craft.health`), the window binary has no missing library, and the AppImage unpacks with
+   AppRun, desktop file and icon. Not tried: the Linux window on a desktop, and anything on a Mac.
+3. **One SHA256SUMS.txt.** `checksums.yml` writes one over every release asset and deletes
+   `SHA256SUMS-macos-linux.txt`. `release.yml` calls it after publishing; `release.ps1` dispatches
+   it after the Windows uploads. It has not run on a real release yet.
+4. **Bundle id and publisher.** Done: `dev.sandraschi.organcraft` (the CLAP id) and Sandra
+   Schipal, in `packaging/` (desktop file, metainfo, Info.plist).
+   - Website (GitHub Pages): not set up. Turning Pages on publishes a site, so that is
+     Sandra's call.
+5. **Non-affiliation line under the title.** Done, in the Storytold style.
+6. **PRIVACY.md and gaps against GrandOrgue and Hauptwerk.** Done. PRIVACY.md is checked against
+   the code; it found the assistant's state text sending an organ's full path, which now sends
+   the file name only.
+7. **Root tidy.** Done: the 17 dated handovers are in `docs/handovers/`; the current
+   `HANDOVER.md` stays at the root, as the fleet handover standard and `AGENTS.md` expect.
+8. **Video, screenshots, testers wanted.**
+   - Light and dark screenshots are in the README.
+   - Video: not made.
+   - "Testers wanted" issue: drafted below, not opened (opening it publishes).
+9. **craft.ing, then Storytold on Discord.** Texts drafted below; submitting is Sandra's.
+
+### Draft: "Testers wanted" issue
+
+> **Testers wanted: OrganCraft, a pipe organ in pure Rust (alpha)**
+>
+> OrganCraft plays GrandOrgue-format pipe organ sample sets from a MIDI keyboard, the mouse or
+> a MIDI file, and runs as a CLAP instrument in DAWs. Before any organ is installed it plays a
+> built-in tonewheel organ, and the Welcome installs a free organ by Lars Palo with one click.
+>
+> What would help most:
+> - Windows: does the first start make sound, and does the starter organ install and play?
+> - Linux and macOS (new packages from 0.4.0): does the window start, does MIDI work?
+> - DAW users: OrganCraft.clap in your host (REAPER, Bitwig, others), with a big set.
+>
+> Please report with the OrganCraft version, your OS, the sample set and what you did. Privacy:
+> see PRIVACY.md; nothing is sent anywhere unless you use the downloads or the assistant.
+
+### Draft: craft.ing listing
+
+> **OrganCraft**: a virtual pipe organ in pure Rust. Plays GrandOrgue-format sample sets with a
+> drawknob console, a following score and 185 free organ scores; a built-in tonewheel organ and
+> one-click free starter organs; a CLAP plug-in for DAWs; every function as a CLI command and
+> MCP tool. MIT OR Apache-2.0. https://github.com/sandraschi/organcraft
+
+### Draft: question to Storytold on Discord
+
+> Hi, I'm Sandra (sandraschi). I've built OrganCraft, a virtual pipe organ on the craft-app
+> pattern: pure Rust, egui, one command bus behind the window, a CLI and an MCP server, MIT OR
+> Apache-2.0, and a CLAP instrument. It is listed on craft.ing. Would a community catalog entry
+> for an instrument app be welcome? Repo: https://github.com/sandraschi/organcraft
+

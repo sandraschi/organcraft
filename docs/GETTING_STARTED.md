@@ -12,8 +12,11 @@ Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/l
 - `organcraft-<version>-windows-x64-portable.zip`: the two programs and the README, for the
   craft launcher; the plain exes above are the same programs.
 - `SHA256SUMS.txt`: checksums of all of them.
-- From 0.4.0 on, also `organcraft` and `organcraft-mcp` for macOS (Apple silicon) and Linux x64,
-  built by the release workflow and not tested yet.
+- From 0.4.0 on, also Linux x64 (`organcraft-<version>-linux-x64.tar.gz` with `bin/` and
+  `share/`, and `organcraft-<version>-linux-x86_64.AppImage`) and macOS Apple silicon
+  (`organcraft-<version>-macos-arm64.tar.gz` and `.dmg` with OrganCraft.app, unsigned: right-click
+  > Open the first time). Built by the release workflow; only the Linux command-line program has
+  been tried (Ubuntu 22.04 container).
 
 The programs are not code-signed yet, so Windows SmartScreen may warn the first time: choose
 "More info", then "Run anyway".

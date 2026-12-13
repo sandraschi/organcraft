@@ -44,9 +44,11 @@ Light skin, and the first start with no organ installed: the built-in tonewheel 
 Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/latest): the
 `setup.exe` (per-user installer, no admin rights), or the plain `organcraft.exe` (window) and
 `organcraft-mcp.exe` (CLI and MCP server), or the `.mcpb` bundle for Claude Desktop.
-`SHA256SUMS.txt` lists the checksums. Windows is the tested platform; from the next release
-(0.4.0) the release workflow also builds the two programs for macOS (Apple silicon) and Linux
-x64, untested so far. Sample sets are not included: install a free starter organ from the
+`SHA256SUMS.txt` lists the checksums. Windows is the tested platform. From the next release (0.4.0)
+there are also Linux x64 packages (a tar.gz with `bin/` and `share/`, and an AppImage) and macOS
+Apple-silicon packages (a tar.gz and an unsigned `.dmg`: open the app with right-click > Open the
+first time), and one `SHA256SUMS.txt` covers every file. The Linux command-line program was
+checked in an Ubuntu 22.04 container; the Linux window and everything on macOS are untested. Sample sets are not included: install a free starter organ from the
 Welcome or the Library, or find others in Find Organs (F7).
 
 From source: `.\start.ps1` (window), `cargo xtask ci` (the quality gate, also run by GitHub CI),
