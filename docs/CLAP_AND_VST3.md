@@ -119,14 +119,15 @@ Tremulant parameter), `registration.set`, `enclosure.set`, `engine.gain`, `engin
 
 ## Known limits
 
-- Loading a set on `activate` or from a project blocks the host's main thread while it decodes
-  (Piteå, 3,399 pipes: about 30 s). **Open organ...** in the editor decodes without stopping the
-  sound; the old organ plays until the new one is in.
+- A set decodes on the plug-in's own thread (Piteå, 3,399 pipes: about 30 s); the host stays
+  responsive. A project's set is silent until it is ready, so in a live session the transport
+  runs silent for that time. A set picked in the editor replaces the playing organ when ready.
+  An offline render waits for the set (`clap.render`) and shows no progress meanwhile.
 - While another thread holds the engine (saving state, the control port, an organ being
   installed), a block is silent and its notes and parameter changes are applied one block late.
-- Key presses no longer allocate on the audio thread, but Program Change and the Registration
-  parameter still build a registration there, and the editor reads the console every frame
-  under the same short lock the audio thread takes for notes.
+- Key presses, Program Change and the Registration parameter allocate nothing on the audio
+  thread (a counting-allocator test checks the last two). The editor still reads the console
+  every frame under the same short lock the audio thread takes for notes.
 - A stop whose only sound path is a `Function=And` switch draws with the switch named like it
   (or its only private switch). Two stops sharing one knob switch, or a stop with two private
   switches and neither named like it, keep the old behaviour: drawing them may not be enough.

@@ -17,12 +17,14 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 
 | Gap | Note |
 |---|---|
-| Loading a big set from a project blocks the host | Decoded on `activate` on the host's main thread (Pitea about 30 s). The editor's Open organ already decodes off the lock. |
-| Allocation on the audio thread for Program Change and registrations | Key presses allocate nothing since 2026-12-13. |
+| Loading a big set from a project blocks the host | Done 2026-12-13: decoded on the plug-in's own thread; offline renders wait for it; one decode across a host's second activate. |
+| Allocation on the audio thread for Program Change and registrations | Done 2026-12-13: nothing allocates there (counting-allocator test). |
 | Editor reads the console under the notes' lock | Short, but a published snapshot would remove it. |
 | Tutti headroom | Pitea, every stop and coupler, 936 voices: 5 s rendered in 3.9 s on one core. |
 | No switch panel in the editor | Switch-wired stops draw with their knob switch; other switches keep the set's defaults. |
-| Editor on macOS and Linux; Bitwig | Windows only so far; tested in REAPER and SoundCraft. |
+| Editor on macOS and Linux; Bitwig | Windows only so far; tested in REAPER (suite and an end-to-end run with BWV 565) and SoundCraft. |
+| A live session is silent while a project's set decodes | About 30 s for Pitea. A progress note in the editor exists ("Loading ..."); the host shows nothing. |
+| One REAPER check out of limit | ra7 (reopened tonewheel project as loud as the original): -1.31 and -1.35 dB against 1.0 dB in the last two runs. Likely the rotary cabinet's angle; not proven (see DAW_TESTS.md). |
 
 ## Tier 5 - the Hauptwerk gap
 

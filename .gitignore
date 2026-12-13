@@ -17,3 +17,4 @@ hardware/clicker/firmware/target/
 # editor and agent backup files
 *.bak-*
 *.bak_*
+__pycache__/

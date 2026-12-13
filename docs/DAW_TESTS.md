@@ -105,7 +105,8 @@ Second run (2026-12-13):
 - SoundCraft's plug-in parameter commands cover its built-in instruments only; OrganCraft's
   parameters are set there through the stored state.
 - REAPER keeps running the plug-in before a render, so the rotary cabinet is at another angle
-  in two renders of the same project: not sample-identical, same level.
+  in two renders of the same project: not sample-identical. The level differs too (see the
+  rotary note below).
 
 ## Not tested yet
 
@@ -145,6 +146,21 @@ Two faults were found and fixed on the way:
 - **A save prompt at quit.** The script saved a copy, which left the project "unsaved", so REAPER asked to save when quitting. The script now reopens its saved file before quitting.
 
 Known: in a live session the transport runs silent until the set is ready (about 30 s for Piteå). An offline render waits for the set and shows no progress meanwhile.
+
+## The rotary cabinet and ra7 (open, 2026-12-13)
+
+`ra7` renders a reopened copy of the tonewheel project `ra4` and checks that it is as loud
+(limit 1.0 dB over 1.2 to 2.8 s). Measured today: -0.89, -0.72 and -0.91 dB in the first three
+runs, then -1.31 and -1.35 dB in the last two (after the activate change for one decode
+across a rate change). That case loads no set, so the loader should not touch it.
+
+The likely cause is the rotary cabinet, not proven yet. Its horn and drum modulate the level by
++/-25 % and +/-20 % with their angle (besides the Doppler pitch shift), the slow speeds are
+0.8 and 0.7 Hz, and the 1.6 s window covers about one turn. Two renders that start at
+different rotor angles then differ in level, and REAPER runs the plug-in for a while before
+each render. To settle it: measure over whole turns or with the rotary cabinet at a known
+angle at the start of a render, and compare with the rotary bypassed. The limit stays at
+1.0 dB until the cause is known.
 
 ## Running the tests again
 

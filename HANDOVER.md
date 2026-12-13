@@ -1,9 +1,28 @@
 # Handover - organcraft
 
 - **Date:** 2026-12-13
-- **Branch:** `main` (clean, synced with origin, CI green)
-- **Last completed work:** `445073c` (2026-12-13) - `fix(clap,core): review findings: no lost host events, one decode, no allocation per key`
+- **Branch:** `main` (synced with origin; CI green up to `0bfd288`)
+- **Last completed work:** `22495d2` (2026-12-13) - `test(daw),fix(clap): REAPER end-to-end test; one decode across a rate change` (docs after it)
 - **Agent:** Claude (Claude Opus 5.5), Claude app session driving Goliath through the device bridge.
+
+## Later on 2026-12-13 (Tiers 3 and 4 started)
+
+- `35f345c`, `9395329` Tier 3: with no organ, the Console plays the tonewheel voice (bar and a
+  clickable 49-key keyboard, `tonewheel.key`); light-skin screenshots; `docs/gaps.md` (tiers
+  against what is built) and `docs/target-app-parity.md`.
+- `a2afcfd`, `0bfd288` Tier 4: the plug-in decodes sets on its own thread (`loader.rs`),
+  installs them on the main thread, implements `clap.render` (offline renders wait), cancels
+  superseded decodes and joins loader threads in `clap_entry.deinit` (clap-validator crashed
+  without it). Program Change and the Registration parameter allocate nothing on the audio
+  thread (counting-allocator test). Second-agent review findings fixed.
+- `e59903d` the REAPER driver clicks "Still Evaluating" on REAPER's evaluation reminder (asked
+  for by Sandra; names checked with a read-only probe, the click not yet exercised).
+- `22495d2` REAPER end to end (`e2e.py`, `reaper_e2e.lua`): BWV 565 on Pitea with Plenum,
+  played live and rendered, 8 of 8. Found and fixed: a second activate at another rate made the
+  decode start over and the tonewheel voice play meanwhile.
+
+Results: clap-validator 34/0/10, SoundCraft 45 of 45, REAPER end to end 8 of 8, REAPER suite
+72 of 73 (`ra7`, see below), workspace tests and clippy clean.
 
 ## What happened since the 2026-12-08 handover
 
@@ -26,17 +45,17 @@ Record: `docs/DAW_TESTS.md`. Plug-in docs: `docs/CLAP_AND_VST3.md`.
 
 ## Open
 
-See "Known limits" in `docs/CLAP_AND_VST3.md`:
-
-- Loading a big set on `activate` or from a project blocks the host's main thread (Pitea about
-  30 s; Windows once closed REAPER as not responding). Load on a worker thread like the app.
-- Full tutti on Pitea (931 voices) renders 5 s in 4.1 s on one core: little headroom.
-- Program Change and the Registration parameter still allocate on the audio thread; the editor
-  reads the console every frame under the short lock notes take.
-- Stops sharing one knob switch are not drawn by the knob-switch rule; the editor has no panel
-  for an organ's other switches.
-- No editor on macOS and Linux; Bitwig untested; the editor was clicked only headless
-  (egui_kittest), not with a mouse in a host.
+- `ra7` in the REAPER suite: a reopened tonewheel project renders 1.3 dB quieter than the
+  original (limit 1.0 dB; 0.7 to 0.9 earlier the same day). Likely the rotary cabinet's angle
+  (its level modulation); not proven. Plan in `docs/DAW_TESTS.md`.
+- A live session is silent while a project's set decodes (Pitea about 30 s); the e2e script
+  should open the editor meanwhile so "Loading ..." is visible.
+- The REAPER evaluation-reminder click has not run in a test yet (the reminder did not show).
+- Next agreed with Sandra: make the REAPER runs reliable, then a SoundCraft end-to-end test.
+- Tier 4 rest: editor snapshot instead of the lock, tutti headroom, switch panel, Bitwig,
+  editor on macOS and Linux. Tier 3 rest: craft-libs and i18n, release 0.4.0.
+- Stops sharing one knob switch, and two private switches with neither named like the stop,
+  keep the old rule.
 
 ## Previous handover (2026-12-08, AGY)
 
