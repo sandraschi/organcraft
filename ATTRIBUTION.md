@@ -12,6 +12,10 @@ Every non-code asset in this repository is listed here with its author, source a
 | `docs/screenshots/score.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | engraved from a Mutopia MIDI file (BWV 565) |
 | `docs/screenshots/music.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | |
 | `docs/screenshots/demo.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | |
+| `docs/screenshots/console-light.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-13 | MIT OR Apache-2.0 | names the free Piteå set (stop names only) |
+| `docs/screenshots/first-start-light.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-13 | MIT OR Apache-2.0 | |
+| `docs/images/clap-editor-pitea.png` | OrganCraft contributors | screenshot of the OrganCraft CLAP editor in REAPER, 2026-12-12 | MIT OR Apache-2.0 | names the free Piteå set (stop names only) |
+| `docs/images/clap-editor-tonewheel.png` | OrganCraft contributors | screenshot of the OrganCraft CLAP editor in REAPER, 2026-12-12 | MIT OR Apache-2.0 | |
 | `docs/screenshots/organ.jpg` | OrganCraft contributors; organ photograph by Lars Palo | screenshot of the Organ page showing a photo from the Piteå School of Music sample set | CC BY-SA 2.5 SE | the photo's licence applies to the whole screenshot |
 | `crates/organcraft-core/assets/mutopia_organ.json` | Mutopia Project (metadata) | mutopiaproject.org catalogue, 185 organ pieces | facts; each piece's own licence (Public Domain or CC) is listed per entry | links only, no scores bundled |
 | `crates/organcraft-core/assets/organs.json` | OrganCraft contributors | GrandOrgue wiki Sample-Sets page, read 2026-12-02 | facts and links | makers' pages only, no sample files |

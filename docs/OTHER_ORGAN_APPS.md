@@ -113,7 +113,7 @@ others).
 | eplayOrgan | samples (SoundFont) | free | Windows, macOS, Linux | free |
 | Miditzer | SoundFont | free | Windows | free |
 | setBfree | tonewheel DSP | free | Linux, macOS, Windows | GPL |
-| **OrganCraft** | samples (GrandOrgue format), DSP in progress | free | Windows (Rust, portable in principle) | MIT OR Apache-2.0 |
+| **OrganCraft** | samples (GrandOrgue format), built-in tonewheel voice; also a CLAP plug-in | free | Windows (tested), macOS and Linux (built in CI) | MIT OR Apache-2.0 |
 
 ## Sources
 

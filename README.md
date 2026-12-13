@@ -12,6 +12,12 @@ of real organs, and model instruments that were never sampled. It subsumes `gran
 
 ![Console with keyboard and pedalboard](docs/screenshots/console.png)
 
+Light skin, and the first start with no organ installed: the built-in tonewheel organ plays at once while you pick a starter organ.
+
+![Console in the light skin](docs/screenshots/console-light.png)
+
+![First start: tonewheel organ and clickable keyboard](docs/screenshots/first-start-light.png)
+
 ## What it does
 
 - **Plays real organs**: GrandOrgue sample sets and `.orgue` packages, all MIDI keyboards with no
