@@ -55,20 +55,58 @@ impl CommandSpec {
         READ_ONLY.contains(&self.id)
     }
 
+    /// True when the command reaches beyond this machine: downloads, or text sent to a cloud
+    /// model or voice. An assistant should say so before running it.
+    pub fn open_world(&self) -> bool {
+        OPEN_WORLD.contains(&self.id)
+    }
+
+    /// True when the command can delete or overwrite something the user made: a library
+    /// entry, a block of a sample-set ledger, the MIDI mapping, a stored combination, or an
+    /// existing output file.
+    pub fn destructive(&self) -> bool {
+        DESTRUCTIVE.contains(&self.id)
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
             "label": self.label,
             "needs_organ": self.needs_organ,
             "read_only": self.read_only(),
+            "open_world": self.open_world(),
+            "destructive": self.destructive(),
             "params": self.input_schema(),
         })
     }
 }
 
+/// Commands that reach beyond this machine (see [`CommandSpec::open_world`]).
+const OPEN_WORLD: &[&str] = &[
+    "music.refresh",
+    "music.download",
+    "demo.play",
+    "organs.install_starter",
+    "llm.models",
+    "llm.test",
+    "speech.say",
+    "voice.start",
+];
+
+/// Commands that can delete or overwrite (see [`CommandSpec::destructive`]).
+const DESTRUCTIVE: &[&str] = &[
+    "midi.delete",
+    "sampleset.remove",
+    "midi.map_clear",
+    "combo.store",
+    "capture.build_odf",
+    "capture.package",
+];
+
 /// Commands that change nothing: no sound, no files, no settings, no network writes.
 const READ_ONLY: &[&str] = &[
     "craft.health",
+    "organs.installed",
     "organ.info",
     "craft.status",
     "sample.inspect",
@@ -151,6 +189,12 @@ const MANUAL: Param = (
     "Manual index from organ.console, from 0.",
 );
 const NOTE: Param = ("note", "integer", true, "MIDI note number, 0 to 127.");
+const FOLDER: Param = (
+    "folder",
+    "string",
+    false,
+    "Another folder to search as well (three folder levels deep).",
+);
 const LEDGER: Param = (
     "ledger",
     "string",
@@ -368,6 +412,7 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "music.download", label: "Download a Mutopia piece into the MIDI library (a zipped set becomes one entry per movement).", needs_organ: false, params: &[
         ("mutopia_id", "integer", true, "Piece id from music.catalogue."),
     ] },
+    CommandSpec { id: "organs.installed", label: "Organs installed on this machine: every .organ file and every organ inside a .orgue package in the usual GrandOrgue and OrganCraft folders (and `folder`, if given), with the path organ.load takes and the stop count. The window's Library shows the same list.", needs_organ: false, params: &[FOLDER] },
     CommandSpec { id: "organs.starters", label: "Free starter organs OrganCraft can install with one download (one .orgue package each, from the maker's own server), with licence and whether each is installed.", needs_organ: false, params: &[] },
     CommandSpec { id: "organs.install_starter", label: "Download one starter organ from its maker's server into the GrandOrgue packages folder (several hundred MB to 1 GB; waits until done). Only the listed sets can be installed.", needs_organ: false, params: &[
         ("id", "string", true, "Starter id from organs.starters, e.g. burea-choir."),
@@ -1799,6 +1844,18 @@ impl Session {
                 Ok(
                     json!({ "source": cat.source, "policy": cat.policy, "matches": found.len(), "sets": found }),
                 )
+            }
+            "organs.installed" => {
+                let extra: Vec<PathBuf> = p
+                    .get("folder")
+                    .and_then(Value::as_str)
+                    .map(|f| vec![PathBuf::from(f)])
+                    .unwrap_or_default();
+                let organs: Vec<Value> = crate::library::scan_all(&extra)
+                    .into_iter()
+                    .map(|e| json!({ "name": e.name, "path": e.path, "stops": e.stops }))
+                    .collect();
+                Ok(json!({ "count": organs.len(), "organs": organs }))
             }
             "organs.starters" => Ok(json!({
                 "folder": crate::starter::packages_dir().ok(),

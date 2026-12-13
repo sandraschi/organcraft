@@ -26,6 +26,21 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 | A live session is silent while a project's set decodes | About 30 s for Pitea. A progress note in the editor exists ("Loading ..."); the host shows nothing. |
 | One REAPER check out of limit | Settled 2026-12-13: the rotary cabinet's angle; the check compares the mono sum now (0.11 dB apart). |
 
+## Command line and MCP (audit 2026-12-13)
+
+Every one of the 104 bus commands is a CLI command (`organcraft-mcp run`, `commands`), an MCP
+tool and a live-control command, because all three list the bus catalog. The audit looked for
+what the window can do that the catalog cannot, and for wrong MCP annotations.
+
+| Gap | Note |
+|---|---|
+| Installed organs could not be listed | Fixed 2026-12-13: `organs.installed` (the Library page's scan, moved into `organcraft-core`). Before, an assistant saw only the starter organs. |
+| MCP annotations | Fixed 2026-12-13: `openWorldHint` and `destructiveHint` come from the catalog (`CommandSpec::open_world`, `destructive`), also in `commands --json`. Before, `llm.models`, `llm.test`, `speech.say` and `voice.start` (text to a cloud model or voice) were not marked open-world, and only `midi.delete` was marked destructive; now also `sampleset.remove`, `midi.map_clear`, `combo.store`, `capture.build_odf`, `capture.package`. |
+| Window navigation and a screenshot of the live window | Open. No command shows a page or photographs the window; the DAW tests use PrintWindow. SoundCraft has `ui.screenshot`. |
+| All couplers off, all tremulants off | Open. Menu actions in the window; over the bus a loop of `coupler.set` / `tremulant.set`. |
+| Skin and zoom | Open, minor. Window-only settings. |
+| The CLAP plug-in's control port | Open. 14 commands of its own (stops, couplers, tremulants, registrations, combinations, gain); no tonewheel, tuning, storing combinations or `organs.*`. |
+
 ## Tier 5 - the Hauptwerk gap
 
 | Gap | Status in FEATURES |
