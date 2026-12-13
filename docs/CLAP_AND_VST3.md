@@ -126,8 +126,9 @@ Tremulant parameter), `registration.set`, `enclosure.set`, `engine.gain`, `engin
 - While another thread holds the engine (saving state, the control port, an organ being
   installed), a block is silent and its notes and parameter changes are applied one block late.
 - Key presses, Program Change and the Registration parameter allocate nothing on the audio
-  thread (a counting-allocator test checks the last two). The editor still reads the console
-  every frame under the same short lock the audio thread takes for notes.
+  thread (a counting-allocator test checks the last two). The editor rereads the console only
+  when a stop, coupler, tremulant or switch changed (a lock-free change count); the voice count
+  and the parameters are read without a lock.
 - A stop whose only sound path is a `Function=And` switch draws with the switch named like it
   (or its only private switch). Two stops sharing one knob switch, or a stop with two private
   switches and neither named like it, keep the old behaviour: drawing them may not be enough.

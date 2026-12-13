@@ -119,31 +119,43 @@ struct EditorApp {
     error: Option<String>,
     loader: crate::loader::Loader,
     callback: crate::plugin::HostCallback,
+    /// The last view of the console: which console, at which change count. Rebuilt only when
+    /// the console reports a change, so the editor takes the console's lock (which the audio
+    /// thread takes for every note) on changes only, not ten times a second.
+    cache: Option<(usize, u64, View)>,
 }
 
 impl EditorApp {
-    fn view(&self) -> View {
+    fn view(&mut self) -> View {
         let console = Arc::clone(&self.slot.lock().unwrap_or_else(PoisonError::into_inner));
+        let id = Arc::as_ptr(&console) as usize;
+        let changes = console.changes();
+        let fresh = !matches!(&self.cache, Some((i, c, _)) if *i == id && *c == changes);
+        if fresh {
+            let built = View {
+                organ_name: console.organ_name(),
+                manuals: console.manuals(),
+                stops: console.stops(),
+                couplers: console.couplers(),
+                tremulants: console.tremulants(),
+                ..View::default()
+            };
+            self.cache = Some((id, changes, built));
+        }
+        let base = self.cache.as_ref().map(|c| c.2.clone()).unwrap_or_default();
         View {
-            organ_name: console.organ_name(),
-            manuals: console.manuals(),
-            stops: console.stops(),
-            couplers: console.couplers(),
-            tremulants: console.tremulants(),
+            // Lock-free, every frame.
             voices: console.voices(),
             params: editor::params_from_bits(&self.params),
-            error: self.error.clone().or_else(|| {
-                self.engine
-                    .try_lock()
-                    .ok()
-                    .and_then(|e| e.load_error().map(str::to_string))
-            }),
+            // The loader's own lock: never the engine's, which `process` needs.
+            error: self.error.clone().or_else(|| self.loader.error()),
             loading: self.loader.loading().map(|(p, _)| {
                 p.file_name().map_or_else(
                     || p.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 )
             }),
+            ..base
         }
     }
 
@@ -327,6 +339,7 @@ unsafe extern "C" fn gui_create(p: *const clap_plugin, api: *const c_char, float
             error: None,
             loader: pl.loader.clone(),
             callback: pl.host_callback(),
+            cache: None,
         };
         let settings = EguiWindowSettings::new()
             .with_title("OrganCraft")

@@ -57,6 +57,8 @@ struct Inner {
     done: Option<Finished>,
     /// The decode in flight, to cancel it when it is superseded or the plug-in goes away.
     progress: Option<Arc<LoadProgress>>,
+    /// Why the last install failed, for the editor (which must not take the engine's lock).
+    error: Option<String>,
 }
 
 impl Inner {
@@ -202,6 +204,16 @@ impl Loader {
     /// The set being decoded now and why.
     pub fn loading(&self) -> Option<(PathBuf, Origin)> {
         lock(&self.shared.inner).loading.clone()
+    }
+
+    /// Remember why the last install failed (`None` once a set is in).
+    pub fn set_error(&self, error: Option<String>) {
+        lock(&self.shared.inner).error = error;
+    }
+
+    /// Why the last install failed, if it did.
+    pub fn error(&self) -> Option<String> {
+        lock(&self.shared.inner).error.clone()
     }
 
     /// Whether a decode is in flight (no allocation: callable from `process`).

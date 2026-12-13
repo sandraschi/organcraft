@@ -616,6 +616,8 @@ struct Control {
     /// Last expression (CC 7/11 or the plug-in's swell), 0.0 to 1.0.
     expression: f32,
     dropped: u64,
+    /// The counters shared with the renderer and the console handles (`changes`).
+    shared: Arc<Shared>,
     /// Room for one flag per stop, coupler and tremulant, sized at install, so applying a
     /// registration (a plug-in's Program Change, on the audio thread) does not allocate.
     scratch: Vec<bool>,
@@ -627,8 +629,10 @@ impl Control {
         trash_rx: rtrb::Consumer<Arc<PipeSample>>,
         ir_trash_rx: rtrb::Consumer<Arc<PreparedIr>>,
         midi_map: crate::midi_map::MidiMap,
+        shared: Arc<Shared>,
     ) -> Self {
         Self {
+            shared,
             organ: None,
             tx,
             trash_rx,
@@ -665,6 +669,7 @@ impl Control {
 
     /// Make `organ` the playing instrument: stops in, couplers and tremulants off, swell open.
     fn install(&mut self, organ: LoadedOrgan) {
+        self.shared.changes.fetch_add(1, Ordering::Relaxed);
         self.drain_trash();
         self.push(Msg::AllOff);
         self.drawn = vec![false; organ.stops.len()];
@@ -795,6 +800,7 @@ impl Control {
     }
 
     fn switch(&mut self, index: usize, on: bool) {
+        self.shared.changes.fetch_add(1, Ordering::Relaxed);
         let Some(cur) = self.switches_on.get(index).copied() else {
             return;
         };
@@ -910,6 +916,7 @@ impl Control {
     }
 
     fn stop(&mut self, index: usize, on: bool) {
+        self.shared.changes.fetch_add(1, Ordering::Relaxed);
         if let Some(sw) = self.own_switch.get(index).copied().flatten() {
             self.switch(sw, on);
             return;
@@ -939,6 +946,7 @@ impl Control {
     }
 
     fn coupler(&mut self, index: usize, on: bool) {
+        self.shared.changes.fetch_add(1, Ordering::Relaxed);
         let Some(c) = self.couplers_on.get(index).copied() else {
             return;
         };
@@ -973,6 +981,7 @@ impl Control {
     }
 
     fn tremulant(&mut self, index: usize, on: bool) {
+        self.shared.changes.fetch_add(1, Ordering::Relaxed);
         if let Some(t) = self.tremulants_on.get_mut(index) {
             *t = on;
             self.refresh_groups();
@@ -1139,6 +1148,9 @@ struct Shared {
     voices: AtomicUsize,
     peak_bits: AtomicU32,
     master_bits: AtomicU32,
+    /// Counts changes of what a console view shows (stops, couplers, tremulants, switches, a
+    /// new organ), so a window can redraw from its copy until it moves, without the lock.
+    changes: AtomicU64,
 }
 
 struct MidiPort {
@@ -1424,6 +1436,7 @@ impl Console {
             voices: AtomicUsize::new(0),
             peak_bits: AtomicU32::new(0),
             master_bits: AtomicU32::new(0.25f32.to_bits()),
+            changes: AtomicU64::new(0),
         });
         let renderer = Renderer::new(sample_rate, rx, trash_tx, ir_trash_tx, Arc::clone(&shared));
         let control = Arc::new(Mutex::new(Control::empty(
@@ -1431,6 +1444,7 @@ impl Console {
             trash_rx,
             ir_trash_rx,
             midi_map,
+            Arc::clone(&shared),
         )));
         (
             Console {
@@ -1984,6 +1998,12 @@ impl Console {
         self.apply_registration(&crate::combinations::Registration::default());
     }
 
+    /// How often what a console view shows has changed (lock-free): redraw from a copy until it
+    /// moves.
+    pub fn changes(&self) -> u64 {
+        self.shared.changes.load(Ordering::Relaxed)
+    }
+
     /// Voices sounding now, release tails included. Lock-free and without side effects
     /// (unlike `status`, which resets the peak meter), so it can be read every frame.
     pub fn voices(&self) -> usize {
@@ -2204,6 +2224,23 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_changes_count_registration_changes_not_keys() {
+        let (console, _renderer) = Console::headless(48_000);
+        let before = console.changes();
+        console.key(0, 60, true);
+        console.key(0, 60, false);
+        assert_eq!(
+            console.changes(),
+            before,
+            "keys are not a change of the view"
+        );
+        console.set_stop(0, true);
+        console.set_coupler(0, true);
+        console.set_tremulant(0, true);
+        assert_eq!(console.changes(), before + 3);
+    }
 
     fn wav(channels: u16, bits: u16, data: &[u8]) -> Vec<u8> {
         let mut v = Vec::new();

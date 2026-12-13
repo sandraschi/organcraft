@@ -60,8 +60,6 @@ pub struct ClapOrganEngine {
     /// The project's set, to be decoded off this thread (taken by the plug-in, see
     /// [`crate::loader`]).
     wanted: Option<String>,
-    /// Why the last decode failed, for the editor.
-    load_error: Option<String>,
 }
 
 impl ClapOrganEngine {
@@ -82,7 +80,6 @@ impl ClapOrganEngine {
             gui_rx: None,
             activated: false,
             wanted: None,
-            load_error: None,
         };
         eng.apply_state();
         eng
@@ -138,17 +135,12 @@ impl ClapOrganEngine {
 
     /// A decode of `path` failed: a project's set leaves the tonewheel voice playing and keeps
     /// its path and registration in the state, so the project has them when the set is back.
-    pub fn load_failed(&mut self, path: &str, project: bool, error: String) {
+    /// (The error itself is kept by the loader, where the editor reads it.)
+    pub fn load_failed(&mut self, path: &str, project: bool) {
         if project {
             self.reset_console();
             self.state.organ_path = Some(path.to_string());
         }
-        self.load_error = Some(error);
-    }
-
-    /// Why the last decode failed, until a set is installed.
-    pub fn load_error(&self) -> Option<&str> {
-        self.load_error.as_deref()
     }
 
     /// Tests: decode the wanted set here and now, as the loader and main thread would.
@@ -191,7 +183,6 @@ impl ClapOrganEngine {
     /// decodes on its own time and holds the engine only for this.
     pub fn install(&mut self, path: &Path, loaded: organcraft_core::engine::LoadedOrgan) {
         let report = self.console.install(loaded);
-        self.load_error = None;
         let path_s = path.display().to_string();
         let saved = self.state.organ_path.as_deref() == Some(path_s.as_str())
             && (self.state.has_registration || !self.state.active_stops.is_empty());

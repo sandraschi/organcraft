@@ -228,7 +228,10 @@ impl Plugin {
             return false;
         };
         match f.result {
-            Ok(loaded) if engine.decode_rate() == f.rate => engine.install(&f.path, loaded),
+            Ok(loaded) if engine.decode_rate() == f.rate => {
+                engine.install(&f.path, loaded);
+                self.loader.set_error(None);
+            }
             Ok(_) => {
                 // The host changed the rate meanwhile: decode again at the new one.
                 let cb = self.host_callback();
@@ -236,11 +239,11 @@ impl Plugin {
                     .start(f.path, engine.decode_rate(), f.origin, move || cb.request());
                 return false;
             }
-            Err(e) => engine.load_failed(
-                &f.path.display().to_string(),
-                f.origin == Origin::Project,
-                format!("Could not load {}: {e}", f.path.display()),
-            ),
+            Err(e) => {
+                let message = format!("Could not load {}: {e}", f.path.display());
+                self.loader.set_error(Some(message));
+                engine.load_failed(&f.path.display().to_string(), f.origin == Origin::Project);
+            }
         }
         self.sync_param_cache(engine);
         true
