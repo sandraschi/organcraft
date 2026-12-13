@@ -88,10 +88,13 @@ Second run (2026-12-13):
 
 ## OrganCraft limits seen
 
-- **Loading a big set blocks the host.** The plug-in loads its set on `activate`, on the host's
-  main thread: Piteå (3,399 pipes) takes about 30 s, and in one of the three REAPER runs on
-  2026-12-13 Windows closed REAPER as "not responding" in that time. The run passed when
-  repeated. The app loads on a worker thread; the plug-in does not yet.
+- **Loading a big set blocked the host** (fixed the same day). The plug-in loaded its set on
+  `activate`, on the host's main thread: Piteå (3,399 pipes) takes about 30 s, and in one of the
+  three REAPER runs on 2026-12-13 Windows closed REAPER as "not responding" in that time. Since
+  then a set decodes on the plug-in's own thread: the host stays responsive, a project's set is
+  silent until it is ready (not the tonewheel voice), a set picked in the editor replaces the old
+  one when ready, and an offline render (`clap.render`) waits for it. The REAPER suite passes
+  with that, including the Registration parameter set before the set is decoded.
 - **A full tutti with every coupler is close to the limit of one core** (Piteå, 931 voices,
   5 s of audio in 4.1 s).
 
