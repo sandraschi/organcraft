@@ -369,6 +369,12 @@ impl ClapOrganEngine {
                     "stops": stops,
                     "couplers": named(self.console.couplers()),
                     "tremulants": named(self.console.tremulants()),
+                    "switches": self
+                        .console
+                        .panel_switches()
+                        .into_iter()
+                        .map(|(i, name, on)| json!({ "index": i, "name": name, "on": on }))
+                        .collect::<Vec<_>>(),
                     "master_volume": self.state.master_volume,
                     "swell": self.state.swell,
                     "tremulant": self.state.tremulant,
@@ -461,6 +467,76 @@ impl ClapOrganEngine {
             "combo.stepper_prev" => {
                 self.program_change(126);
                 Ok(json!({ "step": "prev" }))
+            }
+            "switch.set" => {
+                let (i, on) = (index()?, on()?);
+                if i >= self.console.switches().len() {
+                    return Err("switch index out of range".into());
+                }
+                self.console.set_switch(i, on);
+                Ok(json!({ "switch": i, "on": on }))
+            }
+            "coupler.set_all" => {
+                let on = on()?;
+                let n = self.console.coupler_count();
+                for i in 0..n {
+                    self.console.set_coupler(i, on);
+                }
+                Ok(json!({ "couplers": n, "on": on }))
+            }
+            "tremulant.set_all" => {
+                let on = on()?;
+                let n = self.console.tremulants().len();
+                for i in 0..n {
+                    self.console.set_tremulant(i, on);
+                }
+                Ok(json!({ "tremulants": n, "on": on }))
+            }
+            "tonewheel.drawbar" => {
+                let i = index()?;
+                if i >= DRAWBARS {
+                    return Err(format!("drawbar index 0 to {}", DRAWBARS - 1));
+                }
+                let pos = params
+                    .get("position")
+                    .and_then(Value::as_f64)
+                    .ok_or("missing 'position' (0 to 8)")? as f32;
+                let v = self
+                    .set_param(PARAM_DRAWBAR_BASE + i as u32, pos.clamp(0.0, 8.0))
+                    .ok_or("drawbar param unavailable")?;
+                Ok(json!({ "drawbar": i, "position": v }))
+            }
+            "tonewheel.rotary" => {
+                let fast = params
+                    .get("fast")
+                    .and_then(Value::as_bool)
+                    .ok_or("missing 'fast'")?;
+                let v = self
+                    .set_param(PARAM_ROTARY_FAST, if fast { 1.0 } else { 0.0 })
+                    .ok_or("rotary param unavailable")?;
+                Ok(json!({ "fast": v >= 0.5 }))
+            }
+            "combo.store" => {
+                let slot = params.get("slot").and_then(Value::as_u64).ok_or(
+                    "missing 'slot' (0 to 63, the General recalled by Program Change slot + 1)",
+                )? as usize;
+                let organ = self
+                    .organ
+                    .as_ref()
+                    .ok_or("no organ loaded in CLAP instance")?;
+                let path = CombinationBank::default_path(&organ.name);
+                let reg = self.console.registration();
+                let bank = self.combos.as_mut().ok_or("no combination bank loaded")?;
+                bank.store_general(slot, reg)?;
+                bank.save(&path)?;
+                Ok(json!({ "slot": slot, "saved": path }))
+            }
+            "organs.installed" => {
+                let organs: Vec<Value> = organcraft_core::library::scan_all(&[])
+                    .into_iter()
+                    .map(|e| json!({ "name": e.name, "path": e.path, "stops": e.stops }))
+                    .collect();
+                Ok(json!({ "count": organs.len(), "organs": organs }))
             }
             _ => Err(format!(
                 "command '{command}' is not supported by organcraft-clap"
@@ -793,6 +869,42 @@ pub(crate) mod tests {
             !f.console().panel_switches()[0].2,
             "the switch came back on after reload"
         );
+    }
+
+    #[test]
+    fn control_port_switches_whole_divisions_and_the_tonewheel() {
+        let path = synthetic_organ_with("ctlport", true);
+        let mut e = ClapOrganEngine::new(SR);
+        e.activate(SR);
+        // Without a set: the tonewheel commands work.
+        let r = e
+            .execute_control("tonewheel.drawbar", &json!({ "index": 3, "position": 6 }))
+            .unwrap();
+        assert_eq!(r["position"], json!(6.0));
+        assert!(e
+            .execute_control("tonewheel.drawbar", &json!({ "index": 9, "position": 1 }))
+            .is_err());
+        let r = e
+            .execute_control("tonewheel.rotary", &json!({ "fast": true }))
+            .unwrap();
+        assert_eq!(r["fast"], json!(true));
+        e.load_organ_path(&path).unwrap();
+        let r = e
+            .execute_control("coupler.set_all", &json!({ "on": true }))
+            .unwrap();
+        assert_eq!(r["couplers"], json!(1));
+        assert!(e.console().couplers().iter().all(|c| c.1));
+        e.execute_control("tremulant.set_all", &json!({ "on": false }))
+            .unwrap();
+        let c = e.execute_control("organ.console", &json!({})).unwrap();
+        let sw = c["switches"][0]["index"].as_u64().unwrap();
+        e.execute_control("switch.set", &json!({ "index": sw, "on": false }))
+            .unwrap();
+        assert!(!e.console().panel_switches()[0].2);
+        assert!(e
+            .execute_control("switch.set", &json!({ "index": 99, "on": true }))
+            .is_err());
+        assert!(e.execute_control("no.such", &json!({})).is_err());
     }
 
     pub(crate) fn synthetic_organ(tag: &str) -> PathBuf {

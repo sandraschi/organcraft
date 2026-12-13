@@ -107,10 +107,13 @@ For the live window use `"args": ["mcp", "--connect", "14134"]` and start the wi
 ## The DAW plug-in's control port
 
 `OrganCraft.clap` has a control port of its own (`ORGANCRAFT_CLAP_CONTROL=PORT` before the
-host starts) with a smaller set of 14 commands: `craft.health`, `organ.console`, `stop.set`,
-`stop.set_all`, `coupler.set`, `enclosure.set`, `tremulant.set`, `registration.set`,
-`engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.stepper_next`,
-`combo.stepper_prev`. See [CLAP and VST3](CLAP_AND_VST3.md).
+host starts) with a smaller set of 21 commands: `craft.health`, `organ.console`, `organs.installed`,
+`stop.set`, `stop.set_all`, `coupler.set`, `coupler.set_all`, `enclosure.set`, `tremulant.set`,
+`tremulant.set_all`, `switch.set`, `registration.set`, `tonewheel.drawbar`, `tonewheel.rotary`,
+`engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.store`,
+`combo.stepper_next`, `combo.stepper_prev`. Not there: tuning, temperaments, recording, playing
+files and loading another organ (the project and the editor own that). See
+[CLAP and VST3](CLAP_AND_VST3.md).
 
 ## The assistant uses the same tools
 

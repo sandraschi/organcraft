@@ -112,10 +112,15 @@ organcraft-mcp run --connect 14135 --cmd registration.set='{"step":4}'
 organcraft-mcp run --connect 14135 --cmd enclosure.set='{"position":0.35}'
 ```
 
-Commands: `craft.health`, `organ.console` (stops, couplers, tremulants, voices), `stop.set`,
-`stop.set_all`, `coupler.set`, `tremulant.set` (with `index` one tremulant, without it the
-Tremulant parameter), `registration.set`, `enclosure.set`, `engine.gain`, `engine.panic`,
-`combo.general_cancel`, `combo.recall`, `combo.stepper_next`, `combo.stepper_prev`.
+Commands: `craft.health`, `organ.console` (stops, couplers, tremulants, panel switches,
+voices), `organs.installed`, `stop.set`, `stop.set_all`, `coupler.set`, `coupler.set_all`,
+`tremulant.set` (with `index` one tremulant, without it the Tremulant parameter),
+`tremulant.set_all`, `switch.set` (`index` as `organ.console` lists it), `registration.set`,
+`enclosure.set`, `tonewheel.drawbar` (`index` 0 to 8, `position` 0 to 8), `tonewheel.rotary`
+(`fast`), `engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.store`
+(`slot`: stores the present registration as General slot + 1, in the same bank file the
+standalone app uses), `combo.stepper_next`, `combo.stepper_prev`. The drawbar and rotary
+commands move the plug-in's parameters, so the host sees and records the change.
 
 ## Known limits
 

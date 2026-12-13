@@ -60,7 +60,7 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 | Window navigation and a screenshot of the live window | Fixed 2026-12-13: `ui.state`, `ui.page`, `ui.screenshot` (egui photographs its own next frame; an existing file is never overwritten). They need the open window (`organcraft --control PORT`); a headless session says so. `scripts/screenshots.py` uses them for the README screenshots. The DAW tests still photograph the plug-in's editor inside the host with PrintWindow: that window belongs to the host. |
 | All couplers off, all tremulants off | Fixed 2026-12-13: `coupler.set_all`, `tremulant.set_all` (with undo, like `stop.set_all`). |
 | Skin and zoom | Fixed 2026-12-13: `ui.skin`, `ui.zoom`. |
-| The CLAP plug-in's control port | Open. 14 commands of its own (stops, couplers, tremulants, registrations, combinations, gain); no tonewheel, tuning, storing combinations or `organs.*`. |
+| The CLAP plug-in's control port | Narrowed 2026-12-14: 21 commands now. Added `switch.set` (and panel switches in `organ.console`), `coupler.set_all`, `tremulant.set_all`, `tonewheel.drawbar`, `tonewheel.rotary`, `combo.store` and `organs.installed`. Still not there: tuning and temperaments, recording, playing files, loading another organ over the port. `combo.store` is not covered by a unit test (it writes to the user's combination folder). |
 
 ## Tier 5 - the Hauptwerk gap
 
