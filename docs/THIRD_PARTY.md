@@ -117,8 +117,7 @@ by Lars Palo and collaborators are under Creative Commons Attribution-ShareAlike
 | coremidi | 0.9.2 | MIT |
 | coremidi-sys | 3.2.1 | MIT |
 | cpal | 0.15.3 | Apache-2.0 |
-| craft-biz | 0.1.0 | MIT OR Apache-2.0 |
-| craft-biz-ui | 0.1.0 | MIT OR Apache-2.0 |
+| craft-kanban (in this repo, `crates/craft-kanban`, vendored from craft-biz-ui) | 0.3.0 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 |
 | crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 |

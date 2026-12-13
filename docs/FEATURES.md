@@ -136,7 +136,7 @@ level the engine reports.
 | Key clicker: carriage with two scotch-yoke plungers, drawings, printed parts, RP2040 firmware speaking the plunger protocol ([hardware/clicker](../hardware/clicker/README.md)) | hardware | Designed (firmware compiles and its logic is tested; nothing built yet) |
 | Robot arm actuator over MCP (Nori A3, saschirob) | organcraft-capture | Planned (returns `not_implemented`) |
 | Sample set ledger: blocks (rank over a note range) through Planned, Recorded, Needs retake, Edited, Reviewed, In the ODF; takes with verdicts and reasons; one workflow rule; the next visit's capture plans; `sampleset.*` commands; `capture --ledger --block` logs the take | organcraft-capture, -core, -mcp | Implemented (tested on temporary files; not yet used on a real sampling project) |
-| Sample Set page (F11): the ledger as a board (craft-biz-ui kanban), drag to move, refused moves say why, takes accepted or marked for a retake, blocks planned, next visit listed | organcraft-app | Implemented (drawn and driven in tests; not yet looked at on screen) |
+| Sample Set page (F11): the ledger as a board (the craft suite's kanban board, vendored in `crates/craft-kanban`), drag to move, refused moves say why, takes accepted or marked for a retake, blocks planned, next visit listed | organcraft-app | Implemented (drawn and driven in tests; not yet looked at on screen) |
 | RMS slicing of a recording into notes | organcraft-ai | Implemented |
 | Pitch estimate by autocorrelation | organcraft-ai | Implemented |
 | Cutting a multi-note take into per-pipe WAVs (`capture.slice_take`) | organcraft-ai, -core | Implemented (multi-perspective mic alignment Planned) |

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-13 No git dependency left: the kanban board of the Sample Set page (with the theme tokens and widgets it uses) is vendored from craft-biz-ui into `crates/craft-kanban` (same author, MIT OR Apache-2.0, unchanged except one test that needed the rest of the kit). A fresh clone builds from crates.io and this repository alone.
+
 - 2026-12-13 Tier 3 (Storytold beta readiness), first part. First start makes sound: with no organ to load, the built-in tonewheel voice is switched on (and off again when an organ loads), and the Welcome and an empty Library offer two free starter organs by Lars Palo (CC BY-SA 2.5) with one Install button each: one `.orgue` download from the maker's server into `GrandOrgue\packages` with progress and cancel, then loaded (`organs.starters`, `organs.install_starter`; only the listed sets can be fetched). Tested: the 643 MB Burea choir organ downloads in about 40 s, loads and plays. Switch-wired stops: a stop's knob switch is the switch named like it even when a stopknob-noise stop shares it (the Burea choir organ played one voice per key with all stops drawn; now all of them). Naming: the tonewheel and rotary features are called that in the UI and command descriptions, decisions in `docs/feature-names.md`. `AGENTS.md`: one `## This repository`, rule 9 names `organcraft-clap` as the unsafe exception (its editor, engine and params modules forbid unsafe), rule 10 on names. FEATURES and the beta checklist brought up to date.
 
 - 2026-12-13 `OrganCraft.clap` on the app's engine, with its editor checked in a host. The plug-in

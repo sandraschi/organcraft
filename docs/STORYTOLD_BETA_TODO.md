@@ -8,7 +8,8 @@
 tonewheel voice and the Welcome installs a free starter organ with one click; `AGENTS.md` has one
 `## This repository` and names `organcraft-clap` as the unsafe exception; `docs/feature-names.md`
 written and the third-party names in the UI renamed. Still open below: macOS, `env.sh`,
-light screenshots, craft-libs, gaps and parity pages, the craft-biz-ui git dependency.
+light screenshots, craft-libs, gaps and parity pages. The craft-biz-ui git dependency is gone:
+the kanban board is vendored in `crates/craft-kanban`.
 
 ---
 
