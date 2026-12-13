@@ -4,19 +4,22 @@
 
 Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/latest):
 
-- `organcraft-0.1.0-setup.exe`: per-user installer, no admin rights, Start menu entry. The
+- `organcraft-<version>-setup.exe`: per-user installer, no admin rights, Start menu entry. The
   easiest choice.
 - `organcraft.exe` (the window) and `organcraft-mcp.exe` (CLI and MCP server): plain programs,
   run them from any folder.
-- `organcraft-v0.1.0.mcpb`: the MCP server as a bundle for Claude Desktop.
-- `organcraft-0.1.0-windows-x64-portable.zip`: the two programs and the README, for the craft
-  launcher; the plain exes above are the same programs.
+- `organcraft-v<version>.mcpb`: the MCP server as a bundle for Claude Desktop.
+- `organcraft-<version>-windows-x64-portable.zip`: the two programs and the README, for the
+  craft launcher; the plain exes above are the same programs.
 - `SHA256SUMS.txt`: checksums of all of them.
+- From 0.4.0 on, also `organcraft` and `organcraft-mcp` for macOS (Apple silicon) and Linux x64,
+  built by the release workflow and not tested yet.
 
 The programs are not code-signed yet, so Windows SmartScreen may warn the first time: choose
 "More info", then "Run anyway".
 
-From source (Rust stable): `.\start.ps1` starts the window; `just ci` runs all checks;
+From source (Rust stable): `.\start.ps1` starts the window; `cargo xtask ci` runs the quality
+gate (the same one GitHub CI runs); `just ci` adds the app's smoke test and an MCP probe;
 `just release-dry` builds the release files into `dist\`.
 
 ## 2. Get an organ
@@ -25,8 +28,14 @@ The first time OrganCraft starts, a short welcome takes you through this page in
 your organs, a sound check, the assistant and a tour. Skip leaves it; Help > Welcome and Setup
 brings it back.
 
+Before any organ is installed, OrganCraft plays its built-in tonewheel organ: the Console shows
+its drawbars and a keyboard you can click, and a MIDI keyboard plays it too.
+
 OrganCraft plays sample sets in the GrandOrgue format (`.organ` files, or `.orgue` packages).
-None is included. Open **Find Organs (F7)**: free sets come first. Lars Palo's Piteå School of
+None is included, but the Welcome and the empty Library offer two free starter organs by Lars
+Palo (CC BY-SA 2.5), each installed with one click: one `.orgue` download from his server
+(600 MB to 1 GB) with progress and Cancel, then loaded. For more, open **Find Organs (F7)**: free
+sets come first. Lars Palo's Piteå School of
 Music and Bureå sets are free (CC BY-SA), small enough to try and well made. Download a set from
 its maker's page and unpack it, or keep the `.orgue` file, where GrandOrgue keeps its organs
 (`%USERPROFILE%\GrandOrgue\organs` and `packages`) or in a folder of your own, which you add in
@@ -59,7 +68,6 @@ its maker's page and unpack it, or keep the `.orgue` file, where GrandOrgue keep
 | No sound | Check the Windows default output device and the Volume slider; OrganCraft uses the default device. |
 | A MIDI keyboard does nothing | Is it listed on the MIDI page with a blinking light? It must send on channel 1 to 4. |
 | An organ will not load | The status line names the file that failed. Encrypted Hauptwerk sets cannot be loaded, by design. |
-| A set sounds thin | Multi-rank stops play only their first rank so far (see [Features](FEATURES.md#1-sample-sets-and-organ-definitions)). |
 | The assistant says it cannot connect | Start Ollama, or choose a provider and key in LLM & AI (F8). |
 
 Report bugs on GitHub with the version, the set's name and the steps (see

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-14 Documentation brought up to date with the code. README, HELP (the Help Center), GETTING_STARTED, CLI_AND_MCP, ARCHITECTURE, DEVELOPMENT and SCREENSHOTS still described the state of 2026-12-03 to 2026-12-07. Now they cover the first start with the tonewheel organ and the starter organs; 111 commands with their open-world and destructive flags; the `ui.*` window commands; `organs.installed`; the plug-in's background loading and 16 parameters; nine crates with `organcraft-clap` as the one with `unsafe`; `cargo xtask ci` as the gate GitHub CI runs; and versionless release file names. Planned Extensions in HELP is rebuilt from FEATURES.md: it listed as planned the sheet music, the organ page, the tonewheel voice, switches, MIDI learn, audio device choice and the installer, all of which exist. A troubleshooting row about multi-rank stops is gone (all ranks play).
+
 - 2026-12-13 Window commands, closing the gaps the CLI/MCP audit found.
   - `ui.state`, `ui.page`, `ui.skin`, `ui.zoom` and `ui.screenshot` work on the open window's control port (`organcraft --control PORT`; `organcraft-mcp run --connect PORT` or `mcp --connect PORT`). The screenshot is egui's own capture of the next frame; it never overwrites a file. A headless session answers that these need the window.
   - `coupler.set_all` and `tremulant.set_all` (with undo), the window's "Couplers off" and "Tremulants off" as commands.

@@ -1,7 +1,8 @@
 # Architecture
 
-OrganCraft is a Cargo workspace of seven crates plus `xtask`, all Rust, no C or C++ of its own
-and no `unsafe` (the top bar says "Safe Rust (0 unsafe)"). It follows the Storytold craft-app
+OrganCraft is a Cargo workspace of nine crates plus `xtask`, all Rust, no C or C++ of its own.
+Every crate forbids `unsafe` except `organcraft-clap`, whose C ABI layer needs it (its editor,
+engine and parameter modules forbid it too); the window's top bar says "Safe Rust (0 unsafe)". It follows the Storytold craft-app
 pattern: domain crates without devices at the bottom, one core with a command catalog in the
 middle, and thin front ends (window, CLI, MCP) on top that all speak the same commands.
 
@@ -11,7 +12,7 @@ For the working rules (gates, how to add a command or an action, test convention
 ## Layers
 
 ```
-            organcraft-app (egui window)     organcraft-mcp (CLI + MCP stdio)
+  organcraft-app (egui window)   organcraft-mcp (CLI + MCP stdio)   organcraft-clap (DAW plug-in)
                          \                      /
                           \   control port     /
                            \  127.0.0.1 JSON  /
@@ -26,11 +27,13 @@ For the working rules (gates, how to add a command or an action, test convention
 | Crate | What lives there |
 |---|---|
 | `organcraft-odf` | GrandOrgue organ definition (ODF) reader, INI parser, WAV chunk walker, `smpl`/`cue ` reader and writer, temperaments. Pure functions, no devices. |
-| `organcraft-dsp` | Pipe voices (attack, loop, release crossfade), voice stealing, windchest pressure model, tonewheel generator and rotary cabinet (partial). |
+| `organcraft-dsp` | Pipe voices (attack, loop, release crossfade), voice stealing, windchest pressure model, tonewheel generator and rotary cabinet (horn and drum with Doppler delay lines and level modulation). |
 | `organcraft-capture` | Recording a real organ: capture plans, keybed calibration, actuators (human prompts, plunger hat protocol, robot arm placeholder). |
 | `organcraft-ai` | Analysis of recordings: RMS slicing into notes, pitch by autocorrelation. |
-| `organcraft-core` | Everything with state: the audio and MIDI engine, organ sources (folders and `.orgue` packages, WavPack), the command catalog and `Session`, the control channel, the recorder, music (MIDI files, arranger, player, library, Mutopia catalogue), sheet music, organ info, the LLM and chat layer, speech, skills. No egui, no clap. |
+| `organcraft-core` | Everything with state: the audio and MIDI engine, organ sources (folders and `.orgue` packages, WavPack), the command catalog and `Session`, the control channel, the recorder, music (MIDI files, arranger, player, library, Mutopia catalogue), sheet music, organ info, the LLM and chat layer, speech, skills, the organ library scan and the starter-organ downloads. No egui, no clap. |
 | `organcraft-mcp` | `organcraft-mcp.exe`: CLI verbs (clap) and the MCP stdio server; one MCP tool per catalog command, skills as resources. |
+| `organcraft-clap` | `OrganCraft.clap`, the CLAP 1.2.2 instrument: the core's `Console` and `Renderer` behind CLAP parameters, state and Program Change, a loader thread that decodes sets off the host's threads, an egui editor on Windows, an opt-in control port. |
+| `craft-kanban` | The kanban board of the Sample Set page, vendored from the craft suite's `craft-biz-ui` (same author, MIT OR Apache-2.0). |
 | `organcraft-app` | `organcraft.exe`: the egui window (console, pages, chat dock, score, organ page, help center). |
 | `xtask` | Repository gates vendored from the craft template (asset attribution, layers, deny, icon packing). |
 

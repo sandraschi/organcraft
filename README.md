@@ -20,29 +20,35 @@ Light skin, and the first start with no organ installed: the built-in tonewheel 
 
 ## What it does
 
+- **Plays at once**: before any organ is installed, the built-in tonewheel organ plays from a
+  MIDI keyboard or the mouse, and the Welcome installs one of two free starter organs by Lars Palo
+  with one click.
 - **Plays real organs**: GrandOrgue sample sets and `.orgue` packages, all MIDI keyboards with no
-  set-up, a console with drawknobs, keyboards and a radiating pedalboard. A 61-stop, 4.9 GB organ
-  loads in about eight seconds.
+  set-up, a console with drawknobs, keyboards and a radiating pedalboard. Organs load in the
+  background with a progress bar (Piteå Extended, 61 stops, 3.8 GB in memory: 27 s on 2026-12-13).
 - **Brings the music**: 185 free Mutopia organ scores, a demo programme of famous pieces with
   registrations, an arranger that puts any MIDI file on manuals and pedal.
 - **Shows the score**: sheet music on three staves with a cursor that follows the playing.
 - **Knows the organ**: the set's photographs, stop list and history; nine skills on
   registration, repertoire, building and theatre organs; an assistant with personas, Johann
   Sebastian in Baroque German among them, that can also read its answers aloud.
-- **Works with agents**: 64 commands for the CLI, MCP clients and the assistant, in a headless
-  session or in the open window.
-- **Runs in a DAW (CLAP 1.2.2)**: `organcraft-clap` builds `organcraft_clap.dll`; copied into a CLAP folder as `OrganCraft.clap` (`dev.sandraschi.organcraft`) it is a stereo instrument running the app's own organ engine: couplers, switches and tremulants of the set, stop changes that reach held keys, 16 automatable parameters (Registration among them), Program Change for generals, and its settings saved with the project. On Windows it has an editor: stop jambs with drawknobs, couplers, registrations, swell, or the drawbars of the built-in tonewheel voice when no set is loaded (Ctrl + mouse wheel zooms). Tested in REAPER 7.86 and SoundCraft 0.21 and with clap-validator by measured renders and editor screenshots ([DAW_TESTS](docs/DAW_TESTS.md)); macOS and Linux hosts are untested and get no editor yet.
+- **Works with agents**: 111 commands for the CLI, MCP clients and the assistant, in a headless
+  session or in the open window, which agents can also navigate and photograph (`ui.*`).
+- **Runs in a DAW (CLAP 1.2.2)**: `organcraft-clap` builds `organcraft_clap.dll`; copied into a CLAP folder as `OrganCraft.clap` (`dev.sandraschi.organcraft`) it is a stereo instrument running the app's own organ engine: couplers, switches and tremulants of the set, stop changes that reach held keys, 16 automatable parameters (Registration among them), Program Change for generals, and its settings saved with the project. On Windows it has an editor: stop jambs with drawknobs, couplers, registrations, swell, or the drawbars of the built-in tonewheel voice when no set is loaded (Ctrl + mouse wheel zooms). A big set loads in the background; the host stays responsive, and an offline render waits for the set. Tested in REAPER 7.86 and SoundCraft 0.21 (suites, and end to end: Bach's Toccata on Piteå played live and rendered) and with clap-validator ([DAW_TESTS](docs/DAW_TESTS.md)); macOS and Linux hosts are untested and get no editor yet.
 - **Will record organs**: a capture workflow for making new sample sets is under way.
 
 ## Install
 
-Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/latest):
-`organcraft-0.1.0-setup.exe` (per-user installer, no admin rights), or the plain
-`organcraft.exe` (window) and `organcraft-mcp.exe` (CLI and MCP server), or `organcraft-v0.1.0.mcpb`
-for Claude Desktop. `SHA256SUMS.txt` lists the checksums. Sample sets are not included: get one
-from Find Organs (F7), for example Lars Palo's free Piteå or Burea sets.
+Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/latest): the
+`setup.exe` (per-user installer, no admin rights), or the plain `organcraft.exe` (window) and
+`organcraft-mcp.exe` (CLI and MCP server), or the `.mcpb` bundle for Claude Desktop.
+`SHA256SUMS.txt` lists the checksums. Windows is the tested platform; from the next release
+(0.4.0) the release workflow also builds the two programs for macOS (Apple silicon) and Linux
+x64, untested so far. Sample sets are not included: install a free starter organ from the
+Welcome or the Library, or find others in Find Organs (F7).
 
-From source: `.\start.ps1` (window), `just ci`, `just release-dry`.
+From source: `.\start.ps1` (window), `cargo xtask ci` (the quality gate, also run by GitHub CI),
+`just ci` (the gate plus the app's smoke test and an MCP probe), `just release-dry`.
 
 Next steps: [Getting started](docs/GETTING_STARTED.md).
 
@@ -57,11 +63,13 @@ Next steps: [Getting started](docs/GETTING_STARTED.md).
 | [Getting started](docs/GETTING_STARTED.md) | Install, first organ, first notes, troubleshooting |
 | [Features](docs/FEATURES.md) | Everything by area, with its status, and the measurements |
 | [Hardware](docs/HARDWARE.md) | Keyboards (from two old synths to waterfall dual manuals), pedalboards (ready-made or DIY), swell pedals |
-| [Screenshots](docs/SCREENSHOTS.md) | Console, score, organ page, music, demo |
+| [Screenshots](docs/SCREENSHOTS.md) | Console (dark and light), first start, score, organ page, music, demo |
 | [CLI and MCP](docs/CLI_AND_MCP.md) | Commands, the two planes, Claude Desktop, examples |
 | [CLAP and VST3](docs/CLAP_AND_VST3.md) | DAW plug-in setup (REAPER, SoundCraft), parameters, external control, CLAP vs VST3 |
 | [Architecture](docs/ARCHITECTURE.md) | Crates, threads, data on disk |
 | [Development](docs/DEVELOPMENT.md) | Gates, adding commands and actions, module notes |
+| [DAW tests](docs/DAW_TESTS.md) | REAPER and SoundCraft: suites, end-to-end runs, what they found |
+| [Gaps](docs/gaps.md) | What is missing, tier by tier, and the CLI/MCP audit |
 | [Other organ apps](docs/OTHER_ORGAN_APPS.md) | Hauptwerk, GrandOrgue, Organteq, Miditzer, setBfree and more |
 | [So you want to be an organist](docs/SO_YOU_WANT_TO_BE_AN_ORGANIST.md) | The pleasures and frustrations of the instrument |
 | [Glossary](docs/GLOSSARY.md) | Stops, ranks, couplers and other organ words |

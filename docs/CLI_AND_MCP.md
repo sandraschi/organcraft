@@ -1,8 +1,9 @@
 # CLI and MCP
 
-Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 56
-dotted names such as `organ.load`, `stop.set`, `midi.play`, `sheet.export`, `organ.info`, each
-with JSON parameters and a read-only flag. The window, the CLI, the MCP server and the chat
+Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 111
+dotted names on 2026-12-13 (`organcraft-mcp commands` lists them) such as `organ.load`,
+`stop.set`, `midi.play`, `sheet.export`, `organ.info`, each with JSON parameters and three flags:
+read-only, open-world (reaches beyond this computer) and destructive (can delete or overwrite). The window, the CLI, the MCP server and the chat
 assistant all run the same commands, so anything you can click, an agent can do too, and the
 other way round.
 
@@ -16,6 +17,8 @@ other way round.
   Agents and MCP > open the port). Then `organcraft-mcp mcp --connect 14134` and
   `organcraft-mcp run --connect 14134 ...` run commands in that window: stops move on screen,
   keys light up. The port listens on 127.0.0.1 only and is off unless you ask for it.
+
+A few commands need the window and answer so in a headless session: the `ui.*` commands below.
 
 The control wire format is one JSON line per request,
 `{"command": "stop.set", "params": {"index": 0, "on": true}}`, and one per reply,
@@ -46,6 +49,20 @@ With the release binaries, replace `cargo run -p organcraft-mcp --` with `organc
 
 Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virtual MIDI ports.
 
+## Commands worth knowing
+
+- **Organs:** `organs.installed` lists the organs on this computer (the Library page's list, with
+  the path `organ.load` takes); `organs.starters` and `organs.install_starter` fetch one of two
+  free starter organs by Lars Palo from his server; `package.organs` lists the organs inside a
+  `.orgue`.
+- **The window** (live plane only): `ui.state` (page, skin, zoom), `ui.page`, `ui.skin`,
+  `ui.zoom`, and `ui.screenshot {"path": "x.png"}`, which photographs the window as drawn and
+  never overwrites a file. `scripts/screenshots.py` makes the README screenshots with them.
+- **Whole divisions at once:** `stop.set_all`, `coupler.set_all`, `tremulant.set_all` (all with
+  undo, `combo.undo` / `combo.redo`).
+- **Without an organ:** `tonewheel.mode`, `tonewheel.key` and the other `tonewheel.*` commands
+  play the built-in tonewheel organ.
+
 ## CLI verbs
 
 | Verb | What |
@@ -67,10 +84,14 @@ Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virt
 
 One MCP tool per command, named like the command with `_` for `.` (`organ.load` becomes
 `organ_load`), with `readOnlyHint`, `destructiveHint` and `openWorldHint` set from the catalog.
+Open-world: `music.refresh`, `music.download`, `demo.play`, `organs.install_starter` (downloads)
+and `llm.models`, `llm.test`, `speech.say`, `voice.start` (text to a model or voice that may be in
+the cloud). Destructive: `midi.delete`, `sampleset.remove`, `midi.map_clear`, `combo.store`,
+`capture.build_odf`, `capture.package`.
 The nine bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
 on); `organcraft_skill_read` returns one for clients without resource support.
 
-Claude Desktop: install `organcraft-v0.1.0.mcpb` from the release, or add the server by hand:
+Claude Desktop: install the `.mcpb` bundle from the latest release, or add the server by hand:
 
 ```json
 {
@@ -82,6 +103,14 @@ Claude Desktop: install `organcraft-v0.1.0.mcpb` from the release, or add the se
 
 For the live window use `"args": ["mcp", "--connect", "14134"]` and start the window with
 `--control 14134`. Settings > Agents and MCP in the window copies these lines for you.
+
+## The DAW plug-in's control port
+
+`OrganCraft.clap` has a control port of its own (`ORGANCRAFT_CLAP_CONTROL=PORT` before the
+host starts) with a smaller set of 14 commands: `craft.health`, `organ.console`, `stop.set`,
+`stop.set_all`, `coupler.set`, `enclosure.set`, `tremulant.set`, `registration.set`,
+`engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.stepper_next`,
+`combo.stepper_prev`. See [CLAP and VST3](CLAP_AND_VST3.md).
 
 ## The assistant uses the same tools
 

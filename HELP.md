@@ -8,7 +8,10 @@ section below is one tab there.
 
 1. Start `organcraft`. It reopens the organ you used last. The first time, a short welcome walks
    you through your organs, a sound check, the assistant and the pages; Skip leaves it at any
-   step, and Help > Welcome and Setup brings it back.
+   step, and Help > Welcome and Setup brings it back. With no organ installed yet, the built-in
+   tonewheel organ plays at once (the Console shows its drawbars and a keyboard to click), and
+   the Welcome and the empty Library offer two free starter organs, each installed with one
+   click.
 2. Pick an organ in the Library (F3) and press Load. A progress bar shows while the samples are
    read; a large organ takes a few seconds and several GB of memory.
 3. Draw stops on the Console (F2): click a drawknob to pull it out (lit) or push it in.
@@ -145,7 +148,10 @@ All output is JSON. Errors go to stderr with exit code 1 (2 for something not bu
   Stops move and keys light up on the console as the agent plays. The port listens on this
   computer only, and only when you ask for it. If the window is not open, the server exits with
   a message saying so.
-- Every tool says whether it only reads (`readOnlyHint`). The skills are MCP resources
+- `organs.installed` lists the organs on this computer; in the window plane, `ui.page`,
+  `ui.skin`, `ui.zoom` and `ui.screenshot` show a page and photograph the window.
+- Every tool says whether it only reads (`readOnlyHint`), reaches beyond this computer
+  (`openWorldHint`) or can delete or overwrite (`destructiveHint`). The skills are MCP resources
   (`skill://organcraft-registration/SKILL.md`) and the `organcraft_skill_read` tool.
 
 ### Recording a real organ
@@ -195,8 +201,11 @@ REAPER, SoundCraft, and `clap-validator`.
 - **Sample set:** set `ORGANCRAFT_ORGAN` to a `.organ` file or `set.orgue::Organ.organ` before
   starting your DAW, or load a project with saved plug-in state. Without a set, it plays the
   built-in 9-drawbar tonewheel organ immediately.
-- **Parameters:** 15 automatable CLAP parameters (Master Volume, Swell Expression, Tremulant,
-  Rate, Depth, Rotary Fast, Drawbars 16' to 1'). REAPER draws sliders and automation envelopes
+- **Loading:** a set decodes in the background (Piteå about 30 s). The host stays responsive;
+  the plug-in is silent until the set is ready (the editor says so), and an offline render waits
+  for it.
+- **Parameters:** 16 automatable CLAP parameters (Master Volume, Swell Expression, Tremulant,
+  Rate, Depth, Rotary Fast, Registration, Drawbars 16' to 1'). REAPER draws sliders and automation envelopes
   automatically; SoundCraft sets them through saved JSON state.
 - **MIDI control:** channels 1-3 = manuals, channel 4 = pedal, CC 11/7 = swell, CC 1 = rotary,
   Program Change 0 = General Cancel, 1-64 = saved Generals (1-6 fall back to built-in presets),
@@ -259,22 +268,21 @@ REAPER, SoundCraft, and `clap-validator`.
 
 ## Planned Extensions
 
-OrganCraft is an early alpha. Built and working is listed under Functions. Not built yet:
+OrganCraft is an early alpha. Built and working is listed under Functions; every feature with its
+status is in docs/FEATURES.md. Not built yet:
 
-- Organ definitions: stops with several ranks (mixtures) only sound their first rank; switches,
-  combination pistons, release choice by how long a key was held, alternative attacks.
-- Recorded tremulants (the tremulant is synthesised today).
-- Choosing the audio output device and buffer size; MIDI learn, MIDI hot-plug, stops by MIDI.
+- Combinations read from the organ definition, and recorded (wave) tremulants; the tremulant is
+  synthesised today.
+- One expression pedal per swell box (today one pedal moves every box), a MIDI monitor,
+  per-input channel mapping, and picking up a keyboard plugged in after start.
 - Photographic consoles from a set's own images.
-- Modelled instruments: tonewheel organ with rotary speaker, theatre organ, orchestrion.
-- Capture: cutting a take into pipes, loop and release marking, several microphones at once,
-  the plunger hat and robot arm (Nori A3, saschirob) as key pressers, writing a new `.organ`.
-- Sheet music with a moving cursor while a piece plays (an own egui staff widget: nothing on
-  crates.io draws notation in egui).
-- An organ page per instrument: photo, full stop list, history.
-- A Hammond tonewheel voice (drawbars, percussion, vibrato, Leslie); there is no Hammond demo
-  until it exists. Theatre organ extras: second touch, traps, percussion.
-- Installer and a first release.
+- Theatre organ extras (second touch, traps), a tonewheel demo programme and vibrato, the
+  orchestrion.
+- Capture: several microphones aligned at once, the plunger hat on a serial port, a robot arm
+  as key presser.
+- A tablet or web panel.
+- macOS and Linux: the release workflow builds them from 0.4.0 on, untested so far; the
+  plug-in's editor is Windows only.
 
 Free sample sets to try, from their makers' own pages: Lars Palo (familjenpalo.se/vpo),
 Piotr Grabowski (piotrgrabowski.pl, the sets offered in GrandOrgue format), and the list on the

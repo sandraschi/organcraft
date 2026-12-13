@@ -2,9 +2,16 @@
 
 ## Gates
 
-`just ci` runs, in order: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets
---all-features -- -D warnings`, `cargo test --workspace`, the app's `--smoke`, and the fleet's
-real stdio probe of the MCP server. GitHub CI runs fmt, clippy and tests only.
+`cargo xtask ci` is the quality gate: `fmt --check`, `clippy -D warnings`, the tests, every
+asset attributed in `ATTRIBUTION.md`, the crate layering, a wasm32 check of the crates that say
+`[package.metadata.craft] wasm = true` (the domain crates and `craft-kanban`; `organcraft-core`
+says false, it is the native engine), and `cargo deny`. GitHub CI runs it as the `gate` job,
+besides `cargo test` on Windows, Linux and macOS. `just ci` runs fmt, clippy, the tests, the
+app's `--smoke` and the fleet's real stdio probe of the MCP server.
+
+DAW tests (they start REAPER or SoundCraft and play through the speakers) are in
+`scripts/daw-tests/`, described in [DAW_TESTS.md](DAW_TESTS.md); README screenshots come from
+`scripts/screenshots.py`.
 
 ## Version
 
@@ -23,6 +30,8 @@ from `CHANGELOG_LATEST.md`. First release: 0.1.0, 2026-12-03.
   no egui.
 - `organcraft-mcp`: CLI and MCP stdio server.
 - `organcraft-app`: the egui window.
+- `organcraft-clap`: the CLAP plug-in (the one crate with `unsafe`, in its C ABI layer).
+- `craft-kanban`: the vendored kanban board.
 
 ## Where organ files come from
 
@@ -136,7 +145,9 @@ minutes and prompts a person.
 
 ## Not here yet
 
-PNG parity goldens, Hammond voice, multi-rank stops beyond the first rank, combinations.
+See the Planned rows of [FEATURES.md](FEATURES.md) and the tiers in [gaps.md](gaps.md): among
+them PNG parity goldens, combinations read from the ODF, recorded wave tremulants, a
+photographic console, theatre organ extras.
 
 The user-facing documentation is split into pages under `docs/` (about, getting started,
 features, screenshots, CLI and MCP, architecture, other organ apps, the organist page,

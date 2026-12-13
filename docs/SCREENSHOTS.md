@@ -1,6 +1,16 @@
 # Screenshots
 
-Taken on Goliath with Lars Palo's free sets (Bureå Gravkapell and Piteå Extended), 2026-12-03.
+Taken on Goliath with Lars Palo's free sets (Bureå Gravkapell and Piteå Extended), 2026-12-03,
+and in the light skin on 2026-12-13. `scripts/screenshots.py` retakes them: it starts the window
+with private settings and asks it, over its control port, to show each page and photograph
+itself (`ui.page`, `ui.skin`, `ui.screenshot`).
+
+**Console in the light skin**, and **the first start** with no organ installed: the built-in
+tonewheel organ with its drawbars and a keyboard to click.
+
+![Console in the light skin](screenshots/console-light.png)
+
+![First start: tonewheel organ and clickable keyboard](screenshots/first-start-light.png)
 
 **Console**: drawknobs per division, the manual, and the pedal drawn as a radiating pedalboard;
 keys light while BWV 565 plays.
