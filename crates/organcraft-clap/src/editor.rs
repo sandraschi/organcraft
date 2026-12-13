@@ -5,6 +5,8 @@
 //! window (`gui.rs`, Windows) and in headless tests. Colours are the app's Baroque Console skin:
 //! light text on dark wood, ivory knobs with dark engraving, all at high contrast.
 
+#![forbid(unsafe_code)]
+
 use crate::params::{
     param_def, param_index, GuiMsg, N_PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
     PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH,

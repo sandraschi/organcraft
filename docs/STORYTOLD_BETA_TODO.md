@@ -4,6 +4,12 @@
 **Audited:** 2026-12-03 against `mcp-central-docs/integrations/storytold-artcraft/README.md` and `BETA_CANDIDATES.md` (filter of 2026-11-21), with celcraft's and giscraft's checklists as the pattern.
 **Limit of this audit:** the Storytold standards themselves (`craft-contrib/standards/*.md`) are not vendored in this fleet. Items marked "not checked against the source text" were judged from the fleet's summary of them.
 
+**Status 2026-12-13** (Tier 3 of the PRD, at work): public repo; first start plays the built-in
+tonewheel voice and the Welcome installs a free starter organ with one click; `AGENTS.md` has one
+`## This repository` and names `organcraft-clap` as the unsafe exception; `docs/feature-names.md`
+written and the third-party names in the UI renamed. Still open below: macOS, `env.sh`,
+light screenshots, craft-libs, gaps and parity pages, the craft-biz-ui git dependency.
+
 ---
 
 ## The request (ready to paste once the P0 items are closed)
@@ -12,11 +18,11 @@
 
 **Email:** (Sandra fills this in)
 
-**Repo:** https://github.com/sandraschi/organcraft (private today, see P0)
+**Repo:** https://github.com/sandraschi/organcraft (public since 2026-12-07)
 
 **Description:**
 
-> OrganCraft is a virtual pipe organ written from scratch in pure Rust. It loads organ sample sets in the open GrandOrgue organ definition format (`.organ` files and `.orgue` packages, WAV and WavPack samples) and plays them from a MIDI keyboard, the mouse or a MIDI file through its own sampler, with release tails, tremulants, swell boxes and couplers. The console shows drawknobs by division, the manuals and a radiating pedalboard that light as they are played. A Score page engraves the piece being played on organ staves with a cursor that follows it, and an Organ page shows the set's photographs, stop list and history. It comes with 185 free organ scores and a demo programme with registrations. One command bus drives the window, a command line, a live control port and an MCP server, so a local or cloud assistant can suggest registrations and play when the user allows it; read-only commands run at once, anything that changes the organ asks first. It also carries the first tools for recording a real organ key by key. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, `forbid(unsafe_code)`, no unwrap or panic in production code, 109 tests. Alpha; Windows is the tested platform.
+> OrganCraft is a virtual pipe organ written from scratch in pure Rust. It loads organ sample sets in the open GrandOrgue organ definition format (`.organ` files and `.orgue` packages, WAV and WavPack samples) and plays them from a MIDI keyboard, the mouse or a MIDI file through its own sampler, with release tails, tremulants, swell boxes and couplers. The console shows drawknobs by division, the manuals and a radiating pedalboard that light as they are played. A Score page engraves the piece being played on organ staves with a cursor that follows it, and an Organ page shows the set's photographs, stop list and history. It comes with 185 free organ scores and a demo programme with registrations. One command bus drives the window, a command line, a live control port and an MCP server, so a local or cloud assistant can suggest registrations and play when the user allows it; read-only commands run at once, anything that changes the organ asks first. It also carries the first tools for recording a real organ key by key. It also runs as a CLAP instrument in DAWs, with its own editor. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, `forbid(unsafe_code)` in every crate except the plug-in's C ABI layer, no unwrap or panic in production code, over 200 tests. Alpha; Windows is the tested platform.
 
 **Category pitch (for the Discord or a reviewer, not the form):** the desktop instrument for organists. Nothing in the 18 first-party apps or the admitted community apps (SolidCraft, MailCraft) plays an instrument; SoundCraft is a DAW. A search of `storytold` repos, `craft-launcher` issues and `craft-contrib` issues for "organ" on 2026-12-03 found nothing.
 
@@ -37,16 +43,16 @@
 
 ## P0 - Hard submission blockers
 
-- [ ] **The repo is private.** Reviewers cannot open the Repo field. Making it public is Sandra's decision (it cannot be undone in practice once cloned). Before that, check the handover files and `reports/` for anything she would not publish.
+- [x] **The repo is private.** Made public on 2026-12-07. Reviewers cannot open the Repo field. Making it public is Sandra's decision (it cannot be undone in practice once cloned). Before that, check the handover files and `reports/` for anything she would not publish.
 - [ ] **CI on three platforms.** `.github/workflows/ci.yml` runs on windows-latest and ubuntu-latest only. Add macos-latest. The last three runs were cancelled by newer pushes (concurrency), so a green run on the current commit still has to be confirmed. `cpal` and `midir` build on macOS, but nobody has tried.
 - [ ] **Release artifacts for macOS and Linux.** `scripts/release.ps1` builds Windows only. giscraft's `release.yml` publishes all three and is the model.
 - [ ] **`packaging/env.sh`.** Missing.
 - [ ] **Light-mode screenshots.** All five are in the Baroque (dark) skin. Add at least console and score in Light. The standard wants them under `docs/images/`; this repo uses `docs/screenshots/`. Not checked against the source text whether the path matters.
-- [ ] **`AGENTS.md` against RFC-0072 (`standards/app-agents.md`).** The file has the shared sections, but `## This repository` appears twice. Merge them. Not checked against the source text.
+- [x] **`AGENTS.md` against RFC-0072 (`standards/app-agents.md`).** The duplicate `## This repository` heading was removed on 2026-12-13; rule 9 names `organcraft-clap` as the unsafe exception. Not checked against the source text.
 
 ## P1 - Naming and documentation (RFC-0029)
 
-- [ ] **`docs/feature-names.md`.** Missing. Record each third-party name and why it is allowed or removed.
+- [x] **`docs/feature-names.md`.** Written 2026-12-13; the tonewheel and rotary names in the UI renamed. Record each third-party name and why it is allowed or removed.
   - "GrandOrgue" (23 uses in code): the file format OrganCraft reads (`.organ`, `.orgue`). Interoperability, expected to be allowed. Keep it to format statements in the UI ("GrandOrgue sample sets"), never as a feature name.
   - "Hauptwerk" in code (6 uses): the German name of the Great division, a stop-list word, not the product. Allowed; note it.
   - "Hauptwerk" the product (7 mentions in `docs/OTHER_ORGAN_APPS.md`), plus the other products on that page: the standard bars third-party product names in READMEs and help. Either move the comparison off the repo (wiki or Sandra's site) or reduce it to a factual "reads the same files as" note. Not checked against the source text.

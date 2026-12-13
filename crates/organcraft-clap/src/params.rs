@@ -1,5 +1,7 @@
 //! Automatable CLAP parameter definitions and serialisable plug-in state.
 
+#![forbid(unsafe_code)]
+
 use serde::{Deserialize, Serialize};
 
 pub const PARAM_MASTER_VOLUME: u32 = 0x2001;

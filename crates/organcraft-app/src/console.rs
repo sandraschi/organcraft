@@ -707,7 +707,7 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
     });
 }
 
-/// Compact Tuning, Church Reverb preset, and Tonewheel (B3 + Doppler Leslie) bar.
+/// Compact Tuning, Church Reverb preset, and Tonewheel (drawbars + rotary speaker) bar.
 fn tuning_and_tonewheel_bar(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(
@@ -764,7 +764,7 @@ fn tuning_and_tonewheel_bar(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, act
         }
         ui.separator();
         let mut tw = snap.tw_enabled;
-        if ui.toggle_value(&mut tw, "B3 Tonewheel").changed() {
+        if ui.toggle_value(&mut tw, "Tonewheel organ").changed() {
             acts.push(Act::TwMode(tw));
         }
     });
@@ -774,7 +774,7 @@ fn tuning_and_tonewheel_bar(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, act
         ];
         ui.horizontal_wrapped(|ui| {
             let mut fast = snap.tw_rotary_fast;
-            if ui.toggle_value(&mut fast, "Leslie Fast").changed() {
+            if ui.toggle_value(&mut fast, "Rotary fast").changed() {
                 acts.push(Act::TwRotary(fast));
             }
             let mut p2 = snap.tw_perc_on && !snap.tw_perc_third;

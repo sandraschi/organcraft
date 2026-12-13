@@ -131,7 +131,7 @@ pub fn tonewheel_frequency_hz(index: usize) -> f64 {
 }
 
 /// 91 free-running sine generators using mechanical gear-ratio pitches, mixed through nine
-/// drawbars, with B3 single-trigger 2nd/3rd harmonic percussion, key-click, and warm tube drive.
+/// drawbars, with single-trigger 2nd/3rd harmonic percussion, key-click, and warm tube drive.
 #[derive(Debug, Clone)]
 pub struct TonewheelEngine {
     sample_rate: f32,
@@ -183,7 +183,7 @@ impl TonewheelEngine {
             *k = active;
             if active {
                 self.held_count += 1;
-                // B3 percussion is single-trigger: fires when the first key goes down.
+                // Percussion is single-trigger: fires when the first key goes down.
                 if was_empty && self.perc_on {
                     self.perc_env = 1.0;
                 }
@@ -203,7 +203,7 @@ impl TonewheelEngine {
         }
     }
 
-    /// Configure B3 single-trigger harmonic percussion (`third`: 3rd harmonic vs 2nd; `fast`: short decay).
+    /// Configure single-trigger harmonic percussion (`third`: 3rd harmonic vs 2nd; `fast`: short decay).
     pub fn set_percussion(&mut self, on: bool, third: bool, fast: bool) {
         self.perc_on = on;
         self.perc_third = third;

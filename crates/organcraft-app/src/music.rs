@@ -726,10 +726,10 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
             }
         }
         ui.add_space(8.0);
-        ui.label(RichText::new("Theatre organ and Hammond").color(skin.accent).size(19.0));
+        ui.label(RichText::new("Theatre organ and tonewheel organ").color(skin.accent).size(19.0));
         card(ui, skin, false, |ui| {
             note(ui, skin, "Theatre organ: load a theatre set (the free Barton from the South African Virtual Pipe Organ Project is in Find Organs) and play your own MIDI from the Music page. Second touch, traps and percussion are planned.");
-            note(ui, skin, "Hammond: no tonewheel voice is built yet, so there is no Hammond demo. It is planned as a modelled organ with drawbars, percussion, vibrato and a Leslie, needing no samples.");
+            note(ui, skin, "Tonewheel organ: the built-in voice needs no samples. Switch it on in the Console (Tonewheel organ), pull the drawbars, and play your own MIDI from the Music page; percussion, drive and a rotary speaker are there. A tonewheel demo programme and vibrato are planned.");
         });
     });
     if let Some(d) = chosen {

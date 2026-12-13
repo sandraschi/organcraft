@@ -62,7 +62,6 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119
 
 ## This repository
 <!-- craft-agents:end -->
-## This repository
 
 # Agent rules for OrganCraft
 
@@ -87,11 +86,22 @@ Fleet rules apply first: `mcp-central-docs/standards/CRAFT_FLEET_RULES.md`. Spec
    `voice::LiveClient` on a worker thread (`voice_panel.rs`) rather than `Session::execute`,
    so no SpeechCraft call blocks a frame; it hands the result to the session with
    `Session::set_voice` (same end state as `voice.start`, `voice.stop` and `voice.mode`).
+   Installing a starter organ runs `starter::install` on a worker thread with a progress
+   counter (same end state as `organs.install_starter`), then loads it as above.
 7. Window actions live in one table, `crates/organcraft-app/src/actions.rs`; menus, palette and
    shortcuts are generated from it. Help text lives only in `HELP.md`. No symbol glyphs in
    source or help (tested): draw icons with the painter.
 8. Handovers carry frontmatter (created, agent, status, tags, pinned_head, pinned_dirty) per
    `mcp-central-docs/standards/HANDOVER_STANDARD.md`.
+9. Unsafe code: every crate root has `#![forbid(unsafe_code)]` except `organcraft-clap`, the
+   named exception. A CLAP plug-in is a C ABI (`clap_entry`, vtables, raw host pointers, the
+   Win32 parent window of the editor), which needs `unsafe`. There it is allowed in
+   `lib.rs`, `plugin.rs`, `ext.rs` and `gui.rs` only, each block with a `// SAFETY:` comment
+   (enforced by `clippy::undocumented_unsafe_blocks = "deny"` in its Cargo.toml); `editor.rs`,
+   `engine.rs` and `params.rs` carry `#![forbid(unsafe_code)]`.
+10. Names users see: no third-party product names for OrganCraft's own features (labels, help,
+   READMEs, release text). File formats and integrations that really talk to another product
+   may be named. Decisions and allowed uses: `docs/feature-names.md`.
 
 ## Domain rules (from the planning doc)
 
