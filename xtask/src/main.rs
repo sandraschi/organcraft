@@ -240,6 +240,14 @@ pub fn cmd_wasm() -> Result<(), String> {
     let mut wasm_pkgs = Vec::new();
     for p in pkgs {
         let name = p["name"].as_str().unwrap_or_default();
+        // An explicit `[package.metadata.craft] wasm = true | false` in the crate's Cargo.toml
+        // decides; the naming rule below is only the default.
+        if let Some(explicit) = p["metadata"]["craft"]["wasm"].as_bool() {
+            if explicit {
+                wasm_pkgs.push(name.to_string());
+            }
+            continue;
+        }
         if name.ends_with("-web") {
             wasm_pkgs.push(name.to_string());
         } else if name.ends_with("-core") {

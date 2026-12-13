@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 description = "Lock-free DSP building blocks: windchest model, tonewheel engine, rotary cabinet"
 
+[package.metadata.craft]
+# Pure DSP: must stay buildable for wasm32-unknown-unknown (`cargo xtask wasm`).
+wasm = true
+
 [lints]
 workspace = true
 

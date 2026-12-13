@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 description = "Sampling capture: key actuators (human or robot) and keybed calibration"
 
+[package.metadata.craft]
+# Analysis only: must stay buildable for wasm32-unknown-unknown (`cargo xtask wasm`).
+wasm = true
+
 [lints]
 workspace = true
 

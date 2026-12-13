@@ -12,6 +12,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The repository's own quality gate (fmt, clippy -D warnings, tests, asset attribution, crate
+  # layering, the wasm32 check of the domain crates, cargo deny), as `cargo xtask ci` runs it
+  # locally. Before 2026-12-13 CI ran only the tests, and the wasm gate had been failing unseen.
+  gate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo xtask ci
+        run: cargo xtask ci
+
   test-windows:
     runs-on: windows-latest
     steps:

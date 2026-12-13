@@ -6,6 +6,11 @@ license.workspace = true
 authors.workspace = true
 description = "OrganCraft L1: command bus and presets over the domain crates"
 
+[package.metadata.craft]
+# The engine crate: audio device (cpal), MIDI ports (midir), HTTP downloads (ureq) and the OS
+# keyring are native. The wasm gate checks the domain crates below it instead.
+wasm = false
+
 [lints]
 workspace = true
 
