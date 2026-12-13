@@ -45,13 +45,11 @@ Record: `docs/DAW_TESTS.md`. Plug-in docs: `docs/CLAP_AND_VST3.md`.
 
 ## Open
 
-- `ra7` in the REAPER suite: a reopened tonewheel project renders 1.3 dB quieter than the
-  original (limit 1.0 dB; 0.7 to 0.9 earlier the same day). Likely the rotary cabinet's angle
-  (its level modulation); not proven. Plan in `docs/DAW_TESTS.md`.
-- A live session is silent while a project's set decodes (Pitea about 30 s); the e2e script
-  should open the editor meanwhile so "Loading ..." is visible.
-- The REAPER evaluation-reminder click has not run in a test yet (the reminder did not show).
-- Next agreed with Sandra: make the REAPER runs reliable, then a SoundCraft end-to-end test.
+- Done later that evening: `ra7` settled (rotary angle; the check compares the mono sum), the
+  REAPER e2e opens the editor (which now says "Loading the organ" while silent), the
+  evaluation-reminder click ran for real once, SoundCraft end to end 9 of 9 (`sc_e2e.py`).
+- A live session is silent while a project's set decodes (Pitea about 30 s).
+- Storytold community beta: the checklist is `docs/STORYTOLD_BETA_TODO.md`.
 - Tier 4 rest: editor snapshot instead of the lock, tutti headroom, switch panel, Bitwig,
   editor on macOS and Linux. Tier 3 rest: craft-libs and i18n, release 0.4.0.
 - Stops sharing one knob switch, and two private switches with neither named like the stop,

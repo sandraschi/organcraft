@@ -184,6 +184,12 @@ fn header(ui: &mut Ui, view: &View, out: &mut Vec<Action>) {
         ui.add_space(10.0);
         match &view.organ_name {
             Some(name) => ui.label(RichText::new(name).size(17.0).color(TEXT)),
+            // A project's set decoding: the plug-in is silent until it is ready, not the tonewheel.
+            None if view.loading.is_some() => ui.label(
+                RichText::new("Loading the organ (silent until it is ready)")
+                    .size(17.0)
+                    .color(TEXT),
+            ),
             None => ui.label(
                 RichText::new("Tonewheel voice (no sample set loaded)")
                     .size(17.0)
@@ -516,13 +522,14 @@ fn drawbars(ui: &mut Ui, view: &View, out: &mut Vec<Action>) {
     division_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new("Drawbars").size(17.0).strong().color(ACCENT));
-        ui.label(
-            RichText::new(
-                "No organ sample set is loaded, so every MIDI channel plays the tonewheel voice. \
-                 Open a GrandOrgue organ above to play pipes.",
-            )
-            .color(MUTED),
-        );
+        let note = if view.loading.is_some() {
+            "An organ sample set is loading; the tonewheel voice is off meanwhile and the organ \
+             plays as soon as it is ready."
+        } else {
+            "No organ sample set is loaded, so every MIDI channel plays the tonewheel voice. \
+             Open a GrandOrgue organ above to play pipes."
+        };
+        ui.label(RichText::new(note).color(MUTED));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;

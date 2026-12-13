@@ -5,7 +5,7 @@ OrganCraft CLAP plug-in on a track with the opening of Bach's Toccata and Fugue 
 The REAPER side is reaper_e2e.lua (a ReaScript). This driver prepares the notes, runs REAPER,
 clicks "Still Evaluating" if the reminder shows (see rp_tests.py), and measures the render.
 
-    uv run --with numpy --with soundfile --with mido python e2e.py
+    uv run --with numpy --with soundfile --with mido --with pillow python e2e.py
 
 Needs: REAPER (REAPER_EXE), OrganCraft.clap installed, a set (ORGANCRAFT_E2E_ORGAN, default the
 Pitea starter organ), the MIDI file (ORGANCRAFT_E2E_MIDI, default the app's BWV 565 download).
@@ -19,7 +19,7 @@ import mido
 import numpy as np
 import soundfile as sf
 
-from rp_tests import REAPER, dismiss_evaluation_reminder
+from rp_tests import REAPER, dismiss_evaluation_reminder, grab_window
 
 W = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
@@ -67,7 +67,7 @@ def close_reaper():
 CONTROL_PORT = 47123
 
 
-def watch_plugin(t0, stop, events):
+def watch_plugin(t0, stop, events, peak_voices):
     """Ask the plug-in's control port (opt-in, localhost) once a second whether its sample set
     is installed, and REAPER which windows it has open; print every change with its time."""
     import ctypes
@@ -80,7 +80,11 @@ def watch_plugin(t0, stop, events):
             with socket.create_connection(("127.0.0.1", CONTROL_PORT), timeout=1) as c:
                 c.sendall(b'{"command": "craft.health"}\n')
                 reply = json.loads(c.makefile().readline() or "{}")
-                health = "set installed" if reply.get("result", reply).get("sampled_organ") else "no set yet"
+                r = reply.get("result", reply)
+                health = "set installed" if r.get("sampled_organ") else "no set yet"
+                voices = r.get("voices")
+                if voices:
+                    peak_voices[0] = max(peak_voices[0], voices)
         except (OSError, ValueError):
             pass
         if health != last_health:
@@ -126,13 +130,20 @@ def main():
     proc = subprocess.Popen([REAPER, "-nosplash", "-new", os.path.join(W, "reaper_e2e.lua")], env=env)
     logp = os.path.join(OUT, "log.txt")
     t0, reminder = time.time(), False
-    stop, events = threading.Event(), []
-    threading.Thread(target=watch_plugin, args=(t0, stop, events), daemon=True).start()
+    stop, events, shots, peak_voices = threading.Event(), [], {}, [0]
+    threading.Thread(target=watch_plugin, args=(t0, stop, events, peak_voices), daemon=True).start()
     while time.time() - t0 < 600:
         if not reminder and time.time() - t0 < 60 and dismiss_evaluation_reminder(proc.pid):
             reminder = True
             print(f"{time.time() - t0:5.1f} s: evaluation reminder shown, 'Still Evaluating' clicked")
         text = open(logp).read() if os.path.exists(logp) else ""
+        # Photograph the editor while the set loads, and once the organ has sounded.
+        for tag, ready in (("loading", "GUI|open" in text and time.time() - t0 > 15 and "FIRST_SOUND|" not in text),
+                           ("playing", "FIRST_SOUND|" in text)):
+            if ready and tag not in shots:
+                out = os.path.join(OUT, f"editor_{tag}.png")
+                shots[tag] = grab_window("CLAPi: OrganCraft", out) and out
+                print(f"{time.time() - t0:6.1f} s  editor photographed ({tag}): {shots[tag]}")
         if "DONE" in text or proc.poll() is not None:
             break
         time.sleep(1)
@@ -173,6 +184,9 @@ def main():
         check("sounds throughout", not quiet, "every 5 s window above -50 dBFS" if not quiet else f"silent from {quiet} s")
         first = next((i / sr for i in range(0, len(d), sr // 100) if np.abs(d[i:i + sr // 100]).max() > 0.01), None)
         check("starts at the first note", first is not None and first < 0.5, f"first sound at {first:.2f} s" if first is not None else "never")
+    check("editor shown", bool(shots.get("loading")) and bool(shots.get("playing")),
+          ", ".join(f"{k}: {os.path.basename(v) if v else 'none'}" for k, v in shots.items()) or "no screenshots")
+    check("voices reported while playing", peak_voices[0] > 0, f"up to {peak_voices[0]} voices seen on the control port")
     print(f"{sum(checks)} of {len(checks)} checks passed; files in {OUT}")
     return 0 if all(checks) else 1
 

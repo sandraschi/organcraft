@@ -147,20 +147,54 @@ Two faults were found and fixed on the way:
 
 Known: in a live session the transport runs silent until the set is ready (about 30 s for Piteå). An offline render waits for the set and shows no progress meanwhile.
 
-## The rotary cabinet and ra7 (open, 2026-12-13)
+## End to end in SoundCraft (2026-12-13)
+
+`sc_e2e.py` does the same in SoundCraft 0.21, the Storytold DAW. It starts the app with its
+control channel (`soundcraft.exe --control 7979`, with a fresh config folder so your
+preferences and autosaves are not touched) and drives it through `soundcraft-cli app`:
+- a new session and an instrument track with OrganCraft;
+- a MIDI clip with the 208 notes of the opening of BWV 565 (SoundCraft lists all 208);
+- Plenum through the plug-in's state (SoundCraft's parameter command covers inserts, not the
+  instrument slot);
+- live playback until the organ has sounded 8 s;
+- a bounce of 30 s to WAV;
+- a screenshot of the window.
+
+Result, 9 of 9:
+- Pitea installed while the notes were being added, and played at once.
+- Up to 84 voices, 15 stops drawn.
+- The bounce is 30 s at 48 kHz, peak -9 dBFS, with sound in every 5 s window.
+
+Found on the way, not OrganCraft's:
+- The control channel is off unless the app is started with `--control PORT`.
+- `file.bounce_mix` takes start and end in samples.
+- A session left by a killed run comes back as "Recover Unsaved Work" at the next start
+  (hence the private config folder).
+- SoundCraft stores the notes' channels; whether it passes them on to a CLAP instrument
+  (0.21 sent channel 1 only in the earlier suite) was not checked here: the run sounds on
+  manual I and the pedal part plays where it lands.
+
+The editor of the plug-in in REAPER, photographed during the run:
+- While Pitea loads it now says "Loading the organ (silent until it is ready)". Before, it
+  said "Tonewheel voice" while nothing played.
+- Once Pitea is ready it shows the stops, with the voice count running.
+
+## The rotary cabinet and ra7 (settled, 2026-12-13)
 
 `ra7` renders a reopened copy of the tonewheel project `ra4` and checks that it is as loud
-(limit 1.0 dB over 1.2 to 2.8 s). Measured today: -0.89, -0.72 and -0.91 dB in the first three
-runs, then -1.31 and -1.35 dB in the last two (after the activate change for one decode
-across a rate change). That case loads no set, so the loader should not touch it.
+(limit 1.0 dB over 1.2 to 2.8 s). Measured on the stereo power: -0.89, -0.72 and -0.91 dB in
+the first three runs of the day, then -1.31 and -1.35 dB.
 
-The likely cause is the rotary cabinet, not proven yet. Its horn and drum modulate the level by
-+/-25 % and +/-20 % with their angle (besides the Doppler pitch shift), the slow speeds are
-0.8 and 0.7 Hz, and the 1.6 s window covers about one turn. Two renders that start at
-different rotor angles then differ in level, and REAPER runs the plug-in for a while before
-each render. To settle it: measure over whole turns or with the rotary cabinet at a known
-angle at the start of a render, and compare with the rotary bypassed. The limit stays at
-1.0 dB until the cause is known.
+The rotary cabinet explains it. Its horn and drum modulate the level of each channel with their
+angle (besides the Doppler pitch shift), left and right in opposite phase. The rotors stand at
+another angle in each render, because REAPER runs the plug-in for a while before rendering. A
+window of 1.6 s is about one turn at the slow speed.
+
+Measured on the last two renders: the rotor speed is the same in both (the left minus right
+modulation peaks at 0.65 Hz in `ra4` and 0.62 Hz in `ra7`), the frame levels swing by about
+3 dB with the rotors, and the mono sum of the two renders differs by 0.11 dB. The check now
+compares the mono sum, which measures what it is meant to (the saved state restored the same
+sound) and not the rotor angle. The limit stays 1.0 dB.
 
 ## Running the tests again
 
@@ -175,7 +209,8 @@ cd scripts\daw-tests
 python validate.py
 uv run --with numpy --with soundfile python sc_tests.py
 uv run --with numpy --with soundfile --with pillow python rp_tests.py
-uv run --with numpy --with soundfile --with mido python e2e.py   # plays through the speakers
+uv run --with numpy --with soundfile --with mido --with pillow python e2e.py   # plays through the speakers
+uv run --with numpy --with soundfile --with mido python sc_e2e.py              # SoundCraft, plays too
 $env:ORGANCRAFT_TEST_ORGAN = "$env:ORGANCRAFT_TEST_PITEA"   # optional: the tutti test
 cargo test --release -p organcraft-clap
 ```

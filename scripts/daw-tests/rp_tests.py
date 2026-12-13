@@ -308,8 +308,15 @@ def analyse(label):
             got = log.split("Master Volume=")[1].split()[0] if "Master Volume=" in log else "?"
             check("ra7 project reopened: Master Volume restored from the saved state", got == "0.2000",
                   f"REAPER reads {got} after reopening (saved 0.2)")
-            lv = db(rms(d, sr, 1.2, 2.8)) - db(rms(d4, sr4, 1.2, 2.8))
-            check("ra7 reopened render as loud as ra4", abs(lv) < 1.0, f"{lv:.2f} dB")
+            # Compare the mono sum: left and right carry the rotary cabinet's level modulation in
+            # opposite phase, and the rotors stand at another angle in each render (REAPER runs the
+            # plug-in before rendering), so the stereo power of 1.6 s differs by up to 1.4 dB
+            # between two renders of the same project; the sum does not (2026-12-13, DAW_TESTS.md).
+            def mono_rms(x, r):
+                seg = x[int(1.2 * r):int(2.8 * r)]
+                return float(np.sqrt(np.mean(seg.mean(axis=1) ** 2)))
+            lv = db(mono_rms(d, sr)) - db(mono_rms(d4, sr4))
+            check("ra7 reopened render as loud as ra4 (mono sum)", abs(lv) < 1.0, f"{lv:.2f} dB")
     if label == "burea":
         d, sr = basic("rb1_c4_ch1")
         if d is not None:

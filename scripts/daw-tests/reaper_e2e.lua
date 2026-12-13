@@ -27,7 +27,9 @@ local function find_param(tr, fx, name)
   return -1
 end
 
+local tr, fx
 local function finish(ok)
+  if tr and fx and fx >= 0 then reaper.TrackFX_Show(tr, fx, 2) end -- close the editor
   L(ok and "DONE" or "DONE|with errors")
   logf:close()
   reaper.Main_SaveProjectEx(0, dir .. NAME .. ".rpp", 0)
@@ -42,9 +44,9 @@ local proj = 0
 reaper.GetSetProjectInfo(proj, "PROJECT_SRATE", 48000, true)
 reaper.GetSetProjectInfo(proj, "PROJECT_SRATE_USE", 1, true)
 reaper.InsertTrackAtIndex(0, false)
-local tr = reaper.GetTrack(proj, 0)
+tr = reaper.GetTrack(proj, 0)
 reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "OrganCraft - BWV 565", true)
-local fx = reaper.TrackFX_AddByName(tr, "CLAPi:OrganCraft", false, -1)
+fx = reaper.TrackFX_AddByName(tr, "CLAPi:OrganCraft", false, -1)
 if fx < 0 then
   L("ERROR|OrganCraft not found by REAPER (is OrganCraft.clap installed?)")
   finish(false)
@@ -74,6 +76,11 @@ else
   L("ERROR|no Registration parameter")
 end
 reaper.Main_SaveProjectEx(0, dir .. NAME .. ".rpp", 0)
+
+-- The plug-in's editor in a floating window, so the person watching sees the organ load
+-- ("Loading ...") and then its stops; the driver photographs it.
+reaper.TrackFX_Show(tr, fx, 3)
+L("GUI|" .. (reaper.TrackFX_GetFloatingWindow(tr, fx) and "open" or "none"))
 
 -- 3. Render the opening offline (the plug-in waits there for its set if it is still loading).
 local function render()

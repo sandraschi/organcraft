@@ -345,6 +345,7 @@ impl ClapOrganEngine {
                 "name": "organcraft-clap",
                 "version": env!("CARGO_PKG_VERSION"),
                 "sampled_organ": self.organ.is_some(),
+                "voices": self.console.voices(),
             })),
             "organ.console" => {
                 let organ = self
