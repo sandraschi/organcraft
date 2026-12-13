@@ -3,4 +3,13 @@ Copyright (c) 2026 the OrganCraft contributors (sandraschi).
 Licensed under the MIT License or the Apache License, Version 2.0, at your option.
 
 OrganCraft is a clean-room native Rust application in the Craft App ecosystem.
+
+Clean room: OrganCraft reads the GrandOrgue organ definition format (.organ files and .orgue
+packages) and plays sample sets made for it, but contains no GrandOrgue code; its sampler,
+console and file readers were written from the format and the sets themselves. It never
+decrypts protected commercial sample sets.
+
+OrganCraft is not affiliated with or endorsed by the GrandOrgue project, the makers of other
+organ software named in its documentation, or the producers of the sample sets it plays.
+Product names are used only to say which files OrganCraft reads or for factual comparison.
 Per-file asset provenance and licences are recorded in ATTRIBUTION.md.

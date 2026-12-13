@@ -559,7 +559,7 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
                     .size(12.0),
             );
             if ui
-                .add(egui::Slider::new(&mut v, 0.0..=1.0).show_value(false))
+                .add(percent_slider(&mut v))
                 .labelled_by(caption.id)
                 .changed()
             {
@@ -573,7 +573,7 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
                 .size(12.0),
         );
         if ui
-            .add(egui::Slider::new(&mut rev, 0.0..=1.0).show_value(false))
+            .add(percent_slider(&mut rev))
             .labelled_by(rev_caption.id)
             .changed()
         {
@@ -598,7 +598,7 @@ fn aids(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<Act>) {
                 .size(12.0),
         );
         if ui
-            .add(egui::Slider::new(&mut cresc, 0.0..=1.0).show_value(false))
+            .add(percent_slider(&mut cresc))
             .labelled_by(cresc_caption.id)
             .changed()
         {
@@ -793,7 +793,7 @@ pub(crate) fn tuning_and_tonewheel_bar(
             let mut drv = snap.tw_drive;
             let drv_lbl = ui.label(egui::RichText::new("Drive").color(skin.muted).size(12.0));
             if ui
-                .add(egui::Slider::new(&mut drv, 0.0..=1.0).show_value(false))
+                .add(percent_slider(&mut drv))
                 .labelled_by(drv_lbl.id)
                 .changed()
             {
@@ -813,6 +813,30 @@ pub(crate) fn tuning_and_tonewheel_bar(
             }
         });
     }
+}
+
+/// A 0..1 slider whose value shows as a percentage and can be typed (click the number):
+/// numeric entry for the swell, reverb, crescendo, drive and master volume (accessibility).
+pub(crate) fn percent_slider(value: &mut f32) -> egui::Slider<'_> {
+    percent_slider_in(value, 0.0..=1.0)
+}
+
+/// [`percent_slider`] over another range of the same 0..1 scale.
+pub(crate) fn percent_slider_in(
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> egui::Slider<'_> {
+    egui::Slider::new(value, range)
+        .show_value(true)
+        .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+        .custom_parser(|s| {
+            s.trim()
+                .trim_end_matches('%')
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .map(|v| v / 100.0)
+        })
 }
 
 #[cfg(test)]

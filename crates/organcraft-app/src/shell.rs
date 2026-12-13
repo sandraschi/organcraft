@@ -255,7 +255,7 @@ pub(crate) fn top_bar(ui: &mut egui::Ui, app: &mut OrganCraftApp, pending: &mut 
                 }
                 ui.add_space(8.0);
                 let mut m = app.settings.master;
-                let slider = ui.add(egui::Slider::new(&mut m, 0.02..=1.0).show_value(false));
+                let slider = ui.add(crate::console::percent_slider_in(&mut m, 0.02..=1.0));
                 let caption = ui.label(RichText::new("Volume").color(skin.muted));
                 let slider = slider.labelled_by(caption.id);
                 if slider.changed() {

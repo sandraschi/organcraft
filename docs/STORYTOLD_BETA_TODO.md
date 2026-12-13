@@ -4,12 +4,23 @@
 **Audited:** 2026-12-03 against `mcp-central-docs/integrations/storytold-artcraft/README.md` and `BETA_CANDIDATES.md` (filter of 2026-11-21), with celcraft's and giscraft's checklists as the pattern.
 **Limit of this audit:** the Storytold standards themselves (`craft-contrib/standards/*.md`) are not vendored in this fleet. Items marked "not checked against the source text" were judged from the fleet's summary of them.
 
-**Status 2026-12-13** (Tier 3 of the PRD, at work): public repo; first start plays the built-in
-tonewheel voice and the Welcome installs a free starter organ with one click; `AGENTS.md` has one
-`## This repository` and names `organcraft-clap` as the unsafe exception; `docs/feature-names.md`
-written and the third-party names in the UI renamed. Still open below: macOS, `env.sh`,
-light screenshots, craft-libs, gaps and parity pages. The craft-biz-ui git dependency is gone:
-the kanban board is vendored in `crates/craft-kanban`.
+**Status 2026-12-13, evening** (Tier 3 and the start of Tier 4 of the PRD):
+- **Closed today:**
+  - macOS in CI (green);
+  - a release workflow for macOS and Linux;
+  - `packaging/env.sh`;
+  - light-skin screenshots;
+  - `docs/gaps.md` and `docs/target-app-parity.md`;
+  - the clean-room and non-affiliation statement in `NOTICE`;
+  - numeric entry for the volume, swell, reverb, crescendo and drive sliders;
+  - DAW end-to-end runs in REAPER and SoundCraft (BWV 565 on Pitea, played live and bounced; see `docs/DAW_TESTS.md`).
+- **Still open:**
+  - the release workflow has not run on a tag yet;
+  - craft-libs and craft-i18n;
+  - `craft-common-actions` callers;
+  - the App ID;
+  - a fresh-clone and clean-machine check;
+  - the decisions marked "Sandra" below.
 
 ---
 
@@ -23,7 +34,7 @@ the kanban board is vendored in `crates/craft-kanban`.
 
 **Description:**
 
-> OrganCraft is a virtual pipe organ written from scratch in pure Rust. It loads organ sample sets in the open GrandOrgue organ definition format (`.organ` files and `.orgue` packages, WAV and WavPack samples) and plays them from a MIDI keyboard, the mouse or a MIDI file through its own sampler, with release tails, tremulants, swell boxes and couplers. The console shows drawknobs by division, the manuals and a radiating pedalboard that light as they are played. A Score page engraves the piece being played on organ staves with a cursor that follows it, and an Organ page shows the set's photographs, stop list and history. It comes with 185 free organ scores and a demo programme with registrations. One command bus drives the window, a command line, a live control port and an MCP server, so a local or cloud assistant can suggest registrations and play when the user allows it; read-only commands run at once, anything that changes the organ asks first. It also carries the first tools for recording a real organ key by key. It also runs as a CLAP instrument in DAWs, with its own editor. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, `forbid(unsafe_code)` in every crate except the plug-in's C ABI layer, no unwrap or panic in production code, over 200 tests. Alpha; Windows is the tested platform.
+> OrganCraft is a virtual pipe organ written from scratch in pure Rust. It loads organ sample sets in the open GrandOrgue organ definition format (`.organ` files and `.orgue` packages, WAV and WavPack samples) and plays them from a MIDI keyboard, the mouse or a MIDI file through its own sampler, with release tails, tremulants, swell boxes and couplers. The console shows drawknobs by division, the manuals and a radiating pedalboard that light as they are played. A Score page engraves the piece being played on organ staves with a cursor that follows it, and an Organ page shows the set's photographs, stop list and history. It comes with 185 free organ scores and a demo programme with registrations. One command bus drives the window, a command line, a live control port and an MCP server, so a local or cloud assistant can suggest registrations and play when the user allows it; read-only commands run at once, anything that changes the organ asks first. It also carries the first tools for recording a real organ key by key. It also runs as a CLAP instrument in DAWs, with its own editor; a big set loads in the background, and it was tested end to end in REAPER and SoundCraft. On first start, before any organ is installed, a built-in tonewheel organ plays at once and the Welcome page installs a free starter organ with one click. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, `forbid(unsafe_code)` in every crate except the plug-in's C ABI layer, no unwrap or panic in production code, over 200 tests. Alpha; Windows is the tested platform.
 
 **Category pitch (for the Discord or a reviewer, not the form):** the desktop instrument for organists. Nothing in the 18 first-party apps or the admitted community apps (SolidCraft, MailCraft) plays an instrument; SoundCraft is a DAW. A search of `storytold` repos, `craft-launcher` issues and `craft-contrib` issues for "organ" on 2026-12-03 found nothing.
 
@@ -40,15 +51,15 @@ the kanban board is vendored in `crates/craft-kanban`.
 - [x] Screenshots in the README (console, score, organ, music, demo).
 - [x] First-run welcome, Help Center from `HELP.md`, keyboard shortcut sheet (F1), command palette (Ctrl+K), Ctrl+wheel zoom.
 - [x] Clean room: `AGENTS.md` rule 23 forbids reading GPL, LGPL or AGPL source; OrganCraft reads GrandOrgue's file format, not its code. `docs/THIRD_PARTY.md` lists every crate licence (the two with a GPL option, `r-efi` and `self_cell`, are used under MIT or Apache).
-- [ ] Say the clean-room point about GrandOrgue in so many words in `NOTICE` or `docs/ABOUT.md`; today it is only implied.
+- [x] Say the clean-room point about GrandOrgue in so many words: `NOTICE` has it since 2026-12-13, with a non-affiliation sentence (before, `NOTICE` had neither, although this list said so).
 
 ## P0 - Hard submission blockers
 
 - [x] **The repo is private.** Made public on 2026-12-07. Reviewers cannot open the Repo field. Making it public is Sandra's decision (it cannot be undone in practice once cloned). Before that, check the handover files and `reports/` for anything she would not publish.
-- [ ] **CI on three platforms.** `.github/workflows/ci.yml` runs on windows-latest and ubuntu-latest only. Add macos-latest. The last three runs were cancelled by newer pushes (concurrency), so a green run on the current commit still has to be confirmed. `cpal` and `midir` build on macOS, but nobody has tried.
-- [ ] **Release artifacts for macOS and Linux.** `scripts/release.ps1` builds Windows only. giscraft's `release.yml` publishes all three and is the model.
-- [ ] **`packaging/env.sh`.** Missing.
-- [ ] **Light-mode screenshots.** All five are in the Baroque (dark) skin. Add at least console and score in Light. The standard wants them under `docs/images/`; this repo uses `docs/screenshots/`. Not checked against the source text whether the path matters.
+- [x] **CI on three platforms.** Done 2026-12-13: `test-macos` job, green on `4e10c85` and later. `.github/workflows/ci.yml` runs on windows-latest and ubuntu-latest only. Add macos-latest. The last three runs were cancelled by newer pushes (concurrency), so a green run on the current commit still has to be confirmed. `cpal` and `midir` build on macOS, but nobody has tried.
+- [~] **Release artifacts for macOS and Linux.** `.github/workflows/release.yml` builds `organcraft` and `organcraft-mcp` for macOS arm64 and Linux x64 on a tag and adds `SHA256SUMS-macos-linux.txt`; it has not run yet (first run with v0.4.0). `scripts/release.ps1` builds Windows only. giscraft's `release.yml` publishes all three and is the model.
+- [x] **`packaging/env.sh`.** Added 2026-12-13.
+- [x] **Light-mode screenshots.** `docs/screenshots/console-light.png` and `first-start-light.png` (2026-12-13), in the README. Whether the standard needs `docs/images/` is still unchecked. All five are in the Baroque (dark) skin. Add at least console and score in Light. The standard wants them under `docs/images/`; this repo uses `docs/screenshots/`. Not checked against the source text whether the path matters.
 - [x] **`AGENTS.md` against RFC-0072 (`standards/app-agents.md`).** The duplicate `## This repository` heading was removed on 2026-12-13; rule 9 names `organcraft-clap` as the unsafe exception. Not checked against the source text.
 
 ## P1 - Naming and documentation (RFC-0029)
@@ -58,7 +69,7 @@ the kanban board is vendored in `crates/craft-kanban`.
   - "Hauptwerk" in code (6 uses): the German name of the Great division, a stop-list word, not the product. Allowed; note it.
   - "Hauptwerk" the product (7 mentions in `docs/OTHER_ORGAN_APPS.md`), plus the other products on that page: the standard bars third-party product names in READMEs and help. Either move the comparison off the repo (wiki or Sandra's site) or reduce it to a factual "reads the same files as" note. Not checked against the source text.
   - `docs/HARDWARE.md` names keyboard and pedalboard products as examples of MIDI hardware, with prices. Hardware that sends MIDI is an interoperability statement, but a reviewer may want the names out of the repo. Not checked against the source text.
-- [ ] **`docs/target-app-parity.md` and `docs/gaps.md`.** `FEATURES.md` already marks Implemented, Partial and Planned; derive both from it.
+- [x] **`docs/target-app-parity.md` and `docs/gaps.md`.** Written 2026-12-13. `FEATURES.md` already marks Implemented, Partial and Planned; derive both from it.
 - [ ] **Recording a real organ.** The welcome text and description say "first tools". The capture session has never run on a real organ. The key clicker (`hardware/clicker/`) now has drawings, printed parts and RP2040 firmware, but it has not been built or tested. Keep the wording that modest until it has.
 - [ ] **DIY pedalboard, built with MakerCraft in a makerspace.** Sandra wants the beta request to show the DIY side: the pedalboard in `hardware/pedalboard/` built in a Vienna makerspace (Happylab for wood and printing, Metalab for electronics) with [MakerCraft](https://github.com/sandraschi/makercraft) as the bench; see makercraft `docs/ORGANCRAFT.md`.
   - [x] Design: drawings, cut list, DXF, 11 STLs, Pico firmware. `makercraft-mcp project-inspect hardware\pedalboard` on 2026-12-03: all 11 STLs watertight and fit an Ender-3 class bed, 184 printed parts, about 789 g PETG.
@@ -70,12 +81,21 @@ the kanban board is vendored in `crates/craft-kanban`.
 
 - [ ] **craft-libs and craft-i18n (RFC-0040, RFC-0074).** OrganCraft uses its own settings, keymap and strings. Adopt `craft-settings`, `craft-keymap`, `craft-atomic` where they fit, and move UI strings to a `craft-i18n` catalog. This is the largest item (estimate 2 to 3 days).
 - [ ] **`craft-common-actions` CI callers**, gated by `if: github.repository_owner == 'storytold'`.
-- [ ] **Accessibility (RFC-0014).** Every command is reachable from the palette and the menu bar. Missing: numeric entry for the volume slider and the swell pedals, and a kittest keyboard-path check. Not checked against the source text.
+- [~] **Accessibility (RFC-0014).** Every command is reachable from the palette and the menu bar. Numeric entry done 2026-12-13: volume, swell, reverb, crescendo and drive show their value in per cent and take a typed one. Missing: a kittest keyboard-path check. Not checked against the source text.
 - [ ] **App ID** `ai.storyteller.organcraft`, or a community ID pending the catalog decision.
 
 ## P3 - Final checks before pressing Submit
 
 - [ ] Fresh clone on a machine without the fleet: `cargo xtask ci` passes; the app starts with no organ installed and the welcome leads to Find Organs.
 - [ ] Clean-machine install of the setup exe.
-- [ ] Re-read the description against the README on the day; update the test count.
+- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, workspace).
 - [ ] Submit the four-field form.
+
+## Decisions only Sandra can make (2026-12-13)
+
+- **Release v0.4.0.** It publishes a GitHub release: the tag starts `release.yml` (first run for macOS and Linux) and `scripts/release.ps1` builds the Windows assets. Tell me to go ahead.
+- **Product names in `docs/OTHER_ORGAN_APPS.md` and `docs/HARDWARE.md`.** Keep them (factual comparison, MIDI hardware examples), reduce them to "reads the same files as", or move them off the repo.
+- **App ID.** `ai.storyteller.organcraft` or a community ID.
+- **Email** in the form.
+- **Submit** the four-field form at https://getartcraft.com/beta.
+
