@@ -92,7 +92,7 @@ level the engine reports.
 | First-run welcome in five steps (organs, sound check with a test note, MIDI inputs, assistant and voices, tour); Skip at any step; Help > Welcome and Setup reopens it | organcraft-app | Implemented |
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
-| Edit > Undo and Redo of stop changes | organcraft-app | Planned (shown disabled) |
+| Edit > Undo and Redo of stop changes (Ctrl+Z, Ctrl+Y) | organcraft-app | Implemented |
 | Photographic console from a sample set's own images | organcraft-app | Planned |
 
 ## 5. Music: library, player, demos

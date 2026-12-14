@@ -734,6 +734,12 @@ impl OrganCraftApp {
                     self.exec("tremulant.set", &json!({ "index": i, "on": false }));
                 }
             }
+            Action::Undo => {
+                self.exec("combo.undo", &json!({}));
+            }
+            Action::Redo => {
+                self.exec("combo.redo", &json!({}));
+            }
             Action::Panic => {
                 self.timed.clear();
                 // The player would press the next keys right away; stop it first.
@@ -1016,8 +1022,12 @@ impl OrganCraftApp {
             }
             return out;
         }
+        let typing = ctx.egui_wants_keyboard_input();
         ctx.input_mut(|i| {
             for a in actions::ACTIONS {
+                if typing && matches!(a.action, Action::Undo | Action::Redo) {
+                    continue;
+                }
                 if let Some(s) = a.shortcut.filter(|_| !a.builtin_shortcut && !a.hold) {
                     if i.consume_shortcut(&s) {
                         out.push(a.action);
@@ -1025,6 +1035,9 @@ impl OrganCraftApp {
                 }
             }
             for (s, action) in actions::ALIASES {
+                if typing && *action == Action::Redo {
+                    continue;
+                }
                 if *action != Action::ZoomIn && i.consume_shortcut(s) {
                     out.push(*action);
                 }

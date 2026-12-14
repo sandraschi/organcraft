@@ -71,7 +71,7 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 | Photographic console from the set's images | Planned |
 | One expression pedal per swell box | Done 2026-12-14: the MIDI page has a Learn button for every swell box of the loaded organ, named as in the set (the engine had per-box bindings already; the page offered only two fixed buttons). |
 | MIDI learn monitor, per-input channel mapping, hot-plugged inputs | Planned |
-| Undo and Redo of stop changes | Planned (shown disabled) |
+| Undo and Redo of stop changes | Done 2026-12-14: Edit > Undo Stop Change (Ctrl+Z) and Redo Stop Change (Ctrl+Y, also Ctrl+Shift+Z) run `combo.undo` / `combo.redo`, enabled only when there is something to undo or redo. While a text field has the keyboard (chat, search), Ctrl+Z edits the text instead. |
 | PNG parity goldens | Planned |
 | Windchest pressure model | Partial (first order) |
 | An optional algorithmic room next to the church reverb and impulse responses | Idea from the closed PR #1 |

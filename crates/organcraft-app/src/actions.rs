@@ -11,6 +11,8 @@ pub(crate) enum Action {
     Rescan,
     Quit,
     Preferences,
+    Undo,
+    Redo,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -151,6 +153,12 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     a(Action::OpenOrgan, "File", "Open Organ...", sc(CTRL, Key::O)).cmd("organ.load"),
     a(Action::Rescan, "File", "Rescan Organ Folders", None),
     a(Action::Quit, "File", "Quit", sc(CTRL, Key::Q)).sep(),
+    a(Action::Undo, "Edit", "Undo Stop Change", sc(CTRL, Key::Z))
+        .cmd("combo.undo")
+        .organ(),
+    a(Action::Redo, "Edit", "Redo Stop Change", sc(CTRL, Key::Y))
+        .cmd("combo.redo")
+        .organ(),
     a(
         Action::Preferences,
         "Edit",
@@ -347,6 +355,7 @@ pub(crate) const ALIASES: &[(KeyboardShortcut, Action)] = &[
         KeyboardShortcut::new(CTRL_SHIFT, Key::P),
         Action::CommandPalette,
     ),
+    (KeyboardShortcut::new(CTRL_SHIFT, Key::Z), Action::Redo),
     (
         KeyboardShortcut::new(CTRL, Key::Slash),
         Action::KeyboardShortcuts,

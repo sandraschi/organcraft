@@ -68,10 +68,16 @@ fn action_button(
         Action::ToggleTabBar => app.settings.tab_bar,
         _ => false,
     };
-    let enabled = !a.needs_organ || app.organ_loaded();
+    let (_, _, _, can_undo, can_redo) = app.session.combo_summary();
+    let (enabled, why) = match a.action {
+        _ if a.needs_organ && !app.organ_loaded() => (false, "Load an organ first."),
+        Action::Undo => (can_undo, "No stop change to undo."),
+        Action::Redo => (can_redo, "Nothing undone to redo."),
+        _ => (true, ""),
+    };
     let resp = ui
         .add_enabled(enabled, button.selected(selected))
-        .on_disabled_hover_text("Load an organ first.");
+        .on_disabled_hover_text(why);
     if resp.clicked() {
         pending.push(a.action);
         ui.close();
@@ -79,15 +85,6 @@ fn action_button(
 }
 
 fn menu_items(ui: &mut egui::Ui, app: &mut OrganCraftApp, menu: &str, pending: &mut Vec<Action>) {
-    if menu == "Edit" {
-        for (label, why) in [
-            ("Undo", "Undo of stop changes is planned."),
-            ("Redo", "Redo of stop changes is planned."),
-        ] {
-            ui.add_enabled(false, egui::Button::new(label))
-                .on_disabled_hover_text(why);
-        }
-    }
     for a in actions::ACTIONS.iter().filter(|a| a.menu == menu) {
         action_button(ui, app, a, pending);
         if a.action == Action::OpenOrgan {
