@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.0 - 2026-12-14
+
+Changes since v0.3.0 (commit subjects, newest first):
+
+- hardware(pedalboard): build manifest in six assemblies for MakerCraft
+- ´╗┐docs: HELP and CHANGELOG for Edit menu Undo/Redo
+- app: Edit menu Undo/Redo of stop changes; specs for delegated gaps
+- clap: control port grows from 14 to 21 commands
+- feat(core,clap): switch panel in the plug-in editor, saved with the project
+- perf(core,clap): the plug-in editor rereads the console only on change
+- feat(app): a Learn button per swell box; screenshots skip the Welcome
+- docs: beta checklist state, new packages in README and Getting started, drafts
+- build(release): Linux tar.gz and AppImage, macOS tar.gz and dmg, one SHA256SUMS, flat zip
+- docs,fix(app): PRIVACY.md, non-affiliation line, gaps against GrandOrgue and Hauptwerk
+- docs: bring the user and developer docs up to date
+- feat(core,app): ui.* window commands, coupler/tremulant set_all, screenshot script
+- feat(core,mcp): organs.installed; MCP hints from the catalog; CLI/MCP gap audit
+- build: cargo xtask ci green, and in GitHub CI
+- build: cargo xtask alias, so a fresh clone can run the quality gate
+- feat(app),docs: numeric entry for the level sliders; NOTICE clean room; beta checklist
+- test(daw),fix(clap): SoundCraft end to end; editor says Loading while silent; ra7 on the mono sum
+- test(daw),fix(clap): REAPER end-to-end test; one decode across a rate change
+- test(daw): REAPER driver clicks Still Evaluating on the evaluation reminder
+- fix(clap,core): no allocation drawing registrations; loader review fixes
+- docs: plug-in loader in CHANGELOG, FEATURES and DAW_TESTS
+- feat(clap,core): decode sample sets on a loader thread
+- docs: light-skin screenshots, gap map, target-app parity
+- feat(app,core): play the tonewheel voice from the empty Console
+- docs: kanban vendored, beta checklist and notices
+- build: vendor the kanban board, drop the craft-biz git dependency
+- chore: names users see, unsafe exception, AGENTS.md, current feature docs
+- feat(core,app): first start makes sound; one-click starter organs
+- fix(clap,core): review findings: no lost host events, one decode, no allocation per key
+- test(daw): Registration, Program Change and editor checks in REAPER; docs
+- fix(clap): editor fonts, fit to the host frame, accessible sliders; engine tests
+- fix(core): draw switch-wired stops with their own switch
+
 ## [Unreleased]
 
 - 2026-12-14 The DIY pedalboard gets a build manifest (`hardware/pedalboard/pack.toml`, `build.toml`, `assemblies/*.toml`): six assemblies (frame, keys, pivot, sensing, controller, firmware) with every part's quantity, process and source file, for MakerCraft's `build show`. Status `design`. Checked with MakerCraft: all eleven STL sources, both DXFs and the firmware crate are found, and the printed parts add up to the 184 of the cut list. Data only; no code change.
