@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-14 Edit > Undo Stop Change (Ctrl+Z) and Redo Stop Change (Ctrl+Y, also Ctrl+Shift+Z). The registration history existed (`combo.undo`, `combo.redo`, the piston rail) but the Edit menu showed both as disabled "planned" items. They are enabled only when there is something to undo or redo; while a text field has the keyboard, Ctrl+Z edits the text instead. Specs for four delegated gaps are in `docs/specs/` (MIDI inputs, ODF combinations, tonewheel vibrato, PNG goldens).
+
 - 2026-12-14 The plug-in's control port grows from 14 to 21 commands: `switch.set`, `coupler.set_all`, `tremulant.set_all`, `tonewheel.drawbar`, `tonewheel.rotary` (both move the host-visible parameters), `combo.store` and `organs.installed`; `organ.console` lists the panel switches. Test: drawbars and rotary without a set, then all couplers on, all tremulants off, a panel switch off, and out-of-range indexes refused. `combo.store` has no unit test because it writes to the user's combination folder.
 
 - 2026-12-14 Switch panel in the plug-in editor: the set's switches that are not a stop's drawknob (shared "Introduction" style switches, effects) appear as tablets under the tremulants. They are saved with the project (`active_switches`); projects saved earlier keep the set's default switches. New `Console::panel_switches()` in the core. Test: the knob switch is left out, the shared switch is listed, and turning it off survives a save and reload.

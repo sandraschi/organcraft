@@ -189,7 +189,9 @@ release each key when the terminal says so. You get the recording and a timing f
 - MIDI inputs are opened at start; run `midi.rescan` after plugging in a new keyboard or pedalboard.
 - Console thumb pistons sit between the stops and the manuals: latch `Set` and click `G1..G10` to
   store a general combination (saved per organ), `GC` for General Cancel, `Prev` / `Next` / `+Cue`
-  for the stepper, and `Undo` / `Redo` for registration history.
+  for the stepper, and `Undo` / `Redo` for registration history. The same history is in the
+  Edit menu: Undo Stop Change (Ctrl+Z) and Redo Stop Change (Ctrl+Y or Ctrl+Shift+Z). In a text
+  field, such as the chat, these keys edit the text.
 - The whole story, with examples and prices: `docs/HARDWARE.md`.
 
 ### DAW Plug-in (CLAP vs VST3)
