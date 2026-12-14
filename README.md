@@ -6,7 +6,7 @@
 (see storytold/artcraft): host GrandOrgue-format sample sets, make new sample sets from recordings
 of real organs, and model instruments that were never sampled. It subsumes `grandorgue-mcp`.
 
-> **Owner's Manual (Read on iPhone / Tablet / Desktop)**: Download the [**EPUB 3 e-book**](https://github.com/sandraschi/organcraft/releases/download/v0.3.0/organcraft-manual-v0.3.0.epub) (Apple Books, Kindle, Kobo, Calibre) or the [**Print-Ready A5 PDF**](https://github.com/sandraschi/organcraft/releases/download/v0.3.0/organcraft-manual-v0.3.0.pdf) ([source files](docs/booklet/)).
+> **Owner's Manual (Read on iPhone / Tablet / Desktop)**: Download the [**EPUB 3 e-book**](https://github.com/sandraschi/organcraft/releases/download/v0.4.0/organcraft-manual-v0.4.0.epub) (Apple Books, Kindle, Kobo, Calibre) or the [**Print-Ready A5 PDF**](https://github.com/sandraschi/organcraft/releases/download/v0.4.0/organcraft-manual-v0.4.0.pdf) ([source files](docs/booklet/)).
 
 > **Not for piracy.** OrganCraft plays and produces sample sets the user has the right to use. No
 > decrypting or converting of protected commercial sets, no downloads from unauthorised sources.
