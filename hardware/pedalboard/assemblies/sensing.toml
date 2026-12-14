@@ -1,0 +1,42 @@
+title = "Sensing"
+summary = "One magnet under each key over one Hall switch on the base, wired to the controller over two ribbon cables. Quantities include the four spare sensors and magnets ELECTRONICS.md recommends."
+
+[[part]]
+name = "magnet_carrier"
+qty = 30
+process = "print"
+source = "stl/magnet_carrier.stl"
+material = "PETG"
+note = "Screwed under each key, magnet in a pocket."
+
+[[part]]
+name = "sensor_mount"
+qty = 30
+process = "print"
+source = "stl/sensor_mount.stl"
+material = "PETG"
+note = "Holds the Hall switch lying flat under the magnet; sensor top at 25.8 mm."
+
+[[part]]
+name = "neodymium disc magnet 4 x 2 mm N42"
+qty = 34
+process = "buy"
+note = "30 plus 4 spare. All the same pole facing down. Not bigger: see ELECTRONICS.md section 5."
+
+[[part]]
+name = "DRV5023AJLPG Hall switch, TO-92"
+qty = 34
+process = "buy"
+note = "30 plus 4 spare. The AJ version; FA is too sensitive for this geometry."
+
+[[part]]
+name = "100 nF ceramic capacitor (one per sensor)"
+qty = 30
+process = "buy"
+note = "Across VCC and GND at each sensor."
+
+[[part]]
+name = "20-way ribbon cable, about 70 cm"
+qty = 2
+process = "buy"
+note = "Sensor bus, one per half of the board."

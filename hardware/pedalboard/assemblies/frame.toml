@@ -1,0 +1,47 @@
+title = "Frame"
+summary = "The base board with every sensor, spring and guide position, the two side cheeks that hold the rod, and the felted stop rail that sets the rest height."
+
+[[part]]
+name = "base board"
+qty = 1
+process = "mill"
+source = "drawings/base_layout_30.dxf"
+material = "birch plywood"
+size = "1134 x 780 x 18 mm"
+note = "The DXF carries the hole positions. Without a portal CNC, print it as a paper template and drill by hand."
+
+[[part]]
+name = "cheek"
+qty = 2
+process = "saw"
+material = "hardwood"
+size = "25 x 90 x 95 mm"
+
+[[part]]
+name = "stop rail"
+qty = 1
+process = "saw"
+material = "hardwood"
+size = "1134 x 45 x 30 mm"
+note = "Felt on the underside."
+
+[[part]]
+name = "stop rail post"
+qty = 2
+process = "saw"
+material = "hardwood"
+size = "45 x 45 x 88 mm"
+note = "With the felt, the rail holds the key tips exactly at rest height."
+
+[[part]]
+name = "felt 3 mm"
+qty = 1
+process = "buy"
+size = "about 0.1 m2"
+note = "Stop rail underside and guide block tops."
+
+[[part]]
+name = "wood screws 4 x 20"
+qty = 200
+process = "buy"
+note = "About 200: sensor mounts, guide blocks, rod supports."

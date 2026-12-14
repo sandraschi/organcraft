@@ -1,0 +1,9 @@
+title = "Firmware"
+summary = "Rust (Embassy) USB MIDI firmware for the Pico. Plays OrganCraft's pedal on MIDI channel 4."
+
+[[part]]
+name = "pedalboard firmware"
+qty = 1
+process = "flash"
+source = "firmware/Cargo.toml"
+note = "Build for the RP2040, convert to UF2, flash, then press every pedal and check 30 notes on channel 4."

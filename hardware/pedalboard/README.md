@@ -27,6 +27,7 @@ report what you change.
 | `cad/pedalboard.py` | the generator: every dimension is a number at the top; change one and run it again |
 | `ELECTRONICS.md` | Hall switches, shift registers, wiring, magnets, firmware, build order |
 | `firmware/` | Rust (Embassy) USB MIDI firmware for the Pico |
+| `pack.toml`, `build.toml`, `assemblies/` | the build manifest: the parts of the cut list and of `ELECTRONICS.md` grouped into six assemblies (frame, keys, pivot, sensing, controller, firmware), each part with quantity, process and source file. [MakerCraft](https://github.com/sandraschi/makercraft) reads it: `makercraft-mcp build show --dir hardware`. It adds the grouping and moves no file; the cut list stays the reference for sizes. |
 
 ## The design in short
 

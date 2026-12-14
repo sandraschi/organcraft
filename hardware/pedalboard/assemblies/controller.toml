@@ -1,0 +1,85 @@
+title = "Controller"
+summary = "The Pico and the shift-register board in their printed case, plus the optional swell shoe and toe studs. Parts as listed in ELECTRONICS.md section 2."
+
+[[part]]
+name = "Raspberry Pi Pico (RP2040)"
+qty = 1
+process = "buy"
+note = "Any RP2040 board with USB works if the pin numbers in the firmware are changed."
+
+[[part]]
+name = "74HC165 shift register, DIP-16"
+qty = 5
+process = "buy"
+note = "8 inputs each: 4 for 30 or 32 keys, 1 for the toe studs."
+
+[[part]]
+name = "10 k resistor network, 9-pin SIP"
+qty = 5
+process = "buy"
+note = "Pull-ups for the inputs."
+
+[[part]]
+name = "100 nF ceramic capacitor (one per shift register)"
+qty = 5
+process = "buy"
+
+[[part]]
+name = "47 uF electrolytic capacitor"
+qty = 1
+process = "buy"
+note = "On the 5 V bus at the controller."
+
+[[part]]
+name = "perfboard about 70 x 50 mm, IC sockets, pin headers"
+qty = 1
+process = "buy"
+
+[[part]]
+name = "USB data cable"
+qty = 1
+process = "buy"
+note = "A data cable, not charge-only."
+
+[[part]]
+name = "controller board"
+qty = 1
+process = "solder"
+note = "Circuit and wiring in ELECTRONICS.md sections 3 and 4. Build order in section 7."
+
+[[part]]
+name = "controller_case_base"
+qty = 1
+process = "print"
+source = "stl/controller_case_base.stl"
+material = "PETG"
+
+[[part]]
+name = "controller_case_lid"
+qty = 1
+process = "print"
+source = "stl/controller_case_lid.stl"
+material = "PETG"
+
+[[part]]
+name = "pot_bracket"
+qty = 1
+process = "print"
+source = "stl/pot_bracket.stl"
+material = "PETG"
+optional = true
+note = "Holds the swell potentiometer."
+
+[[part]]
+name = "10 k linear potentiometer, 24 mm, 7 mm bushing"
+qty = 1
+process = "buy"
+optional = true
+note = "Swell shoe."
+
+[[part]]
+name = "momentary push button, normally open"
+qty = 8
+process = "buy"
+optional = true
+note = "Toe studs."

@@ -1,0 +1,11 @@
+kind = "build"
+id = "pedalboard"
+title = "DIY MIDI pedalboard for OrganCraft (30 notes)"
+version = "0.1.0"
+language = "en"
+description = "Build manifest for the 30-note pedalboard: what is made, how many, by which process, from which file. It groups the parts of drawings/cut_list_30.csv and ELECTRONICS.md into assemblies. Read by MakerCraft (build show); nothing in this folder was moved to make it."
+sources = [
+    "README.md",
+    "ELECTRONICS.md",
+    "drawings/cut_list_30.csv",
+]

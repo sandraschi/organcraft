@@ -1,0 +1,5 @@
+# A design, not yet a built and tested instrument (see README.md). The status changes to
+# first-article only once one key has been built and measured, with a record in journal/.
+status = "design"
+summary = "30-note organ pedalboard: hardwood keys on a steel pivot rod, one Hall switch per key, a Raspberry Pi Pico as USB MIDI device."
+assemblies = ["frame", "keys", "pivot", "sensing", "controller", "firmware"]

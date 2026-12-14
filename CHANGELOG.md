@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 2026-12-14 The DIY pedalboard gets a build manifest (`hardware/pedalboard/pack.toml`, `build.toml`, `assemblies/*.toml`): six assemblies (frame, keys, pivot, sensing, controller, firmware) with every part's quantity, process and source file, for MakerCraft's `build show`. Status `design`. Checked with MakerCraft: all eleven STL sources, both DXFs and the firmware crate are found, and the printed parts add up to the 184 of the cut list. Data only; no code change.
+
 - 2026-12-14 Edit > Undo Stop Change (Ctrl+Z) and Redo Stop Change (Ctrl+Y, also Ctrl+Shift+Z). The registration history existed (`combo.undo`, `combo.redo`, the piston rail) but the Edit menu showed both as disabled "planned" items. They are enabled only when there is something to undo or redo; while a text field has the keyboard, Ctrl+Z edits the text instead. Specs for four delegated gaps are in `docs/specs/` (MIDI inputs, ODF combinations, tonewheel vibrato, PNG goldens).
 
 - 2026-12-14 The plug-in's control port grows from 14 to 21 commands: `switch.set`, `coupler.set_all`, `tremulant.set_all`, `tonewheel.drawbar`, `tonewheel.rotary` (both move the host-visible parameters), `combo.store` and `organs.installed`; `organ.console` lists the panel switches. Test: drawbars and rotary without a set, then all couplers on, all tremulants off, a panel switch off, and out-of-range indexes refused. `combo.store` has no unit test because it writes to the user's combination folder.

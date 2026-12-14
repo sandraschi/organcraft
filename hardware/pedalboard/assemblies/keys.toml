@@ -1,0 +1,62 @@
+title = "Keys"
+summary = "30 hardwood keys with their return springs, down-stops and guides. Build one complete key first and check its travel and feel before cutting the other 29."
+
+[[part]]
+name = "natural key"
+qty = 18
+process = "saw"
+material = "beech or maple, straight grain"
+size = "640 x 24 x 40 mm"
+
+[[part]]
+name = "sharp key"
+qty = 12
+process = "saw"
+material = "beech or maple"
+size = "640 x 22 x 40 mm"
+
+[[part]]
+name = "sharp block"
+qty = 12
+process = "mill"
+source = "drawings/sharp_block.dxf"
+material = "dark hardwood (walnut, or oak stained)"
+size = "140 x 22 x 50 mm"
+note = "CNC router, or use the DXF as a band saw template."
+
+[[part]]
+name = "guide pin"
+qty = 30
+process = "buy"
+material = "steel dowel pin or beech dowel"
+size = "d6 x 35 mm"
+note = "13 mm in the key, 22 mm proud."
+
+[[part]]
+name = "guide_block"
+qty = 30
+process = "print"
+source = "stl/guide_block.stl"
+material = "PETG"
+note = "On the base under each key tip; felt on top makes it the down-stop."
+
+[[part]]
+name = "spring_seat"
+qty = 60
+process = "print"
+source = "stl/spring_seat.stl"
+material = "PETG"
+note = "One on the base and one under the key for each spring."
+
+[[part]]
+name = "compression spring"
+qty = 30
+process = "buy"
+size = "OD 12, wire 1.2, free length about 55 mm"
+note = "Try three strengths on the first key and pick by feel."
+
+[[part]]
+name = "brass or stainless A2 screws 3 x 12"
+qty = 150
+process = "buy"
+note = "About 150, for magnet carriers and spring seats under the keys. Non-magnetic, so they do not bend the field."

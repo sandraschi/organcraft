@@ -1,0 +1,45 @@
+title = "Pivot"
+summary = "The 8 mm rod all keys turn on, its three supports, and the spacer tubes between the keys. Print one spacer and try it on the actual rod before printing the other 27: it has to slide."
+
+[[part]]
+name = "pivot rod"
+qty = 1
+process = "saw"
+material = "silver steel or bright mild steel"
+size = "d8 x 1134 mm"
+note = "Cut to length, or have the supplier cut it."
+
+[[part]]
+name = "rod_support"
+qty = 3
+process = "print"
+source = "stl/rod_support.stl"
+material = "PETG"
+note = "Screwed to the base; each fills an E-F or B-C gap."
+
+[[part]]
+name = "spacer_short"
+qty = 24
+process = "print"
+source = "stl/spacer_short.stl"
+material = "PETG"
+size = "6.4 mm long"
+note = "Between a natural and a sharp."
+
+[[part]]
+name = "spacer_long"
+qty = 2
+process = "print"
+source = "stl/spacer_long.stl"
+material = "PETG"
+size = "35.4 mm long"
+note = "The E-F and B-C gaps without a rod support."
+
+[[part]]
+name = "spacer_end"
+qty = 2
+process = "print"
+source = "stl/spacer_end.stl"
+material = "PETG"
+size = "19.4 mm long"
+note = "Between each cheek and the outer key."
