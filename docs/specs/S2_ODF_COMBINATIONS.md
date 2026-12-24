@@ -21,12 +21,11 @@ registrations as Generals and Divisionals in the `.organ` file. OrganCraft ignor
 
 ## Format (verify it, do not trust this summary)
 
-Read the authoritative loader in GrandOrgue's source before coding. On GitHub
-(GrandOrgue/grandorgue), look at `src/grandorgue/combinations/model/` and
-`src/grandorgue/model/GOOrganModel.cpp`. Search there for `NumberOfGenerals`, `StopManual`
-and `NumberOfDivisionals`. Their help file (`help/grandorgue.xml`, "ODF format") describes
-the keys too. Summarise the rules you find in a doc comment, with the file and function you
-took them from.
+Do not read GrandOrgue's source: it is GPL, and `AGENTS.md` rule 23 forbids it. (This spec
+first told you to read the loader; that was a mistake of its author, corrected 2026-12-24.)
+Use the published ODF description in GrandOrgue's manual and real sample sets, and settle
+open questions by observing the running program. Summarise the rules you find in a doc
+comment, with where each one comes from.
 
 As far as is known:
 - `[Organ] NumberOfGenerals=N`. Each `[GeneralNNN]` has `Name` and the following:
@@ -46,7 +45,7 @@ As far as is known:
   `C:\Users\sandr\GrandOrgue\organs\Burea_Funeral_Chapel\burea_gravkapell_ext.organ`. Read
   it, but do not use the user's file in a test: copy the relevant sections into a test string.
 
-The open question to settle from the source: when a General is recalled, are stops not
+The open question to settle by observation: when a General is recalled, are stops not
 listed in it switched off, or left as they are? OrganCraft's own `Registration` is "the drawn
 set", so unlisted means off. If GrandOrgue differs, convert so the recalled state equals what
 GrandOrgue would show, and write the rule into the doc comment.
@@ -88,4 +87,4 @@ GrandOrgue would show, and write the rule into the doc comment.
 - `gaps.md`: both rows rewritten.
 - FEATURES, HELP (Combinations), CLI_AND_MCP (two new commands and the count) and CHANGELOG
   are updated.
-- Your report says how unlisted stops behave and quotes the GrandOrgue file you based it on.
+- Your report says how unlisted stops behave and what you observed or read to know it.
