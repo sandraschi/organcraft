@@ -467,3 +467,72 @@ fn chat_replies_are_not_read_aloud_during_a_voice_conversation() {
     assert!(!read_aloud(true, false, false, "Gern."));
     assert!(!read_aloud(true, false, true, "  "));
 }
+
+#[test]
+fn the_midi_page_has_a_monitor_that_pauses_and_clears_its_own_view() {
+    let mut h = app_harness();
+    h.state_mut().page = Page::Midi;
+    let row = |reading: &str| midi_monitor::Row {
+        port: "Keys".into(),
+        channel: "1".into(),
+        event: "Note On".into(),
+        data: "60 90".into(),
+        reading: reading.into(),
+    };
+    h.state_mut()
+        .monitor
+        .take(vec![row("first played"), row("then played")], 2);
+    h.run();
+    assert_eq!(h.state().monitor.rows[0].reading, "then played");
+    h.get_by_label("then played");
+    h.get_by_label("Pause").click();
+    h.run();
+    assert!(h.state().monitor.paused);
+    h.get_by_label("Resume");
+    h.get_by_label("Clear").click();
+    h.run();
+    assert!(h.query_by_label("then played").is_none());
+}
+
+#[test]
+fn an_added_channel_route_changes_nothing_until_it_has_a_destination() {
+    use organcraft_core::midi_input::{InputRoutes, Route};
+    let mut routes = InputRoutes::default();
+    routes.set("Keys", Some(2), Route::Manual("Swell".into()));
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(900.0, 600.0))
+        .build_ui_state(
+            move |ui, state: &mut (Option<(usize, u8)>, Vec<midi_monitor::Pick>)| {
+                let picks = midi_monitor::routing(
+                    ui,
+                    &SKINS[0],
+                    &["Keys".to_owned()],
+                    &routes,
+                    &["Great".to_owned(), "Swell".to_owned()],
+                    &mut state.0,
+                );
+                state.1.extend(picks);
+            },
+            (None, Vec::new()),
+        );
+    h.run();
+    h.get_by_label("Channel 3 goes to");
+    h.get_by_label("Add channel route").click();
+    h.run();
+    h.get_by_label("New route: channel");
+    assert_eq!(h.state().0, Some((0, 1)));
+    assert!(h.state().1.is_empty());
+}
+
+#[test]
+fn the_status_bar_says_which_midi_input_came_or_went() {
+    let text = midi_monitor::notice(&["New Keys".into()], &["Old Pedals".into()]).unwrap();
+    assert_eq!(
+        text,
+        "MIDI input connected: New Keys; MIDI input disconnected: Old Pedals"
+    );
+    let mut h = app_harness();
+    h.state_mut().midi_notice = Some((text.clone(), Instant::now()));
+    h.run();
+    h.get_by_label(&text);
+}

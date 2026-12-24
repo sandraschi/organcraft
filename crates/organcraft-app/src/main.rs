@@ -22,6 +22,7 @@ mod console;
 mod help;
 mod library;
 mod llm_page;
+mod midi_monitor;
 mod music;
 mod onboard;
 mod organ_page;
@@ -205,6 +206,12 @@ pub(crate) struct OrganCraftApp {
     pub starter: Option<onboard::StarterDownload>,
     pub midi_seen: Vec<u64>,
     pub midi_flash: Vec<f32>,
+    pub monitor: midi_monitor::Monitor,
+    /// A channel route added on the MIDI page and not yet given a destination.
+    pub pending_route: Option<(usize, u8)>,
+    midi_polled: Option<Instant>,
+    /// "MIDI input connected: X", and since when.
+    pub midi_notice: Option<(String, Instant)>,
     pub page: Page,
     pub help_tab: usize,
     pub settings_section: usize,
@@ -260,6 +267,10 @@ impl OrganCraftApp {
             starter: None,
             midi_seen: Vec::new(),
             midi_flash: Vec::new(),
+            monitor: midi_monitor::Monitor::default(),
+            pending_route: None,
+            midi_polled: None,
+            midi_notice: None,
             page: Page::Console,
             help_tab: 0,
             settings_section: 0,
@@ -1052,6 +1063,7 @@ impl OrganCraftApp {
         self.apply_appearance(&ctx);
         self.serve_control(&ctx);
         self.poll_load(&ctx);
+        midi_monitor::poll_ports(self);
         self.refresh_status();
         music::poll(self);
         self.llm.poll();

@@ -2,6 +2,7 @@
 
 use crate::actions::Action;
 use crate::console::Act;
+use crate::midi_monitor;
 use crate::shell::{self, ERROR};
 use crate::skins::{Skin, SKINS};
 use crate::{library, OrganCraftApp, Settings, StatusBar};
@@ -180,7 +181,7 @@ fn ports(ui: &mut egui::Ui, app: &OrganCraftApp, skin: &Skin) {
         note(
             ui,
             skin,
-            "No MIDI inputs found. Plug in a keyboard and restart OrganCraft.",
+            "No MIDI inputs found. Plug in a keyboard: it is picked up within a few seconds.",
         );
         return;
     }
@@ -214,12 +215,18 @@ fn ports(ui: &mut egui::Ui, app: &OrganCraftApp, skin: &Skin) {
 }
 
 pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
+    egui::ScrollArea::vertical()
+        .id_salt("midi-page")
+        .show(ui, |ui| midi_body(ui, app, skin));
+}
+
+fn midi_body(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     heading(ui, skin, "MIDI");
     ui.horizontal(|ui| {
         note(
             ui,
             skin,
-            "Every MIDI input is opened at start. Plug in a new device and click Rescan.",
+            "Every MIDI input is opened at start, and a device plugged in or out is noticed within a few seconds.",
         );
         if ui.button("Rescan MIDI inputs").clicked() {
             app.exec("midi.rescan", &serde_json::json!({}));
@@ -228,6 +235,7 @@ pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     ui.add_space(8.0);
     ports(ui, app, skin);
     ui.add_space(14.0);
+    midi_monitor::routing_section(ui, app, skin);
     ui.label(RichText::new("Channel plan").color(skin.text).size(18.0));
     channel_plan(ui, app, skin);
     ui.add_space(14.0);
@@ -328,6 +336,8 @@ pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             );
         }
     }
+    ui.add_space(14.0);
+    midi_monitor::monitor(ui, app, skin);
 }
 
 pub(crate) const SECTIONS: [&str; 7] = [

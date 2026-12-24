@@ -342,6 +342,12 @@ pub(crate) fn status_bar(ui: &mut egui::Ui, app: &OrganCraftApp, skin: &Skin) {
             .on_hover_text("Programs on this computer can play and change this console.");
             ui.separator();
         }
+        if let Some((text, at)) = &app.midi_notice {
+            if at.elapsed() < crate::midi_monitor::NOTICE_FOR {
+                ui.label(RichText::new(text).color(skin.accent).size(13.0));
+                ui.separator();
+            }
+        }
         let Some(st) = &app.status else {
             ui.label(
                 RichText::new("No audio engine")
