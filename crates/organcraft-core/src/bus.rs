@@ -10,6 +10,7 @@
 use crate::arrange::{self, Preset};
 use crate::catalogue::{self, MutopiaPiece};
 use crate::engine::{Engine, LoadReport};
+use crate::midi_input::{self, InputRoutes, Route};
 use crate::midilib::{EntryUpdate, Library, UNKNOWN_LICENCE};
 use crate::player::Player;
 use crate::recorder::{self, Recorder};
@@ -98,6 +99,7 @@ const DESTRUCTIVE: &[&str] = &[
     "midi.delete",
     "sampleset.remove",
     "midi.map_clear",
+    "midi.route",
     "combo.store",
     "capture.build_odf",
     "capture.package",
@@ -120,6 +122,8 @@ const READ_ONLY: &[&str] = &[
     "combo.list",
     "audio.devices",
     "midi.map_list",
+    "midi.monitor",
+    "midi.inputs",
     "tonewheel.state",
     "capture.tiers",
     "capture.plan",
@@ -284,6 +288,15 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "combo.undo", label: "Undo the last registration change.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.redo", label: "Redo a previously undone registration change.", needs_organ: true, params: &[] },
     CommandSpec { id: "midi.rescan", label: "Re-open all system MIDI inputs (hot-plug rescan).", needs_organ: false, params: &[] },
+    CommandSpec { id: "midi.monitor", label: "The latest MIDI messages from the inputs (the last 256 are kept): port, channel, kind, data and what each does. Poll with the last_seq of the previous answer.", needs_organ: false, params: &[
+        ("since", "integer", false, "Return only messages with a higher seq. Omit for all that are kept."),
+    ] },
+    CommandSpec { id: "midi.inputs", label: "Every MIDI input with the routing of its 16 channels, and saved routing of inputs not connected.", needs_organ: false, params: &[] },
+    CommandSpec { id: "midi.route", label: "Route a MIDI channel of one input to a manual, to the channel plan, or ignore it. Saved per input name.", needs_organ: false, params: &[
+        ("port", "string", true, "Input name as midi.inputs lists it."),
+        ("channel", "string", true, "1 to 16, or all."),
+        ("to", "string", true, "plan, ignore, or a manual name of the organ."),
+    ] },
     CommandSpec { id: "audio.devices", label: "List all available system audio output devices.", needs_organ: false, params: &[] },
     CommandSpec { id: "audio.configure", label: "Switch audio output device and/or fixed buffer size in frames (64 to 4096).", needs_organ: false, params: &[
         ("device", "string", false, "Output device name from audio.devices (omit for default)."),
@@ -705,6 +718,8 @@ pub struct Session {
     recorder: Option<Recorder>,
     /// None: the default folder under %LOCALAPPDATA%.
     library_dir: Option<PathBuf>,
+    /// Where `midi.route` saves while no engine runs; None: the default file.
+    midi_inputs_path: Option<PathBuf>,
     library: Option<Library>,
     player: Player,
     mutopia: Option<Vec<MutopiaPiece>>,
@@ -800,6 +815,150 @@ impl Session {
             engine: Some(engine),
             ..Self::default()
         }
+    }
+
+    /// Read and save per-input MIDI routes at `path` while no engine runs (tests).
+    pub fn with_midi_inputs_path(mut self, path: PathBuf) -> Self {
+        self.midi_inputs_path = Some(path);
+        self
+    }
+
+    fn midi_inputs_file(&self) -> PathBuf {
+        self.midi_inputs_path
+            .clone()
+            .unwrap_or_else(InputRoutes::default_path)
+    }
+
+    fn midi_monitor(&self, p: &Value) -> Result<Value, CoreError> {
+        let since = match p.get("since") {
+            None | Some(Value::Null) => 0,
+            Some(v) => v
+                .as_u64()
+                .ok_or_else(|| bad("'since' must be a seq number"))?,
+        };
+        let Some(e) = &self.engine else {
+            return Ok(json!({ "engine_started": false, "events": [], "last_seq": 0 }));
+        };
+        let (mut events, last_seq) = e.midi_log_since(since);
+        if since > last_seq {
+            // A new engine (another audio device) counts from the start again.
+            events = e.midi_log_since(0).0;
+        }
+        let events: Vec<Value> = events
+            .iter()
+            .map(|m| {
+                let kind = midi_input::describe(m.bytes());
+                json!({
+                    "seq": m.seq,
+                    "t_ms": m.t_ms,
+                    "port": &*m.port_name,
+                    "port_index": m.port,
+                    "channel": kind.channel(),
+                    "kind": kind.id(),
+                    "data": m.bytes().get(1..).unwrap_or(&[]),
+                    "reading": e.midi_reading(&m.port_name, m.bytes()),
+                })
+            })
+            .collect();
+        Ok(json!({ "engine_started": true, "events": events, "last_seq": last_seq }))
+    }
+
+    fn midi_inputs(&self) -> Value {
+        let (routes, mut names, manuals) = match &self.engine {
+            Some(e) => (
+                e.midi_routes(),
+                e.midi_port_names(),
+                e.manuals().into_iter().map(|m| m.0).collect::<Vec<_>>(),
+            ),
+            None => (
+                InputRoutes::load_or_default(&self.midi_inputs_file()),
+                Vec::new(),
+                Vec::new(),
+            ),
+        };
+        let connected = names.len();
+        for saved in routes.ports.keys() {
+            if !names.contains(saved) {
+                names.push(saved.clone());
+            }
+        }
+        let words = |r: &Route| match r {
+            Route::Plan => "channel plan".to_owned(),
+            Route::Ignore => "ignore".to_owned(),
+            Route::Manual(name)
+                if !manuals.is_empty() && !manuals.iter().any(|m| m.eq_ignore_ascii_case(name)) =>
+            {
+                format!("manual {name} (not on this organ: channel plan)")
+            }
+            Route::Manual(name) => format!("manual {name}"),
+        };
+        let inputs: Vec<Value> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let channels: Vec<Value> = routes
+                    .of(name)
+                    .iter()
+                    .enumerate()
+                    .map(|(c, r)| json!({ "channel": c + 1, "to": words(r) }))
+                    .collect();
+                json!({ "port": name, "connected": i < connected, "routes": channels })
+            })
+            .collect();
+        json!({ "engine_started": self.engine.is_some(), "inputs": inputs })
+    }
+
+    fn midi_route(&mut self, p: &Value) -> Result<Value, CoreError> {
+        let port = p_str(p, "port")?;
+        if port.is_empty() {
+            return Err(bad("'port' must not be empty"));
+        }
+        let wrong = || bad("'channel' must be 1 to 16 or \"all\"");
+        let channel = match p.get("channel") {
+            Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("all") => None,
+            Some(Value::String(s)) => Some(s.trim().parse::<u64>().map_err(|_| wrong())?),
+            Some(v) => Some(v.as_u64().ok_or_else(wrong)?),
+            None => return Err(wrong()),
+        };
+        if channel.is_some_and(|c| !(1..=16).contains(&c)) {
+            return Err(wrong());
+        }
+        let index = channel.map(|c| (c - 1) as u8);
+        let to = p_str(p, "to")?.trim();
+        if to.is_empty() {
+            return Err(bad("'to' must be plan, ignore or a manual name"));
+        }
+        let route = Route::parse(to);
+        let (connected, checked) = match &self.engine {
+            Some(e) => {
+                e.set_midi_route(port, index, route)?;
+                (
+                    e.midi_port_names().iter().any(|n| n == port),
+                    e.organ_name().is_some(),
+                )
+            }
+            None => {
+                let path = self.midi_inputs_file();
+                let mut routes = InputRoutes::load_or_default(&path);
+                routes.set(port, index, route);
+                routes
+                    .save(&path)
+                    .map_err(|e| bad(format!("could not save the routes: {e}")))?;
+                (false, false)
+            }
+        };
+        Ok(json!({
+            "port": port,
+            "channel": channel.map_or_else(|| json!("all"), |c| json!(c)),
+            "to": to,
+            "connected": connected,
+            "manual_checked_against_organ": checked,
+        }))
+    }
+
+    /// The running engine for the window's hot-plug poll.
+    pub fn engine_mut(&mut self) -> Option<&mut Engine> {
+        self.engine.as_mut()
     }
 
     /// Keep the MIDI library in `dir` instead of the default folder (tests, portable installs).
@@ -1328,6 +1487,9 @@ impl Session {
                 }
                 None => Ok(json!({ "engine_started": false, "midi_ports": [] })),
             },
+            "midi.monitor" => self.midi_monitor(p),
+            "midi.inputs" => Ok(self.midi_inputs()),
+            "midi.route" => self.midi_route(p),
             "audio.devices" => Ok(serde_json::to_value(Engine::audio_devices())?),
             "audio.configure" => {
                 let device = p.get("device").and_then(Value::as_str);
@@ -2303,6 +2465,40 @@ mod tests {
             s.execute("nope.nothing", &json!({})),
             Err(CoreError::UnknownCommand(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn midi_route_saves_by_port_name_and_midi_inputs_lists_it() {
+        let dir = std::env::temp_dir().join(format!("organcraft-midiroute-{}", std::process::id()));
+        let path = dir.join("midi_inputs.json");
+        let _ = std::fs::remove_file(&path);
+        let mut s = Session::new().with_midi_inputs_path(path.clone());
+        for bad_params in [
+            json!({ "port": "Keys", "channel": 0, "to": "ignore" }),
+            json!({ "port": "Keys", "channel": "17", "to": "ignore" }),
+            json!({ "port": "Keys", "to": "ignore" }),
+        ] {
+            assert!(s.execute("midi.route", &bad_params).is_err());
+        }
+        assert!(!path.exists(), "a refused call saves nothing");
+        s.execute(
+            "midi.route",
+            &json!({ "port": "Keys", "channel": "2", "to": "Swell" }),
+        )
+        .unwrap();
+        let list = s.execute("midi.inputs", &json!({})).unwrap();
+        assert_eq!(list["inputs"][0]["port"], "Keys");
+        assert_eq!(list["inputs"][0]["connected"], false);
+        assert_eq!(list["inputs"][0]["routes"][1]["to"], "manual Swell");
+        assert_eq!(list["inputs"][0]["routes"][0]["to"], "channel plan");
+        s.execute(
+            "midi.route",
+            &json!({ "port": "Keys", "channel": "all", "to": "plan" }),
+        )
+        .unwrap();
+        let list = s.execute("midi.inputs", &json!({})).unwrap();
+        assert_eq!(list["inputs"].as_array().map(Vec::len), Some(0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

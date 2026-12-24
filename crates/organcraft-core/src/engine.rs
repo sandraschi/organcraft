@@ -10,6 +10,7 @@
 //! destination manual and honour `UnisonOff`. Finished and stolen sample buffers are returned
 //! over a second lock-free ring so the audio callback never deallocates.
 
+use crate::midi_input::{self, InputRoutes, MidiEvent, MidiLog, Route, RouteResolved};
 use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
@@ -613,6 +614,13 @@ struct Control {
     tonewheel: TonewheelState,
     midi_map: crate::midi_map::MidiMap,
     learn_target: Option<crate::midi_map::MidiTarget>,
+    /// Saved per-input routes, and where they are saved (`None`: not written to disk).
+    input_routes: InputRoutes,
+    routes_path: Option<PathBuf>,
+    /// Names of the open MIDI inputs, by port index.
+    port_names: Vec<String>,
+    /// `input_routes` looked up against the loaded organ, by port index.
+    routes: Vec<[RouteResolved; 16]>,
     /// Last expression (CC 7/11 or the plug-in's swell), 0.0 to 1.0.
     expression: f32,
     dropped: u64,
@@ -657,6 +665,10 @@ impl Control {
             tonewheel: TonewheelState::default(),
             midi_map,
             learn_target: None,
+            input_routes: InputRoutes::default(),
+            routes_path: None,
+            port_names: Vec::new(),
+            routes: Vec::new(),
             expression: 1.0,
             dropped: 0,
         }
@@ -701,6 +713,7 @@ impl Control {
             *d = own.is_some();
         }
         self.organ = Some(organ);
+        self.rebuild_routes();
         for group in 0..organcraft_dsp::sampler::GROUPS {
             self.push(Msg::Group {
                 group,
@@ -1045,14 +1058,47 @@ impl Control {
         manual_for_channel(&self.organ.as_ref()?.def, channel)
     }
 
+    /// Look the saved routes up against the open ports and the loaded organ's manuals, so
+    /// that [`Control::midi_from`] only indexes a table.
+    fn rebuild_routes(&mut self) {
+        let manuals: Vec<&str> = self.organ.as_ref().map_or_else(Vec::new, |o| {
+            o.def.manuals.iter().map(|m| m.name.as_str()).collect()
+        });
+        self.routes = self
+            .port_names
+            .iter()
+            .map(|p| self.input_routes.resolve(p, &manuals))
+            .collect();
+    }
+
+    /// Release every key, keeping stops and couplers.
+    fn release_keys(&mut self) {
+        self.held.fill([false; 128]);
+        self.sounding.fill([0; 128]);
+        self.push(Msg::AllOff);
+    }
+
+    /// A message with no port: the plug-in and tests.
+    fn midi(&mut self, bytes: &[u8]) {
+        self.midi_from(usize::MAX, bytes);
+    }
+
     /// Notes play keys; CC messages trigger learned bindings (per-box enclosures, stops,
     /// couplers, tremulants, reverb, GC) or fall back on CC 7/11 to move all enclosures together.
-    fn midi(&mut self, bytes: &[u8]) {
+    /// `port` picks the input's channel routes; a port without routes follows the plan.
+    fn midi_from(&mut self, port: usize, bytes: &[u8]) {
         let [status, data1, rest @ ..] = bytes else {
             return;
         };
         let data2 = rest.first().copied().unwrap_or(0);
         let channel = status & 0x0F;
+        let route = self
+            .routes
+            .get(port)
+            .map_or(RouteResolved::Plan, |r| r[usize::from(channel)]);
+        if route == RouteResolved::Ignore && *status < 0xF0 {
+            return;
+        }
         match status & 0xF0 {
             0x90 | 0x80 => {
                 let down = status & 0xF0 == 0x90 && data2 > 0;
@@ -1062,7 +1108,11 @@ impl Control {
                         down,
                     });
                 }
-                if let Some(manual) = self.manual_for_channel(channel) {
+                let manual = match route {
+                    RouteResolved::Manual(m) => Some(m),
+                    _ => self.manual_for_channel(channel),
+                };
+                if let Some(manual) = manual {
                     self.key(manual, *data1, down);
                 }
             }
@@ -1122,6 +1172,132 @@ impl Control {
     }
 }
 
+impl Control {
+    /// See [`Console::midi_reading`].
+    fn reading(&self, port: &str, bytes: &[u8]) -> String {
+        use midi_input::MidiEventKind as K;
+        let kind = midi_input::describe(bytes);
+        let Some(channel) = kind.channel() else {
+            return "Not used".to_owned();
+        };
+        let what = match kind {
+            K::NoteOn { note, velocity, .. } => format!(
+                "Note On {} velocity {velocity}",
+                midi_input::note_name(note)
+            ),
+            K::NoteOff { note, .. } => format!("Note Off {}", midi_input::note_name(note)),
+            K::ControlChange {
+                controller, value, ..
+            } => format!("CC {controller} = {value}"),
+            K::ProgramChange { program, .. } => format!("Program Change {program}"),
+            K::PitchBend { value, .. } => format!("Pitch Bend {value}"),
+            K::ChannelPressure { pressure, .. } => format!("Channel Pressure {pressure}"),
+            K::PolyPressure { note, pressure, .. } => {
+                format!("Poly Pressure {} {pressure}", midi_input::note_name(note))
+            }
+            K::Other => String::new(),
+        };
+        let route = self.input_routes.of(port)[usize::from(channel - 1)].clone();
+        if route == Route::Ignore {
+            return format!("{what}, ignored by this input's routing");
+        }
+        match kind {
+            K::NoteOn { note, .. } | K::NoteOff { note, .. } => {
+                format!("{what} {}", self.note_target(&route, channel - 1, note))
+            }
+            K::ControlChange {
+                controller, value, ..
+            } => format!("{what}, {}", self.cc_target(channel - 1, controller, value)),
+            _ => format!("{what}, not used"),
+        }
+    }
+
+    fn note_target(&self, route: &Route, channel: u8, note: u8) -> String {
+        let tonewheel = if self.tonewheel.enabled {
+            "on the tonewheel voice and "
+        } else {
+            ""
+        };
+        let Some(organ) = &self.organ else {
+            return if self.tonewheel.enabled {
+                "on the tonewheel voice".to_owned()
+            } else {
+                "with no organ loaded".to_owned()
+            };
+        };
+        let manuals = &organ.def.manuals;
+        let mut missing = String::new();
+        let mut manual = None;
+        if let Route::Manual(name) = route {
+            manual = manuals
+                .iter()
+                .position(|m| m.name.eq_ignore_ascii_case(name));
+            if manual.is_none() {
+                missing = format!(
+                    " (routed to {name}, which this organ does not have: channel plan used)"
+                );
+            }
+        }
+        let Some(m) = manual
+            .or_else(|| self.manual_for_channel(channel))
+            .and_then(|i| manuals.get(i))
+        else {
+            return format!(
+                "{tonewheel}on no manual: the plan has none for channel {}{missing}",
+                channel + 1
+            );
+        };
+        let first = m.first_midi_note;
+        let outside = if u32::from(note) < first || u32::from(note) >= first + m.keys {
+            " (outside its keys)"
+        } else {
+            ""
+        };
+        format!("{tonewheel}on manual {}{outside}{missing}", m.name)
+    }
+
+    fn cc_target(&self, channel: u8, cc: u8, value: u8) -> String {
+        use crate::midi_map::MidiTarget as T;
+        let organ = self.organ.as_ref();
+        let bound: Vec<String> = self
+            .midi_map
+            .targets_for_cc(channel, cc)
+            .into_iter()
+            .map(|target| match target {
+                T::Enclosure { index } => {
+                    organ.and_then(|o| o.def.enclosures.get(index)).map_or_else(
+                        || format!("swell box {}", index + 1),
+                        |e| format!("swell box {}", e.name),
+                    )
+                }
+                T::Stop { index } => organ.and_then(|o| o.stops.get(index)).map_or_else(
+                    || format!("stop {}", index + 1),
+                    |s| format!("stop {}", s.label),
+                ),
+                T::Coupler { index } => organ.and_then(|o| o.def.couplers.get(index)).map_or_else(
+                    || format!("coupler {}", index + 1),
+                    |c| format!("coupler {}", c.name),
+                ),
+                T::Tremulant { index } => format!("tremulant {}", index + 1),
+                T::ReverbWet => "the reverb".to_owned(),
+                T::GeneralCancel => "General Cancel".to_owned(),
+            })
+            .collect();
+        let rotary = (cc == 1 && self.tonewheel.enabled).then_some(if value >= 64 {
+            "rotary fast"
+        } else {
+            "rotary slow"
+        });
+        if !bound.is_empty() {
+            format!("bound to {}", bound.join(" and "))
+        } else if matches!(cc, 7 | 11) && !self.midi_map.has_enclosure_bindings() {
+            "moves all swell boxes".to_owned()
+        } else {
+            rotary.map_or_else(|| "not bound".to_owned(), str::to_owned)
+        }
+    }
+}
+
 /// One MIDI input the system offers, and whether it could be opened.
 #[derive(Debug, Clone, Serialize)]
 pub struct MidiPortStatus {
@@ -1153,6 +1329,23 @@ struct Shared {
     changes: AtomicU64,
 }
 
+/// What a MIDI input callback does with one message: note it in the monitor log, then play it.
+/// The log lock is released before the console lock is taken, so reading the log never waits
+/// for the console. Runs on midir's thread, not the audio thread.
+fn deliver(
+    log: &Mutex<MidiLog>,
+    control: &Mutex<Control>,
+    port: usize,
+    port_name: &Arc<str>,
+    t_ms: u64,
+    bytes: &[u8],
+) {
+    log.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(port, port_name, t_ms, bytes);
+    lock(control).midi_from(port, bytes);
+}
+
 struct MidiPort {
     name: String,
     error: Option<String>,
@@ -1175,6 +1368,8 @@ pub struct Console {
 pub struct Engine {
     console: Console,
     midi: Vec<MidiPort>,
+    midi_log: Arc<Mutex<MidiLog>>,
+    started: Instant,
     device: String,
     channels: u16,
     _stream: cpal::Stream,
@@ -1192,10 +1387,7 @@ fn lock(c: &Mutex<Control>) -> std::sync::MutexGuard<'_, Control> {
 }
 
 fn panic_control(control: &Mutex<Control>) {
-    let mut c = lock(control);
-    c.held.fill([false; 128]);
-    c.sounding.fill([0; 128]);
-    c.push(Msg::AllOff);
+    lock(control).release_keys();
 }
 
 /// See [`Engine::keys`].
@@ -1317,9 +1509,16 @@ impl Engine {
             )
             .map_err(|e| CoreError::Audio(e.to_string()))?;
         stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
+        let routes_path = InputRoutes::default_path();
+        console.set_midi_routes(
+            InputRoutes::load_or_default(&routes_path),
+            Some(routes_path),
+        );
         Ok(Self {
             console,
             midi: Vec::new(),
+            midi_log: Arc::default(),
+            started: Instant::now(),
             device,
             channels,
             _stream: stream,
@@ -1333,6 +1532,7 @@ impl Engine {
         let probe = match midir::MidiInput::new("organcraft-probe") {
             Ok(p) => p,
             Err(e) => {
+                self.console.set_midi_ports(Vec::new());
                 self.midi.push(MidiPort {
                     name: "(MIDI system)".into(),
                     error: Some(e.to_string()),
@@ -1342,12 +1542,15 @@ impl Engine {
                 return;
             }
         };
-        for port in probe.ports() {
-            let name = probe
-                .port_name(&port)
-                .unwrap_or_else(|_| "unknown port".into());
+        let listed = list_ports(&probe);
+        // Before connecting, so that the first message of a port already finds its routes.
+        self.console
+            .set_midi_ports(listed.iter().map(|(_, n)| n.clone()).collect());
+        for (index, (port, name)) in listed.into_iter().enumerate() {
             let messages = Arc::new(AtomicU64::new(0));
             let (count, control) = (messages.clone(), self.console.control.clone());
+            let (log, started) = (self.midi_log.clone(), self.started);
+            let port_name: Arc<str> = name.as_str().into();
             let result = midir::MidiInput::new("organcraft")
                 .map_err(|e| e.to_string())
                 .and_then(|mut input| {
@@ -1358,7 +1561,8 @@ impl Engine {
                             "organcraft-in",
                             move |_, bytes, _| {
                                 count.fetch_add(1, Ordering::Relaxed);
-                                lock(&control).midi(bytes);
+                                let t_ms = started.elapsed().as_millis() as u64;
+                                deliver(&log, &control, index, &port_name, t_ms, bytes);
                             },
                             (),
                         )
@@ -1377,9 +1581,47 @@ impl Engine {
         }
     }
 
-    /// Re-open all system MIDI inputs (hot-plug rescan) and return the new port list.
+    /// Names of the inputs in the port list, open or not.
+    pub fn midi_port_names(&self) -> Vec<String> {
+        self.midi.iter().map(|p| p.name.clone()).collect()
+    }
+
+    /// The monitor's messages newer than `seq`, and the newest `seq`.
+    pub fn midi_log_since(&self, seq: u64) -> (Vec<MidiEvent>, u64) {
+        let log = self
+            .midi_log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (log.since(seq), log.last_seq())
+    }
+
+    /// Hot-plug: compare the inputs the system lists with the port list and rescan when they
+    /// differ. True when it rescanned. midir has no plug notification, so call this every
+    /// few seconds, never from the audio callback.
+    pub fn poll_midi_ports(&mut self) -> bool {
+        let Ok(probe) = midir::MidiInput::new("organcraft-probe") else {
+            return false;
+        };
+        let listed: Vec<String> = list_ports(&probe).into_iter().map(|(_, n)| n).collect();
+        if !midi_input::ports_changed(&self.midi_port_names(), &listed) {
+            return false;
+        }
+        self.rescan_midi();
+        true
+    }
+
+    /// Re-open all system MIDI inputs (hot-plug rescan) and return the new port list. When an
+    /// input has gone, every key is released (stops stay): its Note Off will never come, and
+    /// the console does not record which input pressed a key.
     pub fn rescan_midi(&mut self) -> Vec<MidiPortStatus> {
+        let before = self.midi_port_names();
         self.open_midi();
+        if !midi_input::port_changes(&before, &self.midi_port_names())
+            .1
+            .is_empty()
+        {
+            self.console.panic();
+        }
         self.midi
             .iter()
             .map(|p| MidiPortStatus {
@@ -1415,6 +1657,20 @@ impl Engine {
             dropped_messages: c.dropped,
         }
     }
+}
+
+/// Every input the system lists, with its name.
+fn list_ports(probe: &midir::MidiInput) -> Vec<(midir::MidiInputPort, String)> {
+    probe
+        .ports()
+        .into_iter()
+        .map(|port| {
+            let name = probe
+                .port_name(&port)
+                .unwrap_or_else(|_| "unknown port".into());
+            (port, name)
+        })
+        .collect()
 }
 
 impl Console {
@@ -1460,6 +1716,74 @@ impl Console {
     /// couplers), CC 7/11 as expression, CC 1 rotary, learned bindings.
     pub fn midi(&self, bytes: &[u8]) {
         lock(&self.control).midi(bytes);
+    }
+
+    /// One raw MIDI message from the input at `port` (see [`Console::set_midi_ports`]), with
+    /// that input's channel routes.
+    pub fn midi_from(&self, port: usize, bytes: &[u8]) {
+        lock(&self.control).midi_from(port, bytes);
+    }
+
+    /// Name the inputs by port index, so their routes apply to [`Console::midi_from`].
+    pub fn set_midi_ports(&self, names: Vec<String>) {
+        let mut c = lock(&self.control);
+        c.port_names = names;
+        c.rebuild_routes();
+    }
+
+    /// Replace the per-input routes. `path` is where later changes are saved.
+    pub fn set_midi_routes(&self, routes: InputRoutes, path: Option<PathBuf>) {
+        let mut c = lock(&self.control);
+        c.input_routes = routes;
+        c.routes_path = path;
+        c.rebuild_routes();
+    }
+
+    /// The saved per-input routes.
+    pub fn midi_routes(&self) -> InputRoutes {
+        lock(&self.control).input_routes.clone()
+    }
+
+    /// Route one channel (0-based, `None` for all) of the input named `port`, and save. A
+    /// manual the loaded organ does not have is refused. When an open input's routing
+    /// changes, every key is released so no Note Off goes astray.
+    pub fn set_midi_route(
+        &self,
+        port: &str,
+        channel: Option<u8>,
+        route: Route,
+    ) -> Result<(), CoreError> {
+        let mut c = lock(&self.control);
+        if let (Route::Manual(name), Some(organ)) = (&route, &c.organ) {
+            let manuals = &organ.def.manuals;
+            if !manuals.iter().any(|m| m.name.eq_ignore_ascii_case(name)) {
+                let names: Vec<&str> = manuals.iter().map(|m| m.name.as_str()).collect();
+                return Err(CoreError::BadParams(format!(
+                    "this organ has no manual '{name}'; its manuals are: {}",
+                    names.join(", ")
+                )));
+            }
+        }
+        let mut routes = c.input_routes.clone();
+        routes.set(port, channel, route);
+        if let Some(path) = &c.routes_path {
+            routes
+                .save(path)
+                .map_err(|e| CoreError::BadParams(format!("could not save the routes: {e}")))?;
+        }
+        c.input_routes = routes;
+        let before = c.routes.clone();
+        c.rebuild_routes();
+        if c.routes != before {
+            c.release_keys();
+        }
+        Ok(())
+    }
+
+    /// What a message from the input named `port` does right now, in words: the monitor's
+    /// reading. It reflects the routes, bindings and organ at the time of asking.
+    pub fn midi_reading(&self, port: &str, bytes: &[u8]) -> String {
+        lock(&self.control).reading(port, bytes)
     }
 
     /// Messages the console could not send to the renderer because its queue was full.
@@ -2246,6 +2570,122 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Great (channel 1) and Swell (channel 2), one stop each, two keys from middle C.
+    fn two_manual_organ(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("organcraft-core-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let samples: Vec<u8> = (0..4410i32)
+            .flat_map(|i| (((i % 100) * 200 - 10_000) as i16).to_le_bytes())
+            .collect();
+        std::fs::write(dir.join("p.wav"), wav(1, 16, &samples)).unwrap();
+        let manual = |n: u8, name: &str| {
+            format!(
+                "[Manual00{n}]\nName={name}\nNumberOfLogicalKeys=2\n\
+                 FirstAccessibleKeyLogicalKeyNumber=1\nFirstAccessibleKeyMIDINoteNumber=60\n\
+                 NumberOfAccessibleKeys=2\nNumberOfStops=1\nStop001=00{n}\n"
+            )
+        };
+        let stop = |n: u8| {
+            format!(
+                "[Stop00{n}]\nName=Stop {n}\nNumberOfLogicalPipes=2\n\
+                 FirstAccessiblePipeLogicalKeyNumber=1\nNumberOfAccessiblePipes=2\n\
+                 Pipe001=p.wav\nPipe002=p.wav\n"
+            )
+        };
+        let odf = format!(
+            "[Organ]\nChurchName=Test\nNumberOfManuals=2\nHasPedals=N\n{}{}{}{}",
+            manual(1, "Great"),
+            manual(2, "Swell"),
+            stop(1),
+            stop(2)
+        );
+        let path = dir.join("Test.organ");
+        std::fs::write(&path, odf).unwrap();
+        path
+    }
+
+    fn keys(console: &Console) -> Vec<Vec<u8>> {
+        console.keys_down()
+    }
+
+    #[test]
+    fn an_input_route_sends_a_channel_to_another_manual_or_drops_it() {
+        let path = two_manual_organ("routes");
+        let (console, _renderer) = Console::headless(48_000);
+        console.load(&path).unwrap();
+        console.set_midi_ports(vec!["Keys".into(), "Other".into()]);
+        console
+            .set_midi_route("Keys", Some(0), Route::Manual("swell".into()))
+            .unwrap();
+
+        console.midi_from(0, &[0x90, 60, 90]);
+        assert_eq!(keys(&console), [vec![], vec![60]]);
+        console.midi_from(0, &[0x80, 60, 0]);
+        // Another input, and no port at all, keep the plan.
+        console.midi_from(1, &[0x90, 60, 90]);
+        assert_eq!(keys(&console), [vec![60], vec![]]);
+        console.midi_from(1, &[0x80, 60, 0]);
+        console.midi(&[0x90, 61, 90]);
+        assert_eq!(keys(&console), [vec![61], vec![]]);
+
+        // A change of routing releases what was held.
+        console
+            .set_midi_route("Keys", Some(0), Route::Ignore)
+            .unwrap();
+        assert_eq!(keys(&console), [Vec::<u8>::new(), vec![]]);
+        console.midi_from(0, &[0x90, 60, 90]);
+        console.midi_from(0, &[0xB0, 11, 0]);
+        assert_eq!(keys(&console), [Vec::<u8>::new(), vec![]]);
+        assert_eq!(console.expression(), 1.0, "Ignore drops controllers too");
+        assert!(console
+            .midi_reading("Keys", &[0x90, 60, 90])
+            .contains("ignored"));
+        console.midi_from(1, &[0xB0, 11, 0]);
+        assert_eq!(console.expression(), 0.0);
+
+        assert!(console
+            .set_midi_route("Keys", Some(0), Route::Manual("Choir".into()))
+            .is_err());
+    }
+
+    #[test]
+    fn a_manual_the_organ_does_not_have_follows_the_plan_and_the_reading_says_so() {
+        let path = two_manual_organ("unknownmanual");
+        let (console, _renderer) = Console::headless(48_000);
+        let mut routes = InputRoutes::default();
+        routes.set("Keys", Some(1), Route::Manual("Choir".into()));
+        console.set_midi_routes(routes, None);
+        console.set_midi_ports(vec!["Keys".into()]);
+        // Routes set before the organ loads apply once it has.
+        console.load(&path).unwrap();
+        console.midi_from(0, &[0x91, 60, 90]);
+        assert_eq!(keys(&console), [vec![], vec![60]]);
+        let reading = console.midi_reading("Keys", &[0x91, 60, 90]);
+        assert!(reading.contains("on manual Swell"), "{reading}");
+        assert!(reading.contains("Choir"), "{reading}");
+    }
+
+    #[test]
+    fn a_delivered_message_is_logged_and_played() {
+        let path = two_manual_organ("deliver");
+        let (console, _renderer) = Console::headless(48_000);
+        console.load(&path).unwrap();
+        console.set_midi_ports(vec!["Keys".into()]);
+        let log = Mutex::new(MidiLog::default());
+        let name: Arc<str> = "Keys".into();
+        deliver(&log, &console.control, 0, &name, 7, &[0x91, 61, 80]);
+        assert_eq!(keys(&console), [vec![], vec![61]]);
+        let events = log.lock().unwrap().since(0);
+        assert_eq!(events.len(), 1);
+        assert_eq!(&*events[0].port_name, "Keys");
+        assert_eq!(events[0].bytes(), [0x91, 61, 80]);
+        assert_eq!(
+            console.midi_reading("Keys", events[0].bytes()),
+            "Note On C#4 velocity 80 on manual Swell"
+        );
+    }
 
     #[test]
     fn view_changes_count_registration_changes_not_keys() {

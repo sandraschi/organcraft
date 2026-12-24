@@ -23,6 +23,7 @@ pub mod engine;
 pub mod library;
 pub mod llm;
 pub mod melodies;
+pub mod midi_input;
 pub mod midi_map;
 pub mod midifile;
 pub mod midilib;
