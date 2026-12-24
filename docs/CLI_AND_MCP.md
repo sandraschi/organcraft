@@ -60,6 +60,9 @@ Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virt
   never overwrites a file. `scripts/screenshots.py` makes the README screenshots with them.
 - **Whole divisions at once:** `stop.set_all`, `coupler.set_all`, `tremulant.set_all` (all with
   undo, `combo.undo` / `combo.redo`).
+- **MIDI inputs:** `midi.monitor {"since": n}` returns what the inputs sent after seq n (poll with
+  the last `last_seq`), `midi.inputs` the channel routes, and `midi.route {"port": "...",
+  "channel": "1", "to": "Swell"}` sets one (`to`: `plan`, `ignore` or a manual name).
 - **Without an organ:** `tonewheel.mode`, `tonewheel.key` and the other `tonewheel.*` commands
   play the built-in tonewheel organ.
 
@@ -86,7 +89,7 @@ One MCP tool per command, named like the command with `_` for `.` (`organ.load` 
 `organ_load`), with `readOnlyHint`, `destructiveHint` and `openWorldHint` set from the catalog.
 Open-world: `music.refresh`, `music.download`, `demo.play`, `organs.install_starter` (downloads)
 and `llm.models`, `llm.test`, `speech.say`, `voice.start` (text to a model or voice that may be in
-the cloud). Destructive: `midi.delete`, `sampleset.remove`, `midi.map_clear`, `combo.store`,
+the cloud). Destructive: `midi.delete`, `sampleset.remove`, `midi.map_clear`, `midi.route`, `combo.store`,
 `capture.build_odf`, `capture.package`.
 The nine bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
 on); `organcraft_skill_read` returns one for clients without resource support.

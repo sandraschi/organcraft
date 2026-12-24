@@ -70,7 +70,7 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 | Combinations defined in the ODF | Planned (OrganCraft's own generals, divisionals and stepper work) |
 | Photographic console from the set's images | Planned |
 | One expression pedal per swell box | Done 2026-12-14: the MIDI page has a Learn button for every swell box of the loaded organ, named as in the set (the engine had per-box bindings already; the page offered only two fixed buttons). |
-| MIDI learn monitor, per-input channel mapping, hot-plugged inputs | Planned |
+| MIDI learn monitor, per-input channel mapping, hot-plugged inputs | Built 2026-12-24: monitor on the MIDI page and `midi.monitor`; per-input routes (`midi.inputs`, `midi.route`); the window polls the input list every 2 s and releases all keys when an input goes. Not verified on hardware: no real device was played, plugged in or unplugged, and the monitor and routes were never seen with a real input (tests feed messages to the console). Limits: two inputs of the same name share routes; the poll is only in the window (headless sessions use `midi.rescan`); the plug-in has no per-input routing (the host delivers its MIDI); macOS and Linux hot-plug untried. |
 | Undo and Redo of stop changes | Done 2026-12-14: Edit > Undo Stop Change (Ctrl+Z) and Redo Stop Change (Ctrl+Y, also Ctrl+Shift+Z) run `combo.undo` / `combo.redo`, enabled only when there is something to undo or redo. While a text field has the keyboard (chat, search), Ctrl+Z edits the text instead. |
 | PNG parity goldens | Planned |
 | Windchest pressure model | Partial (first order) |

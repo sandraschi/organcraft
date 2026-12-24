@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 2026-12-24 MIDI inputs. The MIDI page has a monitor (the last 32 messages with what each does; Pause, Clear) and per-input channel routing (a channel of one input to a manual, to the plan, or ignored; saved by input name in `midi_inputs.json`). The window looks for inputs plugged in or out every 2 s, names them in the status bar, and releases all keys when one goes. New commands `midi.monitor`, `midi.inputs`, `midi.route`; 114 commands. Tests feed messages to a headless console; nothing was tried with a real MIDI device or a hot plug.
+
 ## 0.4.0 - 2026-12-14
 
 Changes since v0.3.0 (commit subjects, newest first):

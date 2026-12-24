@@ -42,8 +42,16 @@ Settings > Library.
   and plays its recorded release when the key comes up.
 - **Library.** Every organ found in the organ folders, with its stop count, a search box and a
   Load button.
-- **MIDI.** Every MIDI input is opened at start. The MIDI page shows each port, whether it
+- **MIDI.** Every MIDI input is opened at start, and a device plugged in or out is noticed within
+  a few seconds (the status bar names it). The MIDI page shows each port, whether it
   opened, and a light that flashes on every message.
+- **MIDI monitor.** At the bottom of the MIDI page: the last 32 messages, newest first, with the
+  input, channel, data and what each one does right now (which manual a note plays, what a
+  controller moves). Pause holds the list; Clear empties the list on screen only.
+- **Routing per input.** Under "Channel routing per input", Add channel route sends one channel
+  of one input to a manual of your choice, or ignores it. Inputs without routes follow the
+  channel plan. Routes are saved by input name, so two identical devices share them. A manual
+  that the loaded organ does not have falls back to the plan. Changing a route releases all keys.
 - **Recording (capture).** `organcraft-mcp capture` records an audio input while telling you
   which key to press and when, and writes the timing next to the recording. This is the first
   step of making a new sample set.
@@ -186,7 +194,11 @@ release each key when the terminal says so. You get the recording and a timing f
   keys, a reed switch or Hall sensor per key, a USB MIDI microcontroller) is a classic maker-space
   project.
 - An expression pedal sending controller 11 or 7 moves the swell (every swell box together).
-- MIDI inputs are opened at start; run `midi.rescan` after plugging in a new keyboard or pedalboard.
+- A keyboard that can only send on channel 1 can still be the second manual: route its channel 1
+  on the MIDI page (or `midi.route`).
+- A keyboard or pedalboard plugged in or out is picked up within a few seconds in the window;
+  in a session without a window, run `midi.rescan`. When a device goes, all keys are released
+  (stops stay drawn).
 - Console thumb pistons sit between the stops and the manuals: latch `Set` and click `G1..G10` to
   store a general combination (saved per organ), `GC` for General Cancel, `Prev` / `Next` / `+Cue`
   for the stepper, and `Undo` / `Redo` for registration history. The same history is in the
@@ -247,8 +259,9 @@ REAPER, SoundCraft, and `clap-validator`.
 
 - **No sound?** Check, in order: is an organ loaded (title on the Console)? Is at least one stop
   drawn? Is the master volume up? Does the status bar show your audio device? Does the MIDI page
-  show your keyboard as open, and does its light flash when you play? Is the keyboard sending
-  on channel 1 to 4?
+  show your keyboard as open, and does its light flash when you play? Does the monitor on that
+  page show your notes, and on which manual? Is the keyboard sending on channel 1 to 4, or has
+  it a route of its own?
 - **Memory.** Samples are held in memory as 32-bit audio, several times their size on disk. The
   61-stop Piteå Extended needs about 5 GB. Loading a set larger than free memory will fail or
   make the computer swap.
@@ -275,8 +288,6 @@ status is in docs/FEATURES.md. Not built yet:
 
 - Combinations read from the organ definition, and recorded (wave) tremulants; the tremulant is
   synthesised today.
-- A MIDI monitor,
-  per-input channel mapping, and picking up a keyboard plugged in after start.
 - Photographic consoles from a set's own images.
 - Theatre organ extras (second touch, traps), a tonewheel demo programme and vibrato, the
   orchestrion.

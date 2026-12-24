@@ -37,8 +37,7 @@ with a light that blinks when it sends.
 
 The one thing to set on each device is its **transmit channel**. Most synths and controllers can
 change it in a menu or with a key combination; the manual says how. A keyboard that can only send
-on channel 1 can play the first manual but not the second until per-input channel mapping lands
-(see section 7).
+on channel 1 can still be the second manual: route its channel 1 on the MIDI page.
 
 ## 2. Keyboards (manuals)
 
@@ -197,16 +196,15 @@ Today (implemented):
   the organ has no pipe stays silent. Couplers act on MIDI notes as on mouse clicks.
 - Velocity is ignored.
 - Controller 11 (expression) or 7 (volume), on any channel, moves every swell box at once.
-- Inputs are opened when OrganCraft starts. A keyboard plugged in later needs a restart of
-  OrganCraft.
+- Inputs are opened when OrganCraft starts. A keyboard plugged in or out later is picked up
+  within a few seconds while the window is open (not yet tried with real hardware).
+- Each input can have its own channel routes (MIDI page), so a keyboard that only sends on
+  channel 1 can still be the second manual. A monitor shows what every message does.
 
 Planned:
 
-- Per-input channel mapping, so a keyboard that only sends on channel 1 can still be the second
-  manual.
 - MIDI learn for any control: point at a drawknob or a swell, move a pedal or press a stud.
 - One expression pedal per swell box, a crescendo pedal, program change and pistons to presets.
-- Hot-plugging, and a button on the MIDI page to look for new inputs.
 
 If your hardware does something OrganCraft does not understand, open an issue with the device name
 and what the MIDI page shows when you play it.

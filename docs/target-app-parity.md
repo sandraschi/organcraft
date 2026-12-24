@@ -28,7 +28,7 @@ and documentation, no code read. Updated 2026-12-13.
 | Area | OrganCraft |
 |---|---|
 | MIDI keyboards and pedal, zero-config channel plan | Implemented |
-| MIDI learn | Implemented (learn monitor and per-input channel mapping Planned) |
+| MIDI learn | Implemented, with a monitor and per-input channel routing |
 | Temperaments, concert pitch, transpose | Implemented |
 | Combination system with undo | Implemented |
 | MIDI file playback onto the manuals, with registration | Implemented |

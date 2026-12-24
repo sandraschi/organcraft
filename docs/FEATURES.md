@@ -72,8 +72,9 @@ level the engine reports.
 |---|---|---|
 | Zero-config MIDI: channels 1 to 3 = keyboards, 4 = pedal | organcraft-core | Implemented |
 | Expression pedal: controller 11 or 7 on any channel moves every swell box together; each box can have its own pedal (MIDI page: Learn per box, named as in the set) | organcraft-core, -app | Implemented |
-| MIDI page: inputs with activity lights and the channel plan | organcraft-app | Implemented (monitor and MIDI learn planned) |
-| Per-input channel mapping; inputs plugged in after start | organcraft-core | Planned (today: set each device's transmit channel; restart to pick up a new device) |
+| MIDI page: inputs with activity lights, the channel plan and a message monitor (`midi.monitor`, last 256 messages kept) | organcraft-core, -app | Implemented |
+| Per-input channel routing to a manual, the plan or nowhere (`midi.inputs`, `midi.route`, saved by input name in `midi_inputs.json`) | organcraft-core, -app | Implemented |
+| Inputs plugged in or out while the window is open (polled every 2 s) | organcraft-core, -app | Implemented; not yet tried with a real device |
 | Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
 | MIDI learn and per-box expression CC (`midi.learn`, `midi.map_list`, `midi.map_clear`, persisted to `midi_map.json`) | organcraft-core | Implemented |
 | MIDI hot-plug rescan (`midi.rescan`) | organcraft-core | Implemented |
