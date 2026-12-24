@@ -57,6 +57,28 @@ impl SampleBuf {
             );
         }
         let t = (pos - i as f64).clamp(0.0, 1.0) as f32;
+        // Inside the buffer the four neighbours are 8 consecutive samples: one bounds check
+        // instead of eight, and no clamping. Same arithmetic as below, so the same result.
+        if i >= 1 && i + 2 <= last {
+            let b = (i - 1) * 2;
+            if let Some(w) = self.pcm.get(b..b + 8) {
+                let l = catmull_rom(
+                    f32::from(w[0]) * INV_I16,
+                    f32::from(w[2]) * INV_I16,
+                    f32::from(w[4]) * INV_I16,
+                    f32::from(w[6]) * INV_I16,
+                    t,
+                );
+                let r = catmull_rom(
+                    f32::from(w[1]) * INV_I16,
+                    f32::from(w[3]) * INV_I16,
+                    f32::from(w[5]) * INV_I16,
+                    f32::from(w[7]) * INV_I16,
+                    t,
+                );
+                return (l, r);
+            }
+        }
         let i0 = i.saturating_sub(1) * 2;
         let i1 = i * 2;
         let i2 = (i + 1).min(last) * 2;
@@ -77,6 +99,71 @@ impl SampleBuf {
         );
         (l, r)
     }
+}
+
+/// One block of a held voice whose release is not playing and whose swell box is open: the
+/// general loop in `process_retiring` with the branches that cannot be taken removed and the
+/// buffer chosen once. Every sample is computed by the same operations in the same order, so
+/// the output is identical (`held_block_matches_general_loop` checks it).
+/// The fields of a [`Voice`] the held-voice loop changes, borrowed apart from its sample.
+struct Held<'a> {
+    held_frames: &'a mut u64,
+    sus_pos: &'a mut f64,
+    sus_gain: &'a mut f32,
+    loop_idx: &'a mut usize,
+    lp_l: &'a mut f32,
+    lp_r: &'a mut f32,
+    attack_idx: Option<usize>,
+}
+
+#[inline]
+fn held_block(
+    v: Held<'_>,
+    s: &PipeSample,
+    (step, g0, slope, looped): (f64, f32, f32, bool),
+    out: &mut [f32],
+) {
+    let sus_buf = v
+        .attack_idx
+        .and_then(|idx| s.alt_sustains.get(idx))
+        .unwrap_or(&s.sustain);
+    let g = *v.sus_gain;
+    let (mut last_l, mut last_r) = (*v.lp_l, *v.lp_r);
+    let (mut pos, mut loop_idx, mut held) = (*v.sus_pos, *v.loop_idx, *v.held_frames);
+    let mut gain_now = g;
+    for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        held += 1;
+        let (mut l, mut r) = (0.0f32, 0.0f32);
+        let (a, b) = sus_buf.frame(pos);
+        l += a * g;
+        r += b * g;
+        pos += step;
+        if looped {
+            let (_ls, le) = s.loops[loop_idx.min(s.loops.len() - 1)];
+            let eff_le = le.min(sus_buf.frames);
+            if pos >= eff_le as f64 {
+                let over = pos - eff_le as f64;
+                if s.loops.len() > 1 {
+                    loop_idx = (loop_idx + 1) % s.loops.len();
+                }
+                let (ns, ne) = s.loops[loop_idx];
+                let nlen = (ne.min(sus_buf.frames).saturating_sub(ns)).max(1) as f64;
+                pos = ns as f64 + over.rem_euclid(nlen);
+            }
+        } else if pos >= sus_buf.frames as f64 {
+            gain_now = 0.0;
+        }
+        (last_l, last_r) = (l, r);
+        let level = s.gain * (g0 + slope * i as f32);
+        frame[0] += l * level;
+        frame[1] += r * level;
+        if gain_now <= 0.0 {
+            break;
+        }
+    }
+    (*v.sus_pos, *v.loop_idx, *v.held_frames, *v.sus_gain) = (pos, loop_idx, held, gain_now);
+    *v.lp_l = last_l;
+    *v.lp_r = last_r;
 }
 
 #[inline]
@@ -181,6 +268,9 @@ pub struct Sampler {
     group_pitch: [f64; GROUPS],
     global_pitch_mult: f64,
     pitch_class_mult: [f64; 12],
+    /// Tests only: run the general loop for every voice, to compare with the held-voice path.
+    #[cfg(test)]
+    general_only: bool,
 }
 
 impl Sampler {
@@ -203,6 +293,8 @@ impl Sampler {
             group_pitch: [1.0; GROUPS],
             global_pitch_mult: 1.0,
             pitch_class_mult: [1.0; 12],
+            #[cfg(test)]
+            general_only: false,
         }
     }
 
@@ -355,6 +447,10 @@ impl Sampler {
         }
         let end = self.group_gain;
         let mut active = 0;
+        #[cfg(test)]
+        let allow_held = !self.general_only;
+        #[cfg(not(test))]
+        let allow_held = true;
         for v in &mut self.voices {
             let mut finished = false;
             if let Some(s) = v.sample.as_deref() {
@@ -367,6 +463,34 @@ impl Sampler {
                 let (g0, slope) = (start[grp], (end[grp] - start[grp]) / frames);
                 let lpf_alpha = self.group_lpf_alpha[grp];
                 let looped = s.has_loop();
+                if allow_held
+                    && !v.released
+                    && v.rel_idx.is_none()
+                    && lpf_alpha >= 1.0
+                    && v.sus_gain > 0.0
+                {
+                    let held = Held {
+                        held_frames: &mut v.held_frames,
+                        sus_pos: &mut v.sus_pos,
+                        sus_gain: &mut v.sus_gain,
+                        loop_idx: &mut v.loop_idx,
+                        lp_l: &mut v.lp_l,
+                        lp_r: &mut v.lp_r,
+                        attack_idx: v.attack_idx,
+                    };
+                    held_block(held, s, (step, g0, slope, looped), out);
+                    if v.sus_gain <= 0.0 {
+                        finished = true;
+                    } else {
+                        active += 1;
+                    }
+                    if finished {
+                        if let Some(retired) = v.sample.take() {
+                            on_retire(retired);
+                        }
+                    }
+                    continue;
+                }
                 for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     let (mut l, mut r) = (0.0f32, 0.0f32);
                     if v.released {
@@ -507,6 +631,131 @@ mod tests {
             pitch_class,
             group,
         })
+    }
+
+    /// The interpolation before 2026-12-24, kept to check the one-bounds-check path against.
+    fn frame_reference(b: &SampleBuf, pos: f64) -> (f32, f32) {
+        let last = b.frames - 1;
+        let i = (pos.max(0.0) as usize).min(last);
+        if i >= last {
+            let a = last * 2;
+            return (
+                f32::from(b.pcm[a]) * INV_I16,
+                f32::from(b.pcm[a + 1]) * INV_I16,
+            );
+        }
+        let t = (pos - i as f64).clamp(0.0, 1.0) as f32;
+        let i0 = i.saturating_sub(1) * 2;
+        let i1 = i * 2;
+        let i2 = (i + 1).min(last) * 2;
+        let i3 = (i + 2).min(last) * 2;
+        let px = |k: usize| f32::from(b.pcm[k]) * INV_I16;
+        (
+            catmull_rom(px(i0), px(i1), px(i2), px(i3), t),
+            catmull_rom(px(i0 + 1), px(i1 + 1), px(i2 + 1), px(i3 + 1), t),
+        )
+    }
+
+    #[test]
+    fn interpolation_matches_the_reference_everywhere_in_the_buffer() {
+        let p = sine_pipe(431.0, 48_000.0, 777, 0, 0);
+        let b = &p.sustain;
+        let mut pos = -0.5f64;
+        while pos < 780.0 {
+            assert_eq!(b.frame(pos), frame_reference(b, pos), "at {pos}");
+            pos += 0.173;
+        }
+    }
+
+    /// Held voices (looped, one-shot, an alternative attack), one released half-way, a swell
+    /// box moving: the held-voice path and the general loop give the same samples.
+    #[test]
+    fn held_block_matches_general_loop() {
+        let render = |general_only: bool| {
+            let mut s = Sampler::new(16, 48_000.0);
+            s.general_only = general_only;
+            let mut detuned = (*sine_pipe(220.0, 48_000.0, 4_800, 1, 3)).clone();
+            detuned.step = 1.371;
+            detuned.gain = 0.7;
+            let mut alt = (*sine_pipe(330.0, 48_000.0, 4_800, 0, 5)).clone();
+            alt.alt_sustains =
+                vec![sine_pipe(331.0, 48_000.0, 3_000, 0, 5).sustain.clone()].into_boxed_slice();
+            s.note_on(1, Arc::new(detuned));
+            s.note_on(2, pipe(false, true));
+            s.note_on(3, pipe(true, true));
+            s.note_on(4, Arc::new(alt.clone()));
+            s.note_on(5, Arc::new(alt));
+            s.set_tuning(
+                442.0,
+                0,
+                [3.0, -2.0, 0.0, 5.0, 0.0, -4.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            );
+            let mut out = Vec::new();
+            let mut block = vec![0.0f32; 128];
+            for n in 0..120 {
+                if n == 30 {
+                    s.note_off(3);
+                }
+                if n == 50 {
+                    s.set_group_gain(1, 0.4);
+                }
+                if n == 80 {
+                    s.set_group_gain(1, 1.0);
+                }
+                block.iter_mut().for_each(|x| *x = 0.0);
+                s.process(&mut block);
+                out.extend_from_slice(&block);
+            }
+            out
+        };
+        let (fast, general) = (render(false), render(true));
+        assert!(fast.iter().any(|x| x.abs() > 0.01), "silent");
+        for (k, (a, b)) in fast.iter().zip(&general).enumerate() {
+            assert_eq!(a, b, "sample {k}");
+        }
+    }
+
+    /// Manual benchmark (`cargo test --release -p organcraft-dsp tutti_bench -- --ignored
+    /// --nocapture`): 936 looped voices with their own 3 s buffers (about 1 GB of PCM, so the
+    /// memory traffic of a real tutti), 5 s in 64-frame blocks, the held path against the
+    /// general loop, alternating so that other load on the machine hits both alike.
+    #[test]
+    #[ignore = "manual benchmark"]
+    fn tutti_bench() {
+        let sr = 48_000.0;
+        let pipes: Vec<_> = (0..936)
+            .map(|k| {
+                let mut p = (*sine_pipe(60.0 + k as f32, sr, 144_000, 0, (k % 12) as u8)).clone();
+                p.step = 1.0 + (k % 7) as f64 * 0.013;
+                p.loops = vec![(1_000, 143_000)].into_boxed_slice();
+                Arc::new(p)
+            })
+            .collect();
+        let mut best = [f64::MAX; 2];
+        for round in 0..6 {
+            let general_only = round % 2 == 1;
+            let mut s = Sampler::new(1_024, sr);
+            s.general_only = general_only;
+            for (k, p) in pipes.iter().enumerate() {
+                s.note_on(k as u64, p.clone());
+            }
+            let mut block = vec![0.0f32; 128];
+            let t0 = std::time::Instant::now();
+            for _ in 0..(5 * 48_000 / 64) {
+                block.iter_mut().for_each(|x| *x = 0.0);
+                s.process(&mut block);
+            }
+            let took = t0.elapsed().as_secs_f64();
+            let k = usize::from(general_only);
+            best[k] = best[k].min(took);
+            eprintln!(
+                "round {round} general_only={general_only}: 5 s of 936 voices in {took:.2} s"
+            );
+        }
+        eprintln!(
+            "best: held path {:.2} s, general loop {:.2} s",
+            best[0], best[1]
+        );
     }
 
     fn run(s: &mut Sampler, frames: usize) -> (f32, usize) {

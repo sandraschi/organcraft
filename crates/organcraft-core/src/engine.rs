@@ -15,7 +15,7 @@ use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
 use organcraft_dsp::reverb::ChurchReverb;
-use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, Sampler};
+use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf};
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
 use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
@@ -2365,7 +2365,8 @@ pub struct Renderer {
     trash_tx: rtrb::Producer<Arc<PipeSample>>,
     ir_trash_tx: rtrb::Producer<Arc<PreparedIr>>,
     shared: Arc<Shared>,
-    sampler: Sampler,
+    /// The pipes' voices, spread over a few cores when many sound (see `voicepool`).
+    voices: crate::voicepool::VoicePool,
     reverb: ChurchReverb,
     convolver: StereoConvolver,
     tonewheel: TonewheelEngine,
@@ -2395,7 +2396,7 @@ impl Renderer {
             trash_tx,
             ir_trash_tx,
             shared,
-            sampler: Sampler::new(VOICES, sr),
+            voices: crate::voicepool::VoicePool::new(VOICES, sr, RENDER_CHUNK),
             reverb: ChurchReverb::new(sr),
             convolver: StereoConvolver::new(),
             tonewheel: TonewheelEngine::new(sr),
@@ -2418,13 +2419,13 @@ impl Renderer {
         while let Ok(m) = self.rx.pop() {
             match m {
                 Msg::On { id, sample } => {
-                    if let Some(old) = self.sampler.note_on(id, sample) {
+                    if let Some(old) = self.voices.note_on(id, sample) {
                         let _ = self.trash_tx.push(old);
                     }
                 }
-                Msg::Off { id } => self.sampler.note_off(id),
+                Msg::Off { id } => self.voices.note_off(id),
                 Msg::AllOff => {
-                    self.sampler.all_off();
+                    self.voices.all_off();
                     for n in 0..128u8 {
                         self.tonewheel.set_key(n, false);
                     }
@@ -2436,15 +2437,15 @@ impl Renderer {
                     period_s,
                     depth,
                 } => {
-                    self.sampler.set_group_gain(group, gain);
-                    self.sampler
+                    self.voices.set_group_gain(group, gain);
+                    self.voices
                         .set_group_tremulant(group, tremulant, period_s, depth);
                 }
                 Msg::Tuning {
                     a4_hz,
                     transpose,
                     offsets_cents,
-                } => self.sampler.set_tuning(a4_hz, transpose, offsets_cents),
+                } => self.voices.set_tuning(a4_hz, transpose, offsets_cents),
                 Msg::Reverb {
                     wet,
                     room_size,
@@ -2485,7 +2486,7 @@ impl Renderer {
         let mix = &mut self.scratch[..frames * 2];
         mix.fill(0.0);
         let trash = &mut self.trash_tx;
-        let voices = self.sampler.process_retiring(mix, |retired| {
+        let voices = self.voices.mix(mix, |retired| {
             let _ = trash.push(retired);
         });
         if self.tw_enabled {

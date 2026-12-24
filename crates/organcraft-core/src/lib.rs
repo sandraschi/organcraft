@@ -38,6 +38,7 @@ pub mod source;
 pub mod speech;
 pub mod starter;
 pub mod voice;
+mod voicepool;
 
 use organcraft_odf::{odf, riff, temperament};
 use serde_json::{json, Value};

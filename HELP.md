@@ -262,6 +262,11 @@ REAPER, SoundCraft, and `clap-validator`.
   show your keyboard as open, and does its light flash when you play? Does the monitor on that
   page show your notes, and on which manual? Is the keyboard sending on channel 1 to 4, or has
   it a route of its own?
+- **Crackles with a full organ?** A tutti of a large set sounds close to a thousand pipes at
+  once. OrganCraft mixes them on up to four cores when more than 128 sound. If it still crackles,
+  raise the audio buffer size (Settings > Audio), close heavy programs, or draw fewer stops. To
+  rule the worker threads out, start OrganCraft (or your DAW) with `ORGANCRAFT_VOICE_PARTS=1`:
+  everything is then mixed on the audio thread alone, as before 0.5.
 - **Memory.** Samples are held in memory as 32-bit audio, several times their size on disk. The
   61-stop Piteå Extended needs about 5 GB. Loading a set larger than free memory will fail or
   make the computer swap.
