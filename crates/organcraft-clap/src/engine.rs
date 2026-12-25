@@ -179,6 +179,12 @@ impl ClapOrganEngine {
         Ok(())
     }
 
+    /// Take `bank` in place of the saved one, so a test never reads or writes the user's.
+    #[cfg(test)]
+    pub(crate) fn set_combos(&mut self, bank: CombinationBank) {
+        self.combos = Some(bank);
+    }
+
     /// Make a set decoded elsewhere (at [`Self::decode_rate`]) the playing organ: the editor
     /// decodes on its own time and holds the engine only for this.
     pub fn install(&mut self, path: &Path, loaded: organcraft_core::engine::LoadedOrgan) {
@@ -914,7 +920,7 @@ pub(crate) mod tests {
     /// With `switches`, the Swell's flute sounds only through `Function=And` switches, the way
     /// Pitea and other modern sets wire their drawknobs: a shared "Introduction" switch (on by
     /// default) and the stop's own knob switch (off).
-    fn synthetic_organ_with(tag: &str, switches: bool) -> PathBuf {
+    pub(crate) fn synthetic_organ_with(tag: &str, switches: bool) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("organcraft-clap-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("pipes")).unwrap();

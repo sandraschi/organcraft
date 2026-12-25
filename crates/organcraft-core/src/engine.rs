@@ -628,7 +628,7 @@ struct Control {
     shared: Arc<Shared>,
     /// Room for one flag per stop, coupler and tremulant, sized at install, so applying a
     /// registration (a plug-in's Program Change, on the audio thread) does not allocate.
-    scratch: Vec<bool>,
+    scratch: Vec<Option<bool>>,
 }
 
 impl Control {
@@ -686,7 +686,10 @@ impl Control {
         self.push(Msg::AllOff);
         self.drawn = vec![false; organ.stops.len()];
         self.scratch = Vec::with_capacity(
-            organ.stops.len() + organ.def.couplers.len() + organ.def.tremulants.len(),
+            organ.stops.len()
+                + organ.def.couplers.len()
+                + organ.def.tremulants.len()
+                + organ.def.switches.len(),
         );
         self.held = vec![[false; 128]; organ.def.manuals.len()];
         self.sounding = vec![[0; 128]; organ.def.manuals.len()];
@@ -821,9 +824,12 @@ impl Control {
             return;
         }
         let stop_count = self.drawn.len();
-        let before: Vec<bool> = (0..stop_count).map(|i| self.stop_effective(i)).collect();
-        self.switches_on[index] = on;
-        for (i, was) in before.into_iter().enumerate() {
+        // One stop at a time, old state against new, so that nothing is allocated: a Program
+        // Change runs this on the audio thread.
+        for i in 0..stop_count {
+            self.switches_on[index] = cur;
+            let was = self.stop_effective(i);
+            self.switches_on[index] = on;
             let now = self.stop_effective(i);
             if was == now {
                 continue;
@@ -836,14 +842,13 @@ impl Control {
             else {
                 continue;
             };
-            let notes: Vec<usize> = self
-                .sounding
-                .get(manual)
-                .map_or_else(Vec::new, |c| (0..128).filter(|n| c[*n] > 0).collect());
-            for n in notes {
-                self.send_pipes(manual, n, Some(i), now);
+            for n in 0..128 {
+                if self.sounding.get(manual).is_some_and(|c| c[n] > 0) {
+                    self.send_pipes(manual, n, Some(i), now);
+                }
             }
         }
+        self.switches_on[index] = on;
     }
 
     /// True if any active `UnisonOff` coupler suppresses direct keys on `manual`.
@@ -2272,14 +2277,37 @@ impl Console {
             .filter(|&(i, _)| c.tremulants_on.get(i).copied().unwrap_or(false))
             .map(|(_, t)| t.group.clone())
             .collect();
+        // Switches that are a stop's drawknob are already said by `stops`.
+        let free: Vec<usize> = (0..org.def.switches.len())
+            .filter(|i| !c.own_switch.contains(&Some(*i)))
+            .collect();
+        let switches = (!free.is_empty()).then(|| {
+            free.iter()
+                .filter(|&&i| c.switches_on.get(i).copied().unwrap_or(false))
+                .filter_map(|&i| org.def.switches.get(i))
+                .map(|s| s.group.clone())
+                .collect()
+        });
         crate::combinations::Registration {
             stops,
             couplers,
             tremulants,
+            switches,
+            governs: Vec::new(),
         }
     }
 
-    /// Apply a full registration snapshot (generals, stepper, undo/redo).
+    /// The combinations the loaded organ's definition ships.
+    pub fn odf_bank(&self) -> crate::combinations::OdfBank {
+        lock(&self.control)
+            .organ
+            .as_ref()
+            .map(|o| crate::combinations::OdfBank::from_def(&o.def))
+            .unwrap_or_default()
+    }
+
+    /// Apply a registration (generals, stepper, undo/redo). A registration that `governs`
+    /// some sections sets only those and leaves everything else as it is.
     pub fn apply_registration(&self, reg: &crate::combinations::Registration) {
         let mut c = lock(&self.control);
         // Decide every flag first (borrowing the organ), then switch (mutating the control),
@@ -2291,51 +2319,128 @@ impl Console {
             return;
         };
         let named = |list: &[String], g: &str| list.iter().any(|x| x.eq_ignore_ascii_case(g));
-        on.extend(org.stops.iter().map(|s| named(&reg.stops, &s.group)));
+        // `None`: leave it as it is.
+        let whole = reg.governs.is_empty();
+        let governed = |g: &str| whole || named(&reg.governs, g);
+        let switches = reg.switches.as_deref().unwrap_or_default();
+        // A stop whose drawknob is a switch is one control with it.
+        on.extend(org.stops.iter().enumerate().map(|(i, s)| {
+            let own = c
+                .own_switch
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|sw| org.def.switches.get(sw));
+            (governed(&s.group) || own.is_some_and(|sw| governed(&sw.group))).then(|| {
+                named(&reg.stops, &s.group) || own.is_some_and(|sw| named(switches, &sw.group))
+            })
+        }));
         on.extend(
             org.def
                 .couplers
                 .iter()
-                .map(|k| named(&reg.couplers, &k.group)),
+                .map(|k| governed(&k.group).then(|| named(&reg.couplers, &k.group))),
         );
         on.extend(
             org.def
                 .tremulants
                 .iter()
-                .map(|t| named(&reg.tremulants, &t.group)),
+                .map(|t| governed(&t.group).then(|| named(&reg.tremulants, &t.group))),
         );
+        // A stored registration without switches leaves them all.
+        on.extend(org.def.switches.iter().map(|s| {
+            (reg.switches.is_some() && governed(&s.group)).then(|| named(switches, &s.group))
+        }));
         let (stops, couplers) = (org.stops.len(), org.def.couplers.len());
+        let tremulants = org.def.tremulants.len();
         for (i, &flag) in on.iter().enumerate() {
+            let Some(flag) = flag else {
+                continue;
+            };
             if i < stops {
                 c.stop(i, flag);
             } else if i < stops + couplers {
                 c.coupler(i - stops, flag);
-            } else {
+            } else if i < stops + couplers + tremulants {
                 c.tremulant(i - stops - couplers, flag);
+            } else {
+                let sw = i - stops - couplers - tremulants;
+                if !c.own_switch.contains(&Some(sw)) {
+                    c.switch(sw, flag);
+                }
             }
         }
         c.scratch = on;
     }
 
-    /// Apply only the stops belonging to `manual` (for divisional pistons).
+    /// Apply a divisional. Without `governs` that is the stops of `manual`, all of them;
+    /// with it, exactly the sections it names.
     pub fn apply_manual_registration(
         &self,
         manual: usize,
         reg: &crate::combinations::Registration,
     ) {
         let mut c = lock(&self.control);
-        let targets: Vec<(usize, String)> = match &c.organ {
-            Some(org) => org
-                .stops
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.manual == manual)
-                .map(|(i, s)| (i, s.group.clone()))
-                .collect(),
-            None => return,
+        let named = |list: &[String], g: &str| list.iter().any(|x| x.eq_ignore_ascii_case(g));
+        let switches = reg.switches.as_deref().unwrap_or_default();
+        let Some(org) = &c.organ else {
+            return;
         };
-        for (i, g) in targets {
-            c.stop(i, reg.stops.iter().any(|x| x.eq_ignore_ascii_case(&g)));
+        let stops: Vec<(usize, bool)> = org
+            .stops
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.manual == manual)
+            .filter_map(|(i, s)| {
+                let own = c
+                    .own_switch
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .and_then(|sw| org.def.switches.get(sw));
+                let governed = reg.governs.is_empty()
+                    || named(&reg.governs, &s.group)
+                    || own.is_some_and(|sw| named(&reg.governs, &sw.group));
+                let on =
+                    named(&reg.stops, &s.group) || own.is_some_and(|sw| named(switches, &sw.group));
+                governed.then_some((i, on))
+            })
+            .collect();
+        let couplers: Vec<(usize, bool)> = org
+            .def
+            .couplers
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| named(&reg.governs, &k.group))
+            .map(|(i, k)| (i, named(&reg.couplers, &k.group)))
+            .collect();
+        let tremulants: Vec<(usize, bool)> = org
+            .def
+            .tremulants
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| named(&reg.governs, &t.group))
+            .map(|(i, t)| (i, named(&reg.tremulants, &t.group)))
+            .collect();
+        let free: Vec<(usize, bool)> = org
+            .def
+            .switches
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| named(&reg.governs, &s.group) && !c.own_switch.contains(&Some(*i)))
+            .map(|(i, s)| (i, named(switches, &s.group)))
+            .collect();
+        for (i, on) in stops {
+            c.stop(i, on);
+        }
+        for (i, on) in couplers {
+            c.coupler(i, on);
+        }
+        for (i, on) in tremulants {
+            c.tremulant(i, on);
+        }
+        for (i, on) in free {
+            c.switch(i, on);
         }
     }
 

@@ -259,6 +259,53 @@ pub struct CouplerDef {
     pub unison_off: bool,
 }
 
+/// One `[GeneralNNN]` or `[DivisionalNNN]` combination of the definition. Every entry is a
+/// section name (`Stop003`, `Coupler001`) with `true` for "on" and `false` for "off".
+///
+/// # Format rules
+///
+/// The keys are taken from the published GrandOrgue manual (`help/grandorgue.xml`, sections
+/// "Combination data store", "General object" and "Divisional objects", and the `[Organ]`
+/// keys) and from real sample sets. The recall rule below was checked against the source,
+/// as said there.
+///
+/// * `[Organ] NumberOfGenerals` counts `[General001]` onwards. `[ManualNNN]
+///   NumberOfDivisionals` with `DivisionalKKK=MMM` names `[DivisionalMMM]` sections.
+/// * A general lists `StopManualKKK` + `StopNumberKKK` and `CouplerManualKKK` +
+///   `CouplerNumberKKK` (manual 000 is the pedal; the number is the 1-based position in that
+///   manual's own list), and `TremulantNumberKKK` / `SwitchNumberKKK` (organ numbering).
+/// * A divisional lists `StopKKK`, `CouplerKKK`, `TremulantKKK` and `SwitchKKK`, all
+///   positions in its manual's own lists.
+/// * A negative number means off, a positive one on.
+/// * `DivisionalsStoreIntramanualCouplers`, `DivisionalsStoreIntermanualCouplers` and
+///   `DivisionalsStoreTremulants` decide whether a divisional sets the couplers (to its own
+///   manual, or to another) and the tremulants of its manual. A missing key counts as `N`.
+/// * `GeneralsStoreDivisionalCouplers` concerns divisional couplers, which OrganCraft does
+///   not have. `CombinationsStoreNonDisplayedDrawstops` concerns drawstops whose state is
+///   computed from others; OrganCraft sets only what a combination lists, so neither changes
+///   a recall here. The per-drawstop `StoreInGeneral` and `StoreInDivisional` keys are not
+///   read.
+///
+/// # What a recall does with entries that are not listed
+///
+/// An entry that is not listed is **left as it is**, for generals and divisionals alike and
+/// for stops, couplers, tremulants and switches: loading a combination leaves every element
+/// unset, then sets only the listed ones on or off, and recalling it sets only elements that
+/// are set. Verified 2026-12-24 by the lead agent against `GOCombination::LoadCombination`
+/// and `GOCombination::Push` (`src/grandorgue/combinations/model/GOCombination.cpp`);
+/// behaviour only, no code taken.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct OdfCombination {
+    /// 1-based position: the general's number, or the position in the manual's list.
+    pub number: usize,
+    /// `Name` of the section.
+    pub name: String,
+    pub stops: Vec<(String, bool)>,
+    pub couplers: Vec<(String, bool)>,
+    pub tremulants: Vec<(String, bool)>,
+    pub switches: Vec<(String, bool)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OrganDef {
     pub church_name: String,
@@ -286,6 +333,201 @@ pub struct OrganDef {
     pub gain_db: f32,
     /// `[SwitchNNN]` sections. Stops are drawn directly; switch logic is not evaluated.
     pub switch_sections: u32,
+    /// The definition's own generals, in `NumberOfGenerals` order.
+    pub odf_generals: Vec<OdfCombination>,
+    /// The definition's own divisionals, keyed by index into `manuals`.
+    pub odf_divisionals: BTreeMap<usize, Vec<OdfCombination>>,
+    /// Combination entries that could not be resolved and were left out.
+    pub odf_warnings: Vec<String>,
+}
+
+/// Upper bound for any count in a combination, so a broken definition cannot stall a load.
+const MAX_COMBINATION_COUNT: u32 = 999;
+
+/// The key that counts the entries of `kind`.
+fn count_key(kind: &str) -> String {
+    match kind {
+        "Switch" => "NumberOfSwitches".to_owned(),
+        _ => format!("NumberOf{kind}s"),
+    }
+}
+
+/// Reads combination sections and resolves their numbers to section names.
+struct Combinations<'a> {
+    ini: &'a Ini,
+    manuals: &'a [Manual],
+    warnings: Vec<String>,
+}
+
+impl Combinations<'_> {
+    fn count(&self, section: &str, key: &str) -> u32 {
+        self.ini.int(section, key).min(MAX_COMBINATION_COUNT)
+    }
+
+    fn number(&self, section: &str, key: &str) -> Option<i32> {
+        self.ini.get(section, key)?.trim().parse().ok()
+    }
+
+    fn flag(&self, key: &str) -> bool {
+        self.ini
+            .text("Organ", key, "N")
+            .to_ascii_uppercase()
+            .starts_with('Y')
+    }
+
+    fn manual_index(&self, number: i32) -> Option<usize> {
+        let group = format!("Manual{:03}", u32::try_from(number).ok()?);
+        self.manuals
+            .iter()
+            .position(|m| m.group.eq_ignore_ascii_case(&group))
+    }
+
+    fn stop(&self, manual: usize, position: u32) -> Option<String> {
+        let i = position.checked_sub(1)? as usize;
+        Some(self.manuals.get(manual)?.stops.get(i)?.group.clone())
+    }
+
+    /// The section a manual's `CouplerNNN`, `TremulantNNN` or `SwitchNNN` entry names.
+    fn of_manual(&self, manual: usize, kind: &str, position: u32) -> Option<String> {
+        let m = &self.manuals.get(manual)?.group;
+        if position == 0 || position > self.count(m, &count_key(kind)) {
+            return None;
+        }
+        self.existing(kind, self.ini.int(m, &format!("{kind}{position:03}")))
+    }
+
+    fn existing(&self, kind: &str, number: u32) -> Option<String> {
+        let group = format!("{kind}{number:03}");
+        (number > 0 && self.ini.section(&group).is_some()).then_some(group)
+    }
+
+    /// Every section of `kind` the manual lists.
+    fn all_of_manual(&self, manual: usize, kind: &str) -> Vec<String> {
+        let count = self
+            .manuals
+            .get(manual)
+            .map_or(0, |m| self.count(&m.group, &count_key(kind)));
+        (1..=count)
+            .filter_map(|p| self.of_manual(manual, kind, p))
+            .collect()
+    }
+
+    /// Entry `k` of a general (`manual` is `None`) or of the divisional of `manual`, as the
+    /// section it names and whether it is on.
+    fn entry(
+        &self,
+        section: &str,
+        kind: &str,
+        k: u32,
+        manual: Option<usize>,
+    ) -> Option<(String, bool)> {
+        let n = match manual {
+            Some(_) => self.number(section, &format!("{kind}{k:03}"))?,
+            None => self.number(section, &format!("{kind}Number{k:03}"))?,
+        };
+        let position = n.unsigned_abs();
+        let manual = match manual {
+            Some(m) => Some(m),
+            None if kind == "Stop" || kind == "Coupler" => {
+                let number = self.number(section, &format!("{kind}Manual{k:03}"))?;
+                Some(self.manual_index(number)?)
+            }
+            None => None,
+        };
+        let group = match (kind, manual) {
+            ("Stop", Some(m)) => self.stop(m, position),
+            (_, Some(m)) => self.of_manual(m, kind, position),
+            (_, None) => {
+                let count = self.count("Organ", &count_key(kind));
+                (position <= count)
+                    .then(|| self.existing(kind, position))
+                    .flatten()
+            }
+        }?;
+        Some((group, n > 0))
+    }
+
+    fn entries(&mut self, section: &str, kind: &str, manual: Option<usize>) -> Vec<(String, bool)> {
+        let mut out = Vec::new();
+        for k in 1..=self.count(section, &count_key(kind)) {
+            match self.entry(section, kind, k, manual) {
+                Some(e) => out.push(e),
+                None => self.warnings.push(format!(
+                    "[{section}] {} entry {k} names nothing this organ has; left out",
+                    kind.to_ascii_lowercase()
+                )),
+            }
+        }
+        out
+    }
+
+    fn read(
+        &mut self,
+        section: &str,
+        number: usize,
+        manual: Option<usize>,
+    ) -> Option<OdfCombination> {
+        if self.ini.section(section).is_none() {
+            self.warnings
+                .push(format!("[{section}] is listed but missing; left out"));
+            return None;
+        }
+        Some(OdfCombination {
+            number,
+            name: self.ini.text(section, "Name", &number.to_string()),
+            stops: self.entries(section, "Stop", manual),
+            couplers: self.entries(section, "Coupler", manual),
+            tremulants: self.entries(section, "Tremulant", manual),
+            switches: self.entries(section, "Switch", manual),
+        })
+    }
+
+    fn generals(&mut self) -> Vec<OdfCombination> {
+        (1..=self.count("Organ", "NumberOfGenerals"))
+            .filter_map(|i| self.read(&format!("General{i:03}"), i as usize, None))
+            .collect()
+    }
+
+    fn divisionals(&mut self) -> BTreeMap<usize, Vec<OdfCombination>> {
+        let intra = self.flag("DivisionalsStoreIntramanualCouplers");
+        let inter = self.flag("DivisionalsStoreIntermanualCouplers");
+        let tremulants = self.flag("DivisionalsStoreTremulants");
+        let mut out = BTreeMap::new();
+        for mi in 0..self.manuals.len() {
+            let group = self.manuals[mi].group.clone();
+            // The couplers and tremulants a divisional of this manual does not store.
+            let kept: Vec<String> = self
+                .all_of_manual(mi, "Coupler")
+                .into_iter()
+                .filter(|c| {
+                    let same = i32::try_from(self.ini.int(c, "DestinationManual"))
+                        .ok()
+                        .and_then(|n| self.manual_index(n))
+                        == Some(mi);
+                    !(if same { intra } else { inter })
+                })
+                .chain(
+                    self.all_of_manual(mi, "Tremulant")
+                        .into_iter()
+                        .filter(|_| !tremulants),
+                )
+                .collect();
+            let mut list = Vec::new();
+            for i in 1..=self.count(&group, "NumberOfDivisionals") {
+                let n = self.ini.int(&group, &format!("Divisional{i:03}"));
+                let section = format!("Divisional{n:03}");
+                if let Some(mut d) = self.read(&section, i as usize, Some(mi)) {
+                    d.couplers.retain(|(g, _)| !kept.contains(g));
+                    d.tremulants.retain(|(g, _)| !kept.contains(g));
+                    list.push(d);
+                }
+            }
+            if !list.is_empty() {
+                out.insert(mi, list);
+            }
+        }
+        out
+    }
 }
 
 fn db_to_gain(db: f32) -> f32 {
@@ -661,7 +903,18 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
                 .starts_with('Y')
         })
         .collect();
+    let mut combinations = Combinations {
+        ini: &ini,
+        manuals: &manuals,
+        warnings: Vec::new(),
+    };
+    let odf_generals = combinations.generals();
+    let odf_divisionals = combinations.divisionals();
+    let odf_warnings = combinations.warnings;
     Ok(OrganDef {
+        odf_generals,
+        odf_divisionals,
+        odf_warnings,
         stop_details,
         windchests,
         enclosure_min_percent,
@@ -838,6 +1091,103 @@ Pipe002=Sub\\025-C#.wav\nPipe003=Sub\\026-D.wav\n\
             ),
             ("Man/Ped", 0, 1, -12, false)
         );
+    }
+
+    /// Pedal (manual 000) and one manual, two generals and one divisional. Laid out like the
+    /// generals of a real set, trailing spaces included.
+    const COMBINATIONS: &str = "[Organ]\nNumberOfManuals=1\nHasPedals=Y\nNumberOfGenerals=2\n\
+NumberOfTremulants=1\nDivisionalsStoreTremulants=N\nDivisionalsStoreIntermanualCouplers=Y\n\
+[Manual000]\nNumberOfStops=2\nStop001=001\nStop002=002\nNumberOfCouplers=1\nCoupler001=001\n\
+[Manual001]\nNumberOfStops=2\nStop001=101\nStop002=102\nNumberOfTremulants=1\nTremulant001=001\n\
+NumberOfCouplers=1\nCoupler001=002\nNumberOfDivisionals=1\nDivisional001=005\n\
+[Stop001]\n[Stop002]\n[Stop101]\n[Stop102]\n[Tremulant001]\n\
+[Coupler001]\nDestinationManual=001\n[Coupler002]\nDestinationManual=001\n\
+[General001]\nName=Soft\nNumberOfStops=3\n; PEDAL\n\
+StopManual001=000 \nStopNumber001=-001\nStopManual002=000\nStopNumber002=002 \n\
+StopManual003=001 \nStopNumber003=001\n\
+NumberOfCouplers=1\nCouplerManual001=000\nCouplerNumber001=001\n\
+NumberOfTremulants=1\nTremulantNumber001=-001\n\
+[General002]\nName=Broken\nNumberOfStops=2\n\
+StopManual001=001\nStopNumber001=009\nStopManual002=001\nStopNumber002=002\n\
+[Divisional005]\nName=D1\nNumberOfStops=2\nStop001=-001\nStop002=002\n\
+NumberOfTremulants=1\nTremulant001=001\nNumberOfCouplers=1\nCoupler001=001\n";
+
+    fn on(list: &[(&str, bool)]) -> Vec<(String, bool)> {
+        list.iter().map(|(g, v)| ((*g).to_owned(), *v)).collect()
+    }
+
+    #[test]
+    fn generals_resolve_signed_numbers_to_section_names() {
+        let org = parse_odf_text(COMBINATIONS).unwrap();
+        let soft = &org.odf_generals[0];
+        assert_eq!((soft.number, soft.name.as_str()), (1, "Soft"));
+        assert_eq!(
+            soft.stops,
+            on(&[("Stop001", false), ("Stop002", true), ("Stop101", true)])
+        );
+        assert_eq!(soft.couplers, on(&[("Coupler001", true)]));
+        assert_eq!(soft.tremulants, on(&[("Tremulant001", false)]));
+        assert!(soft.switches.is_empty());
+    }
+
+    #[test]
+    fn a_number_the_organ_does_not_have_is_left_out_with_a_warning() {
+        let org = parse_odf_text(COMBINATIONS).unwrap();
+        assert_eq!(org.odf_generals[1].stops, on(&[("Stop102", true)]));
+        assert_eq!(org.odf_warnings.len(), 1, "{:?}", org.odf_warnings);
+        assert!(org.odf_warnings[0].contains("General002"));
+    }
+
+    #[test]
+    fn divisionals_are_manual_local_and_obey_the_store_flags() {
+        let org = parse_odf_text(COMBINATIONS).unwrap();
+        let d = &org.odf_divisionals[&1][0];
+        assert_eq!((d.number, d.name.as_str()), (1, "D1"));
+        assert_eq!(d.stops, on(&[("Stop101", false), ("Stop102", true)]));
+        // The coupler to its own manual is not stored (no intramanual flag), nor is the
+        // tremulant.
+        assert!(d.couplers.is_empty() && d.tremulants.is_empty());
+        let stored = parse_odf_text(
+            &COMBINATIONS
+                .replace("StoreTremulants=N", "StoreTremulants=Y")
+                .replace(
+                    "[Organ]\n",
+                    "[Organ]\nDivisionalsStoreIntramanualCouplers=Y\n",
+                ),
+        )
+        .unwrap();
+        let d = &stored.odf_divisionals[&1][0];
+        assert_eq!(d.couplers, on(&[("Coupler002", true)]));
+        assert_eq!(d.tremulants, on(&[("Tremulant001", true)]));
+    }
+
+    #[test]
+    fn switch_entries_are_read_with_organ_and_manual_numbering() {
+        let text = COMBINATIONS
+            .replace("[Organ]\n", "[Organ]\nNumberOfSwitches=2\n")
+            .replace(
+                "[Manual001]\n",
+                "[Manual001]\nNumberOfSwitches=1\nSwitch001=002\n",
+            )
+            .replace(
+                "Name=Soft\n",
+                "Name=Soft\nNumberOfSwitches=1\nSwitchNumber001=001\n",
+            )
+            .replace("Name=D1\n", "Name=D1\nNumberOfSwitches=1\nSwitch001=-001\n")
+            + "[Switch001]\n[Switch002]\n";
+        let org = parse_odf_text(&text).unwrap();
+        assert_eq!(org.odf_generals[0].switches, on(&[("Switch001", true)]));
+        let d = &org.odf_divisionals[&1][0];
+        assert_eq!(d.switches, on(&[("Switch002", false)]));
+    }
+
+    #[test]
+    fn a_missing_combination_section_keeps_the_other_numbers() {
+        let text = COMBINATIONS.replace("[General001]", "[NotAGeneral]");
+        let org = parse_odf_text(&text).unwrap();
+        assert_eq!(org.odf_generals.len(), 1);
+        assert_eq!(org.odf_generals[0].number, 2);
+        assert!(org.odf_warnings.iter().any(|w| w.contains("General001")));
     }
 
     #[test]

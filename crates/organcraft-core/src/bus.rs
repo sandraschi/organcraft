@@ -96,6 +96,7 @@ const OPEN_WORLD: &[&str] = &[
 
 /// Commands that can delete or overwrite (see [`CommandSpec::destructive`]).
 const DESTRUCTIVE: &[&str] = &[
+    "combo.load_odf",
     "midi.delete",
     "sampleset.remove",
     "midi.map_clear",
@@ -120,6 +121,7 @@ const READ_ONLY: &[&str] = &[
     "package.organs",
     "organ.console",
     "combo.list",
+    "combo.odf_list",
     "audio.devices",
     "midi.map_list",
     "midi.monitor",
@@ -284,6 +286,8 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "combo.stepper_next", label: "Advance to the next stepper registration cue.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.stepper_prev", label: "Step back to the previous stepper registration cue.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.odf_list", label: "The generals and divisionals the organ definition itself ships, by name.", needs_organ: true, params: &[] },
+    CommandSpec { id: "combo.load_odf", label: "Replace the saved generals and divisionals with the organ definition's own. The bank file is backed up first; the stepper stays.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.general_cancel", label: "Clear every drawn stop, coupler, and tremulant (General Cancel).", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.undo", label: "Undo the last registration change.", needs_organ: true, params: &[] },
     CommandSpec { id: "combo.redo", label: "Redo a previously undone registration change.", needs_organ: true, params: &[] },
@@ -735,6 +739,10 @@ pub struct Session {
     voice_available: Option<(bool, std::time::Instant)>,
     /// Saved combinations (generals, divisionals, stepper) for the loaded organ.
     combos: Option<crate::combinations::CombinationBank>,
+    /// The combinations the loaded organ's definition ships.
+    odf_combos: crate::combinations::OdfBank,
+    /// Folder of the bank files (tests); None: `CombinationBank::default_path`.
+    combos_dir: Option<PathBuf>,
     /// Registration undo/redo history for the loaded organ.
     undo: crate::combinations::UndoStack,
 }
@@ -815,6 +823,143 @@ impl Session {
             engine: Some(engine),
             ..Self::default()
         }
+    }
+
+    /// Keep the combination bank files in `dir` (tests).
+    pub fn with_combinations_dir(mut self, dir: PathBuf) -> Self {
+        self.combos_dir = Some(dir);
+        self
+    }
+
+    fn combos_path(&self, organ_id: &str) -> PathBuf {
+        match &self.combos_dir {
+            Some(dir) => crate::combinations::CombinationBank::path_in(dir, organ_id),
+            None => crate::combinations::CombinationBank::default_path(organ_id),
+        }
+    }
+
+    /// Take up the bank of a freshly loaded organ. Without a bank file, one is made from the
+    /// definition's own combinations, if it has any. An existing file is never written here.
+    /// Returns what the person should be told.
+    fn load_combinations(
+        &mut self,
+        organ_id: &str,
+        odf: crate::combinations::OdfBank,
+    ) -> Vec<String> {
+        let path = self.combos_path(organ_id);
+        // When in doubt whether the file exists, leave it alone.
+        let exists = path.try_exists().unwrap_or(true);
+        let mut bank = crate::combinations::CombinationBank::load_or_new(&path, organ_id);
+        let mut problems = odf.warnings.clone();
+        if !exists && !odf.is_empty() {
+            bank.replace_from_odf(&odf);
+            if let Err(e) = bank.save(&path) {
+                problems.push(format!(
+                    "the organ's combinations could not be saved to {}: {e}",
+                    path.display()
+                ));
+            }
+        }
+        self.combos = Some(bank);
+        self.odf_combos = odf;
+        self.undo.clear();
+        problems
+    }
+
+    /// Names of the general slots that still hold what the organ definition put there.
+    pub fn odf_general_names(&self) -> std::collections::BTreeMap<usize, String> {
+        let Some(bank) = &self.combos else {
+            return Default::default();
+        };
+        self.odf_combos
+            .generals
+            .iter()
+            .filter(|p| !p.is_empty() && bank.recall_general(p.slot) == Some(&p.registration))
+            .map(|p| (p.slot, p.name.clone()))
+            .collect()
+    }
+
+    /// Whether the loaded organ's definition ships a general or divisional that turns
+    /// something on.
+    pub fn has_odf_combinations(&self) -> bool {
+        !self.odf_combos.is_empty()
+    }
+
+    fn combo_odf_list(&self) -> Result<Value, CoreError> {
+        if self.combos.is_none() {
+            return Err(bad(
+                "no organ is loaded in this session; run organ.load first",
+            ));
+        }
+        let entry = |p: &crate::combinations::OdfPiston| {
+            json!({
+                "slot": p.slot,
+                "name": p.name,
+                "stops": p.registration.stops,
+                "couplers": p.registration.couplers,
+                "tremulants": p.registration.tremulants,
+                "switches": p.registration.switches,
+                "governs": p.registration.governs,
+                "empty": p.is_empty(),
+            })
+        };
+        let odf = &self.odf_combos;
+        let divisionals: Vec<Value> = odf
+            .divisionals
+            .iter()
+            .flat_map(|(manual, list)| {
+                list.iter().map(move |p| {
+                    let mut v = entry(p);
+                    v["manual"] = json!(manual);
+                    v
+                })
+            })
+            .collect();
+        Ok(json!({
+            "generals": odf.generals.iter().map(entry).collect::<Vec<_>>(),
+            "divisionals": divisionals,
+            "warnings": odf.warnings,
+        }))
+    }
+
+    fn combo_load_odf(&mut self) -> Result<Value, CoreError> {
+        let Some(current) = &self.combos else {
+            return Err(bad(
+                "no organ is loaded in this session; run organ.load first",
+            ));
+        };
+        if self.odf_combos.is_empty() {
+            return Err(bad(
+                "this organ's definition has no generals or divisionals of its own",
+            ));
+        }
+        let mut bank = current.clone();
+        bank.replace_from_odf(&self.odf_combos);
+        let path = self.combos_path(&bank.organ_id);
+        let backup = if path
+            .try_exists()
+            .map_err(|e| bad(format!("cannot look at {}: {e}", path.display())))?
+        {
+            Some(
+                crate::combinations::CombinationBank::backup(&path).map_err(|e| {
+                    bad(format!(
+                        "nothing changed: the bank could not be backed up: {e}"
+                    ))
+                })?,
+            )
+        } else {
+            None
+        };
+        bank.save(&path)
+            .map_err(|e| bad(format!("the bank could not be saved: {e}")))?;
+        self.combos = Some(bank);
+        Ok(json!({
+            "generals": self.odf_combos.general_count(),
+            "divisionals": self.odf_combos.divisional_count(),
+            "saved": path,
+            "backup": backup,
+            "warnings": self.odf_combos.warnings,
+        }))
     }
 
     /// Read and save per-input MIDI routes at `path` while no engine runs (tests).
@@ -1060,18 +1205,16 @@ impl Session {
             .engine
             .as_mut()
             .ok_or_else(|| CoreError::Audio("no audio engine is running".into()))?;
-        let report = e.install(organ);
+        let mut report = e.install(organ);
+        let odf = e.odf_bank();
         let organ_id = if report.church_name.is_empty() {
             path.display().to_string()
         } else {
             report.church_name.clone()
         };
-        let combo_path = crate::combinations::CombinationBank::default_path(&organ_id);
-        self.combos = Some(crate::combinations::CombinationBank::load_or_new(
-            &combo_path,
-            &organ_id,
-        ));
-        self.undo.clear();
+        report
+            .problems
+            .extend(self.load_combinations(&organ_id, odf));
         self.last_load = Some((path, report.clone()));
         Ok(report)
     }
@@ -1159,19 +1302,18 @@ impl Session {
                     return Err(bad(format!("no such file: {}", path.display())));
                 }
                 let e = self.start_engine()?;
-                let report = e.load(&path)?;
+                let mut report = e.load(&path)?;
+                let odf = e.odf_bank();
                 let organ_id = if report.church_name.is_empty() {
                     path.display().to_string()
                 } else {
                     report.church_name.clone()
                 };
-                let combo_path = crate::combinations::CombinationBank::default_path(&organ_id);
+                report
+                    .problems
+                    .extend(self.load_combinations(&organ_id, odf));
+                let e = self.organ()?;
                 let out = json!({ "loaded": &report, "console": console(e), "status": e.status() });
-                self.combos = Some(crate::combinations::CombinationBank::load_or_new(
-                    &combo_path,
-                    &organ_id,
-                ));
-                self.undo.clear();
                 self.last_load = Some((path, report));
                 Ok(out)
             }
@@ -1369,6 +1511,8 @@ impl Session {
                     "can_redo": self.undo.can_redo(),
                 }))
             }
+            "combo.odf_list" => self.combo_odf_list(),
+            "combo.load_odf" => self.combo_load_odf(),
             "combo.store" => {
                 let reg = self.organ()?.registration();
                 let kind = p_str(p, "kind")?;
@@ -1393,7 +1537,10 @@ impl Session {
                     "stepper" => bank.store_stepper(slot, reg),
                     _ => return Err(bad("'kind' must be general, divisional, or stepper")),
                 };
-                let save_path = crate::combinations::CombinationBank::default_path(&bank.organ_id);
+                let save_path = match &self.combos_dir {
+                    Some(dir) => crate::combinations::CombinationBank::path_in(dir, &bank.organ_id),
+                    None => crate::combinations::CombinationBank::default_path(&bank.organ_id),
+                };
                 let _ = bank.save(&save_path);
                 Ok(json!({ "kind": kind, "slot": stored_slot, "saved": save_path }))
             }
@@ -2394,6 +2541,10 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bus_combination_tests.rs"]
+mod combination_tests;
 
 #[cfg(test)]
 mod tests {

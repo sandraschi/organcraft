@@ -1108,6 +1108,39 @@ mod alloc_tests {
         COUNT.with(|c| c.replace(None)).unwrap_or(0)
     }
 
+    /// Generals that set console switches, one stating the whole registration and one only
+    /// what it governs.
+    #[test]
+    fn program_change_that_moves_switches_does_not_allocate() {
+        use organcraft_core::combinations::{CombinationBank, Registration};
+        let path = crate::engine::tests::synthetic_organ_with("noalloc-sw", true);
+        let mut e = ClapOrganEngine::new(48_000.0);
+        e.activate(48_000.0);
+        e.load_organ_path(&path).unwrap();
+        let mut bank = CombinationBank::new("noalloc");
+        let whole = Registration {
+            switches: Some(Vec::new()),
+            ..Registration::default()
+        };
+        let partial = Registration {
+            stops: vec!["Stop001".into()],
+            switches: Some(vec!["Switch001".into(), "Switch002".into()]),
+            governs: vec!["Stop001".into(), "Switch001".into(), "Switch002".into()],
+            ..Registration::default()
+        };
+        bank.store_general(0, whole).unwrap();
+        bank.store_general(1, partial).unwrap();
+        e.set_combos(bank);
+        let run = |e: &mut ClapOrganEngine| {
+            for p in [1u8, 2, 1, 2] {
+                e.program_change(p);
+            }
+        };
+        run(&mut e);
+        let n = allocations(|| run(&mut e));
+        assert_eq!(n, 0, "{n} allocations recalling switches");
+    }
+
     #[test]
     fn program_change_and_the_registration_parameter_do_not_allocate() {
         let path = crate::engine::tests::synthetic_organ("noalloc");
