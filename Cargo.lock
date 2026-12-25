@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "craft-kanban"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "dejavu",
  "egui",
@@ -3187,11 +3187,11 @@ dependencies = [
 
 [[package]]
 name = "organcraft-ai"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "organcraft-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "craft-kanban",
  "eframe",
@@ -3208,7 +3208,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-capture"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3217,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-clap"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap-sys",
  "egui",
@@ -3234,7 +3234,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "acorde",
  "acorde-render-svg",
@@ -3258,14 +3258,14 @@ dependencies = [
 
 [[package]]
 name = "organcraft-dsp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rustfft",
 ]
 
 [[package]]
 name = "organcraft-mcp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "organcraft-core",
@@ -3274,7 +3274,7 @@ dependencies = [
 
 [[package]]
 name = "organcraft-odf"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "thiserror 1.0.69",

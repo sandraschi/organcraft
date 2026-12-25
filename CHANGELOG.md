@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-25
 
 - 2026-12-24 Combinations from the organ definition. An organ without a saved bank gets the definition's generals and divisionals; an existing bank file is never touched by loading. A recall sets only what such a combination lists; placeholders that turn nothing on take no piston. Registration > Restore the Organ's Own Combinations asks, backs the file up and replaces generals and divisionals. New commands `combo.odf_list`, `combo.load_odf`; 116 commands. Stored registrations now include console switches; older bank files leave the switches alone as before. Moving a switch no longer allocates memory (a Program Change can do it on the audio thread). Tested with test definitions and a headless console, not by ear.
+
+- 2026-12-24 A full tutti renders on several cores. Pitea Extended with every stop and coupler (936 voices) was slower than real time on one core while Goliath was busy (5 s of audio in 4.0 to 6.3 s). The renderer now keeps the voices in up to four parts (half the cores, at least one), each a `Sampler`; above 128 voices sounding, worker threads started with the engine mix parts, and the audio thread mixes any part no worker has claimed, so it is never slower than one core. It never waits on a lock and allocates nothing (the plug-in's counting-allocator test passes). Parts are added in a fixed order, so the sound does not depend on which thread mixed what; against one part it differs only by rounding (test: 300 voices, one part and four, within 1e-5 of the peak). A held pipe with its swell box open takes a shorter inner loop, and the interpolation reads its four neighbours with one bounds check; both give bit-identical samples (tests). Measured under the same load, back to back: 4.02 s on one core, 2.80 s with the pool. `ORGANCRAFT_VOICE_PARTS=1` turns the workers off.
 
 - 2026-12-24 MIDI inputs. The MIDI page has a monitor (the last 32 messages with what each does; Pause, Clear) and per-input channel routing (a channel of one input to a manual, to the plan, or ignored; saved by input name in `midi_inputs.json`). The window looks for inputs plugged in or out every 2 s, names them in the status bar, and releases all keys when one goes. New commands `midi.monitor`, `midi.inputs`, `midi.route`; 114 commands. Tests feed messages to a headless console; nothing was tried with a real MIDI device or a hot plug.
 
@@ -44,8 +46,6 @@ Changes since v0.3.0 (commit subjects, newest first):
 - fix(core): draw switch-wired stops with their own switch
 
 ## [Unreleased]
-
-- 2026-12-24 A full tutti renders on several cores. Pitea Extended with every stop and coupler (936 voices) was slower than real time on one core while Goliath was busy (5 s of audio in 4.0 to 6.3 s). The renderer now keeps the voices in up to four parts (half the cores, at least one), each a `Sampler`; above 128 voices sounding, worker threads started with the engine mix parts, and the audio thread mixes any part no worker has claimed, so it is never slower than one core. It never waits on a lock and allocates nothing (the plug-in's counting-allocator test passes). Parts are added in a fixed order, so the sound does not depend on which thread mixed what; against one part it differs only by rounding (test: 300 voices, one part and four, within 1e-5 of the peak). A held pipe with its swell box open takes a shorter inner loop, and the interpolation reads its four neighbours with one bounds check; both give bit-identical samples (tests). Measured under the same load, back to back: 4.02 s on one core, 2.80 s with the pool. `ORGANCRAFT_VOICE_PARTS=1` turns the workers off.
 
 - 2026-12-14 The DIY pedalboard gets a build manifest (`hardware/pedalboard/pack.toml`, `build.toml`, `assemblies/*.toml`): six assemblies (frame, keys, pivot, sensing, controller, firmware) with every part's quantity, process and source file, for MakerCraft's `build show`. Status `design`. Checked with MakerCraft: all eleven STL sources, both DXFs and the firmware crate are found, and the printed parts add up to the 184 of the cut list. Data only; no code change.
 
