@@ -73,6 +73,10 @@ fn action_button(
         _ if a.needs_organ && !app.organ_loaded() => (false, "Load an organ first."),
         Action::Undo => (can_undo, "No stop change to undo."),
         Action::Redo => (can_redo, "Nothing undone to redo."),
+        Action::RestoreCombinations => (
+            app.session.has_odf_combinations(),
+            "This organ's definition has no combinations of its own.",
+        ),
         _ => (true, ""),
     };
     let resp = ui
@@ -588,10 +592,32 @@ pub(crate) fn dialogs(
                 ui.set_width(460.0);
                 help::about(ui, skin);
             }
+            Dialog::RestoreCombinations => {
+                ui.set_width(460.0);
+                ui.label(
+                    RichText::new("Restore the organ's own combinations?")
+                        .size(20.0)
+                        .color(skin.text),
+                );
+                ui.label(
+                    "All saved generals and divisionals of this organ are replaced by those in \
+                     its definition. The stepper stays. The saved file is backed up first.",
+                );
+                ui.add_space(8.0);
+                if ui.button("Restore").clicked() {
+                    app.dialog = None;
+                    app.exec("combo.load_odf", &serde_json::json!({}));
+                }
+            }
         }
         if dialog != Dialog::Palette {
             ui.add_space(8.0);
-            if ui.button("Close").clicked() {
+            let close = if dialog == Dialog::RestoreCombinations {
+                "Cancel"
+            } else {
+                "Close"
+            };
+            if ui.button(close).clicked() {
                 app.dialog = None;
             }
         }

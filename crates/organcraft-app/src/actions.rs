@@ -22,6 +22,7 @@ pub(crate) enum Action {
     RetireAllStops,
     CouplersOff,
     TremulantsOff,
+    RestoreCombinations,
     Panic,
     TestNote,
     VolumeUp,
@@ -221,6 +222,15 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     )
     .cmd("tremulant.set")
     .organ(),
+    a(
+        Action::RestoreCombinations,
+        "Registration",
+        "Restore the Organ's Own Combinations...",
+        None,
+    )
+    .cmd("combo.load_odf")
+    .organ()
+    .sep(),
     a(
         Action::Panic,
         "Play",

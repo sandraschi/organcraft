@@ -82,6 +82,45 @@ fn clicking_knobs_and_buttons_asks_for_the_matching_action() {
 }
 
 #[test]
+fn a_general_from_the_organ_definition_says_its_name_on_hover() {
+    let mut snap = demo();
+    snap.generals_set = vec![0];
+    snap.general_names.insert(0, "Full Organ".into());
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1500.0, 900.0))
+        .build_ui_state(
+            move |ui, acts: &mut Vec<Act>| {
+                console(ui, &SKINS[0], &snap, acts);
+            },
+            Vec::new(),
+        );
+    h.run();
+    h.get_by_label("G1*").hover();
+    h.run_steps(30);
+    h.get_by_label("Recall General 1: \"Full Organ\" from the organ definition");
+}
+
+#[test]
+fn restoring_the_organs_combinations_asks_first() {
+    let mut h = app_harness();
+    h.state_mut().dialog = Some(Dialog::RestoreCombinations);
+    h.run();
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().dialog, None);
+    assert!(h.state().error.is_none(), "cancel runs nothing");
+
+    h.state_mut().dialog = Some(Dialog::RestoreCombinations);
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    assert_eq!(h.state().dialog, None);
+    // No organ here, so the command it ran says so.
+    let error = h.state().error.clone().unwrap_or_default();
+    assert!(error.contains("organ.load"), "{error}");
+}
+
+#[test]
 fn knob_faces_split_long_names_and_footages() {
     assert_eq!(knob_lines("Principal 8"), ["Principal", "8"]);
     assert_eq!(

@@ -97,6 +97,8 @@ pub(crate) enum Dialog {
     Shortcuts,
     Licenses,
     About,
+    /// Asks before `combo.load_odf`.
+    RestoreCombinations,
 }
 
 /// Saved in `%LOCALAPPDATA%\organcraft\ui.json`. Missing fields take their defaults, so a file
@@ -619,6 +621,7 @@ impl OrganCraftApp {
                 keys_down: e.keys_down(),
                 setter_active,
                 generals_set,
+                general_names: self.session.odf_general_names(),
                 stepper_index,
                 stepper_count,
                 can_undo,
@@ -751,6 +754,7 @@ impl OrganCraftApp {
             Action::Redo => {
                 self.exec("combo.redo", &json!({}));
             }
+            Action::RestoreCombinations => self.dialog = Some(Dialog::RestoreCombinations),
             Action::Panic => {
                 self.timed.clear();
                 // The player would press the next keys right away; stop it first.
