@@ -179,6 +179,14 @@ release each key when the terminal says so. You get the recording and a timing f
 - `combo.list`, `combo.store`, `combo.recall`, `combo.stepper_next`, `combo.stepper_prev`,
   `combo.general_cancel`, `combo.undo`, and `combo.redo` manage per-organ generals, divisionals,
   stepper cues, and 64-step registration undo/redo (persisted under `%LOCALAPPDATA%\organcraft\combinations\`).
+- Many sample sets ship their own generals and divisionals. The first time such an organ loads
+  (no saved combinations yet) they are put on the pistons; hover over a General to see its name.
+  They set only the stops, couplers, tremulants and switches the set's maker listed and leave
+  everything else as it is. Pistons that turn nothing on stay empty, and your own saved
+  combinations are never overwritten by loading an organ. Registration > Restore the Organ's Own
+  Combinations (or `combo.load_odf`) puts the set's back, replacing all saved generals and
+  divisionals of that organ after making a backup copy of the file. `combo.odf_list` lists them.
+  The window has buttons for generals 1 to 10 only; divisionals are reached with `combo.recall`.
 
 ### Keyboards, pedalboards and swell pedals
 
@@ -291,8 +299,8 @@ REAPER, SoundCraft, and `clap-validator`.
 OrganCraft is an early alpha. Built and working is listed under Functions; every feature with its
 status is in docs/FEATURES.md. Not built yet:
 
-- Combinations read from the organ definition, and recorded (wave) tremulants; the tremulant is
-  synthesised today.
+- Piston buttons for divisionals, and recorded (wave) tremulants; the tremulant is synthesised
+  today.
 - Photographic consoles from a set's own images.
 - Theatre organ extras (second touch, traps), a tonewheel demo programme and vibrato, the
   orchestrion.

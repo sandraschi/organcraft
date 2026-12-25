@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-24 Combinations from the organ definition. An organ without a saved bank gets the definition's generals and divisionals; an existing bank file is never touched by loading. A recall sets only what such a combination lists; placeholders that turn nothing on take no piston. Registration > Restore the Organ's Own Combinations asks, backs the file up and replaces generals and divisionals. New commands `combo.odf_list`, `combo.load_odf`; 116 commands. Stored registrations now include console switches; older bank files leave the switches alone as before. Moving a switch no longer allocates memory (a Program Change can do it on the audio thread). Tested with test definitions and a headless console, not by ear.
+
 - 2026-12-24 MIDI inputs. The MIDI page has a monitor (the last 32 messages with what each does; Pause, Clear) and per-input channel routing (a channel of one input to a manual, to the plan, or ignored; saved by input name in `midi_inputs.json`). The window looks for inputs plugged in or out every 2 s, names them in the status bar, and releases all keys when one goes. New commands `midi.monitor`, `midi.inputs`, `midi.route`; 114 commands. Tests feed messages to a headless console; nothing was tried with a real MIDI device or a hot plug.
 
 ## 0.4.0 - 2026-12-14
