@@ -34,7 +34,7 @@ Light skin, and the first start with no organ installed: the built-in tonewheel 
 - **Knows the organ**: the set's photographs, stop list and history; nine skills on
   registration, repertoire, building and theatre organs; an assistant with personas, Johann
   Sebastian in Baroque German among them, that can also read its answers aloud.
-- **Works with agents**: 114 commands for the CLI, MCP clients and the assistant, in a headless
+- **Works with agents**: 116 commands for the CLI, MCP clients and the assistant, in a headless
   session or in the open window, which agents can also navigate and photograph (`ui.*`).
 - **Runs in a DAW (CLAP 1.2.2)**: `organcraft-clap` builds `organcraft_clap.dll`; copied into a CLAP folder as `OrganCraft.clap` (`dev.sandraschi.organcraft`) it is a stereo instrument running the app's own organ engine: couplers, switches and tremulants of the set, stop changes that reach held keys, 16 automatable parameters (Registration among them), Program Change for generals, and its settings saved with the project. On Windows it has an editor: stop jambs with drawknobs, couplers, registrations, swell, or the drawbars of the built-in tonewheel voice when no set is loaded (Ctrl + mouse wheel zooms). A big set loads in the background; the host stays responsive, and an offline render waits for the set. Tested in REAPER 7.86 and SoundCraft 0.21 (suites, and end to end: Bach's Toccata on Piteå played live and rendered) and with clap-validator ([DAW_TESTS](docs/DAW_TESTS.md)); macOS and Linux hosts are untested and get no editor yet.
 - **Will record organs**: a capture workflow for making new sample sets is under way.

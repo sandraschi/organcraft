@@ -16,6 +16,8 @@ pub(crate) struct Snapshot {
     pub keys_down: Vec<Vec<u8>>,
     pub setter_active: bool,
     pub generals_set: Vec<usize>,
+    /// Slots still holding a general of the organ definition, with its name there.
+    pub general_names: std::collections::BTreeMap<usize, String>,
     pub stepper_index: usize,
     pub stepper_count: usize,
     pub can_undo: bool,
@@ -655,6 +657,11 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
                 .add_enabled(snap.setter_active || filled, egui::Button::new(label))
                 .on_hover_text(if snap.setter_active {
                     format!("Store current registration in General {}", slot + 1)
+                } else if let Some(name) = snap.general_names.get(&slot) {
+                    format!(
+                        "Recall General {}: \"{name}\" from the organ definition",
+                        slot + 1
+                    )
                 } else if filled {
                     format!("Recall General {}", slot + 1)
                 } else {

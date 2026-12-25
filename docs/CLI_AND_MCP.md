@@ -1,7 +1,7 @@
 # CLI and MCP
 
-Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 111
-dotted names on 2026-12-13 (`organcraft-mcp commands` lists them) such as `organ.load`,
+Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 116
+dotted names on 2026-12-24 (`organcraft-mcp commands` lists them) such as `organ.load`,
 `stop.set`, `midi.play`, `sheet.export`, `organ.info`, each with JSON parameters and three flags:
 read-only, open-world (reaches beyond this computer) and destructive (can delete or overwrite). The window, the CLI, the MCP server and the chat
 assistant all run the same commands, so anything you can click, an agent can do too, and the
@@ -60,6 +60,10 @@ Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virt
   never overwrites a file. `scripts/screenshots.py` makes the README screenshots with them.
 - **Whole divisions at once:** `stop.set_all`, `coupler.set_all`, `tremulant.set_all` (all with
   undo, `combo.undo` / `combo.redo`).
+- **The set's own combinations:** `combo.odf_list` lists the generals and divisionals of the
+  organ definition (`"empty": true` for a piston that turns nothing on); `combo.load_odf`
+  replaces the saved generals and divisionals with them, after a backup
+  (`<bank>.json.bak-<seconds since 1970>`). The stepper stays.
 - **MIDI inputs:** `midi.monitor {"since": n}` returns what the inputs sent after seq n (poll with
   the last `last_seq`), `midi.inputs` the channel routes, and `midi.route {"port": "...",
   "channel": "1", "to": "Swell"}` sets one (`to`: `plan`, `ignore` or a manual name).
@@ -89,7 +93,7 @@ One MCP tool per command, named like the command with `_` for `.` (`organ.load` 
 `organ_load`), with `readOnlyHint`, `destructiveHint` and `openWorldHint` set from the catalog.
 Open-world: `music.refresh`, `music.download`, `demo.play`, `organs.install_starter` (downloads)
 and `llm.models`, `llm.test`, `speech.say`, `voice.start` (text to a model or voice that may be in
-the cloud). Destructive: `midi.delete`, `sampleset.remove`, `midi.map_clear`, `midi.route`, `combo.store`,
+the cloud). Destructive: `combo.load_odf`, `midi.delete`, `sampleset.remove`, `midi.map_clear`, `midi.route`, `combo.store`,
 `capture.build_odf`, `capture.package`.
 The nine bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
 on); `organcraft_skill_read` returns one for clients without resource support.

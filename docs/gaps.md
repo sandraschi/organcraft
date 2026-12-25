@@ -41,7 +41,7 @@ Milan Digital Audio LLC; OrganCraft is not affiliated with either project.
 | Polyphony limit you set | Through latency and buffer settings | Polyphony management | A fixed pool of 2048 voices |
 | MIDI output (drive lights, other instruments) | MIDI send events | MIDI output | None |
 | The set's own console panels and images | Panels from the organ definition | The set's console screens, several monitors | Drawn console; a photographic console is Planned (Tier 5) |
-| Combinations stored in the organ definition | Read from the ODF | The set's combination system | OrganCraft's own generals, divisionals and stepper; ODF combinations Planned (Tier 5) |
+| Combinations stored in the organ definition | Read from the ODF | The set's combination system | Generals and divisionals are read from the ODF into OrganCraft's bank (2026-12-24); divisionals have no buttons in the window, and the plug-in uses them only once the app or CLI has made the bank |
 | Recorded (wave) tremulants | Wave tremulants | Yes | Synthesised tremulant; wave tremulants Planned (Tier 5) |
 | Wind model | Basic | Detailed wind supply model | First order (Partial) |
 | ASIO, JACK | JACK on Linux; WDM/KS and WASAPI on Windows | ASIO | The system's default shared device (cpal) |
@@ -67,7 +67,7 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 | Gap | Status in FEATURES |
 |---|---|
 | Recorded wave tremulants | Planned (synthesised tremulant is Partial) |
-| Combinations defined in the ODF | Planned (OrganCraft's own generals, divisionals and stepper work) |
+| Combinations defined in the ODF | Partly done 2026-12-24. An organ without a bank file gets one filled from the definition's generals and divisionals; `combo.load_odf` (Registration menu, after a question and a backup) restores them; `combo.odf_list` lists them. A recall sets what the combination lists and leaves the rest. Not done: piston buttons for divisionals and for generals above 10; the plug-in does not read them itself; `StoreInGeneral` / `StoreInDivisional` are not read; General Cancel does not clear console switches. Tested with test definitions and a headless console, and the parser once on the Bureå set, whose ten generals are all placeholders that turn nothing on. Not tried: a real set with a drawn general, or by ear. |
 | Photographic console from the set's images | Planned |
 | One expression pedal per swell box | Done 2026-12-14: the MIDI page has a Learn button for every swell box of the loaded organ, named as in the set (the engine had per-box bindings already; the page offered only two fixed buttons). |
 | MIDI learn monitor, per-input channel mapping, hot-plugged inputs | Built 2026-12-24: monitor on the MIDI page and `midi.monitor`; per-input routes (`midi.inputs`, `midi.route`); the window polls the input list every 2 s and releases all keys when an input goes. Not verified on hardware: no real device was played, plugged in or unplugged, and the monitor and routes were never seen with a real input (tests feed messages to the console). Limits: two inputs of the same name share routes; the poll is only in the window (headless sessions use `midi.rescan`); the plug-in has no per-input routing (the host delivers its MIDI); macOS and Linux hot-plug untried. |
