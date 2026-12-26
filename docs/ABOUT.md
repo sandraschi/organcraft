@@ -26,10 +26,10 @@ OrganCraft adds things none of them puts together:
   pieces with registrations, an arranger that puts any MIDI file on the manuals and pedal, and
   sheet music with a cursor that follows the playing.
 - **The organ itself.** An Organ page with the set's photographs, history and stop list; skills
-  on registration, repertoire, organ building, theatre organs and Hammonds; personas, from a
+  on registration, repertoire, organ building, theatre and tonewheel organs; personas, from a
   Baroque-German Johann Sebastian to a 1920s theatre organist.
-- **Beyond church organs.** Theatre organs, Hammond tonewheel organs and Wurlitzers are planned
-  as first-class instruments, not afterthoughts.
+- **Beyond church organs.** A tonewheel organ with drawbars and a rotary speaker is built in.
+  Theatre organs load like any other set; second touch and traps are planned.
 - **Making sample sets.** A recording workflow (microphones, a person or a robot pressing keys,
   analysis) is under way, so an organ that has never been sampled can be.
 

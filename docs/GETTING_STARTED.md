@@ -27,15 +27,15 @@ gate (the same one GitHub CI runs); `just ci` adds the app's smoke test and an M
 
 ## 2. Get an organ
 
-The first time OrganCraft starts, a short welcome takes you through this page in the app:
-your organs, a sound check, the assistant and a tour. Skip leaves it; Help > Welcome and Setup
-brings it back.
+OrganCraft starts with a welcome screen: play at once, get an organ, or hear a piece. Its checkbox
+switches it off; Help > Welcome Screen brings it back. **Help > Setup** takes you through this page
+in the app: your organs, a sound check, the assistant and a tour.
 
 Before any organ is installed, OrganCraft plays its built-in tonewheel organ: the Console shows
 its drawbars and a keyboard you can click, and a MIDI keyboard plays it too.
 
 OrganCraft plays sample sets in the GrandOrgue format (`.organ` files, or `.orgue` packages).
-None is included, but the Welcome and the empty Library offer two free starter organs by Lars
+None is included, but Setup and the empty Library offer two free starter organs by Lars
 Palo (CC BY-SA 2.5), each installed with one click: one `.orgue` download from his server
 (600 MB to 1 GB) with progress and Cancel, then loaded. For more, open **Find Organs (F7)**: free
 sets come first. Lars Palo's Piteå School of

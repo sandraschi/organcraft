@@ -29,7 +29,7 @@ The CLAP plug-in's parameters were already descriptive ("Rotary Fast", "Drawbar 
 | Ollama, LM Studio, OpenAI, DeepSeek, OpenRouter, Anthropic, Gemini | LLM & AI page | Providers the user chooses and pays for; the app calls their APIs. |
 | Mutopia | Music page | Where the bundled free scores come from (attribution). |
 | Lars Palo, familjenpalo.se | Welcome, Library (starter organs) | The maker of the free starter sets: credit and licence. |
-| Hammond, Wurlitzer, Leslie (in questions and history) | chat prompt suggestions, the theatre and tonewheel skill | The instruments users ask about. The skill explains them as history; OrganCraft's own voice is called the tonewheel organ. |
+| Hammond, Wurlitzer, Leslie (in history only) | the text of the theatre and tonewheel skill, `docs/HARDWARE.md` | The instruments users ask about. The skill explains them as history; OrganCraft's own voice is called the tonewheel organ. |
 
 ## Open, for review
 

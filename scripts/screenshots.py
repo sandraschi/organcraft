@@ -41,7 +41,7 @@ def main():
         # A fresh settings folder opens the first-run Welcome over every page; mark it seen.
         os.makedirs(os.path.join(home, "organcraft"), exist_ok=True)
         with open(os.path.join(home, "organcraft", "ui.json"), "w", encoding="utf-8") as f:
-            json.dump({"onboarded": True}, f)
+            json.dump({"onboarded": True, "show_welcome": False}, f)
     env = dict(os.environ, LOCALAPPDATA=home, APPDATA=home, XDG_CONFIG_HOME=home)
     app = subprocess.Popen([a.exe, "--control", str(a.port)], env=env)
     try:

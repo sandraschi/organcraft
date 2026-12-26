@@ -8,10 +8,8 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 
 | Gap | Note |
 |---|---|
-| macOS release not yet produced | CI job and release workflow exist since 2026-12-13; the first tagged release will be the first macOS build users get. |
-| Light-mode screenshots | All README screenshots are in the dark Baroque skin. |
+| macOS untested | Built since 0.4.0 (tar.gz and unsigned dmg); nobody has started it on a Mac yet. |
 | craft-libs and craft-i18n | Own settings, keymap and strings today; the largest open Tier 3 item. |
-| Release 0.4.0 | After the items above. |
 
 ## Tier 4 - the plug-in
 
