@@ -244,6 +244,14 @@
       "description": "Set warm tube preamp overdrive (0.0 clean to 1.0 rock saturation)."
     },
     {
+      "name": "tonewheel_vibrato",
+      "description": "Select tonewheel scanner vibrato or chorus mode (off, v1, v2, v3, c1, c2, c3)."
+    },
+    {
+      "name": "tonewheel_demo",
+      "description": "Apply a classic tonewheel registration and play a built-in Bach melody on the tonewheel voice (ballad, full, jazz, gospel)."
+    },
+    {
       "name": "key_press",
       "description": "Hold a key down until key.release or engine.panic."
     },

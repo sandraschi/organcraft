@@ -280,6 +280,9 @@ impl Console {
         twin.set_tonewheel_rotary(tw.rotary_fast);
         twin.set_tonewheel_percussion(tw.perc_on, tw.perc_third, tw.perc_fast);
         twin.set_tonewheel_drive(tw.drive);
+        if let Some(v) = crate::engine::Vibrato::parse(tw.vibrato) {
+            twin.set_tonewheel_vibrato(v);
+        }
         let (temperament, a4_hz, transpose) = self.tuning();
         twin.set_tuning(temperament, a4_hz, transpose);
         let (wet, room, damping) = self.reverb();

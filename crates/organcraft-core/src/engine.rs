@@ -16,6 +16,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
 use organcraft_dsp::reverb::ChurchReverb;
 use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf};
+pub use organcraft_dsp::Vibrato;
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
 use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
@@ -70,6 +71,7 @@ enum Msg {
         fast: bool,
     },
     TwDrive(f32),
+    TwVibrato(Vibrato),
     /// Expression (swell pedal) for the tonewheel voice, 0.0 to 1.0.
     TwExpression(f32),
     /// Amplitude tremolo on the tonewheel voice.
@@ -94,6 +96,7 @@ pub struct TonewheelState {
     pub perc_third: bool,
     pub perc_fast: bool,
     pub drive: f32,
+    pub vibrato: &'static str,
 }
 
 impl Default for TonewheelState {
@@ -106,6 +109,7 @@ impl Default for TonewheelState {
             perc_third: false,
             perc_fast: true,
             drive: 0.0,
+            vibrato: Vibrato::Off.as_str(),
         }
     }
 }
@@ -2235,6 +2239,14 @@ impl Console {
         c.push(Msg::TwDrive(d));
     }
 
+    /// Select scanner vibrato / chorus mode (`Off`, `V1`..`V3`, `C1`..`C3`).
+    /// Does not allocate (callable from the CLAP audio thread).
+    pub fn set_tonewheel_vibrato(&self, mode: Vibrato) {
+        let mut c = lock(&self.control);
+        c.tonewheel.vibrato = mode.as_str();
+        c.push(Msg::TwVibrato(mode));
+    }
+
     /// Load a real church/hall impulse-response WAV into the partitioned FFT convolver.
     /// Returns `(ir_frames, fft_partitions)`.
     pub fn load_ir(&self, path: &Path, wet: f32) -> Result<(usize, usize), CoreError> {
@@ -2661,6 +2673,7 @@ impl Renderer {
                     self.tonewheel.set_percussion(on, third, fast);
                 }
                 Msg::TwDrive(d) => self.tonewheel.set_drive(d),
+                Msg::TwVibrato(mode) => self.tonewheel.set_vibrato(mode),
                 Msg::TwExpression(v) => self.tw_expression = v,
                 Msg::TwTremolo { on, rate_hz, depth } => self.tw_tremolo = (on, rate_hz, depth),
                 Msg::Ir { ir, wet } => {

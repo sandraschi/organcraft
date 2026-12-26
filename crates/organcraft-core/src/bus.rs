@@ -335,6 +335,12 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "tonewheel.drive", label: "Set warm tube preamp overdrive (0.0 clean to 1.0 rock saturation).", needs_organ: false, params: &[
         ("drive", "number", true, "Overdrive amount 0.0 to 1.0."),
     ] },
+    CommandSpec { id: "tonewheel.vibrato", label: "Select tonewheel scanner vibrato or chorus mode (off, v1, v2, v3, c1, c2, c3).", needs_organ: false, params: &[
+        ("mode", "string", true, "Vibrato/chorus mode: off, v1, v2, v3, c1, c2, or c3 (case-insensitive)."),
+    ] },
+    CommandSpec { id: "tonewheel.demo", label: "Apply a classic tonewheel registration and play a built-in Bach melody on the tonewheel voice (ballad, full, jazz, gospel).", needs_organ: false, params: &[
+        ("preset", "string", true, "Demo preset: ballad, full, jazz, or gospel."),
+    ] },
     CommandSpec { id: "key.press", label: "Hold a key down until key.release or engine.panic.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.release", label: "Release a held key.", needs_organ: true, params: &[MANUAL, NOTE] },
     CommandSpec { id: "key.play", label: "Press a key, hold it, release it, and report the level heard while it was held.", needs_organ: true, params: &[
@@ -1858,6 +1864,108 @@ impl Session {
                 e.set_tonewheel_drive(drive as f32);
                 Ok(serde_json::to_value(e.tonewheel_state())?)
             }
+            "tonewheel.vibrato" => {
+                let raw = p_str(p, "mode")?;
+                let mode = crate::engine::Vibrato::parse(raw).ok_or_else(|| {
+                    bad(format!(
+                        "unknown vibrato mode '{raw}'; use off, v1, v2, v3, c1, c2, or c3"
+                    ))
+                })?;
+                let e = self.start_engine()?;
+                e.set_tonewheel_vibrato(mode);
+                Ok(serde_json::to_value(e.tonewheel_state())?)
+            }
+            "tonewheel.demo" => {
+                let raw = p_str(p, "preset")?;
+                let preset_id = raw.trim().to_ascii_lowercase();
+                struct TwDemo {
+                    id: &'static str,
+                    drawbars: [u8; 9],
+                    vibrato: &'static str,
+                    rotary_fast: bool,
+                    perc_on: bool,
+                    perc_third: bool,
+                    perc_fast: bool,
+                    drive: f64,
+                    melody: &'static str,
+                }
+                let demo = match preset_id.as_str() {
+                    "ballad" => TwDemo {
+                        id: "ballad",
+                        drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
+                        vibrato: "c3",
+                        rotary_fast: false,
+                        perc_on: false,
+                        perc_third: false,
+                        perc_fast: true,
+                        drive: 0.10,
+                        melody: "air_bwv1068",
+                    },
+                    "full" => TwDemo {
+                        id: "full",
+                        drawbars: [8, 8, 8, 8, 8, 8, 8, 8, 8],
+                        vibrato: "off",
+                        rotary_fast: true,
+                        perc_on: false,
+                        perc_third: false,
+                        perc_fast: true,
+                        drive: 0.25,
+                        melody: "toccata_565",
+                    },
+                    "jazz" => TwDemo {
+                        id: "jazz",
+                        drawbars: [0, 0, 8, 0, 0, 0, 0, 0, 0],
+                        vibrato: "off",
+                        rotary_fast: false,
+                        perc_on: true,
+                        perc_third: true,
+                        perc_fast: true,
+                        drive: 0.05,
+                        melody: "brandenburg_3",
+                    },
+                    "gospel" => TwDemo {
+                        id: "gospel",
+                        drawbars: [8, 0, 0, 0, 0, 0, 0, 0, 8],
+                        vibrato: "v3",
+                        rotary_fast: false,
+                        perc_on: false,
+                        perc_third: false,
+                        perc_fast: true,
+                        drive: 0.15,
+                        melody: "jesu_joy",
+                    },
+                    _ => {
+                        return Err(bad(format!(
+                            "unknown tonewheel demo preset '{raw}'; use ballad, full, jazz, or gospel"
+                        )));
+                    }
+                };
+                let had_organ = self.organ().is_ok();
+                self.execute("tonewheel.mode", &json!({ "on": true }))?;
+                for (i, pos) in demo.drawbars.into_iter().enumerate() {
+                    self.execute("tonewheel.drawbar", &json!({ "index": i, "position": pos }))?;
+                }
+                self.execute("tonewheel.vibrato", &json!({ "mode": demo.vibrato }))?;
+                self.execute("tonewheel.rotary", &json!({ "fast": demo.rotary_fast }))?;
+                self.execute(
+                    "tonewheel.percussion",
+                    &json!({
+                        "on": demo.perc_on,
+                        "third": demo.perc_third,
+                        "fast": demo.perc_fast,
+                    }),
+                )?;
+                let tw = self.execute("tonewheel.drive", &json!({ "drive": demo.drive }))?;
+                let mut res = self.execute("melody.play", &json!({ "id": demo.melody }))?;
+                res["preset"] = json!(demo.id);
+                res["tonewheel"] = tw;
+                if had_organ {
+                    res["note"] = json!(
+                        "Tonewheel voice switched on alongside the loaded organ for this demo."
+                    );
+                }
+                Ok(res)
+            }
             "key.press" | "key.release" => {
                 let e = self.organ()?;
                 let m = p_index(p, "manual", e.manuals().len(), "manual")?;
@@ -3010,5 +3118,42 @@ mod tests {
         let schema = find("enclosure.set").unwrap().input_schema();
         assert_eq!(schema["required"], json!(["index", "position"]));
         assert_eq!(schema["properties"]["position"]["type"], "number");
+    }
+
+    #[test]
+    fn tonewheel_vibrato_round_trips_and_demo_rejects_unknown_preset() {
+        // Headless console always tests state + renderer message path (even without an audio device).
+        let (console, mut renderer) = crate::engine::Console::headless(48_000);
+        console.set_tonewheel_vibrato(crate::engine::Vibrato::C3);
+        assert_eq!(console.tonewheel_state().vibrato, "c3");
+        renderer.render_interleaved(&mut [0.0; 64], 2);
+        console.set_tonewheel_vibrato(crate::engine::Vibrato::Off);
+        assert_eq!(console.tonewheel_state().vibrato, "off");
+
+        // Bus validation always runs before audio startup.
+        let mut s = Session::new();
+        assert!(s
+            .execute("tonewheel.vibrato", &json!({ "mode": "v9" }))
+            .is_err());
+        let err = s
+            .execute("tonewheel.demo", &json!({ "preset": "nonexistent" }))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("ballad"), "unexpected error: {err}");
+
+        // Full bus round-trip when the host has an audio output device.
+        match s.execute("tonewheel.vibrato", &json!({ "mode": "C3" })) {
+            Ok(v) => {
+                assert_eq!(v["vibrato"], "c3");
+                let st = s.execute("tonewheel.state", &json!({})).unwrap();
+                assert_eq!(st["vibrato"], "c3");
+                let v_off = s
+                    .execute("tonewheel.vibrato", &json!({ "mode": "off" }))
+                    .unwrap();
+                assert_eq!(v_off["vibrato"], "off");
+            }
+            Err(CoreError::Audio(_)) => {}
+            Err(e) => panic!("unexpected error from tonewheel.vibrato: {e}"),
+        }
     }
 }
