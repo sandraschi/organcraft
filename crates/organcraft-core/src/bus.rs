@@ -105,6 +105,9 @@ const DESTRUCTIVE: &[&str] = &[
     "combo.store",
     "capture.build_odf",
     "capture.package",
+    "capture.analyze_pipe",
+    "capture.slice_take",
+    "sheet.export",
 ];
 
 /// Commands that change nothing: no sound, no files, no settings, no network writes.
@@ -377,7 +380,7 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "capture.slice_take", label: "Slice a multi-note take WAV into per-pipe WAVs by RMS silence detection, optionally stamping smpl/cue markers.", needs_organ: false, params: &[
         PATH,
-        ("out_dir", "string", true, "Destination directory for per-pipe WAV files."),
+        ("out_dir", "string", true, "Destination directory for per-pipe WAV files (036.wav and so on; files with these names are replaced)."),
         ("first_midi", "integer", true, "MIDI note of the first recorded pipe (0 to 127)."),
         ("threshold", "number", false, "RMS threshold (default 0.01)."),
         ("write_markers", "boolean", false, "Stamp smpl loop and cue release chunks on each sliced pipe (default false)."),
@@ -522,7 +525,7 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "sheet.export", label: "Engrave a library entry or a MIDI file as organ sheet music (right hand, left hand, pedal) and write it as SVG.", needs_organ: false, params: &[
         ("id", "integer", false, "Library entry id from midi.list."),
         ("path", "string", false, "A MIDI file instead of a library entry."),
-        ("out", "string", true, "Where to write the SVG file."),
+        ("out", "string", true, "Where to write the SVG file (.svg). An SVG file that is there is replaced."),
         ("width", "number", false, "Page width in points (default 1200)."),
         ("staff_space", "number", false, "Space between staff lines in points (default 8)."),
     ] },
@@ -1359,6 +1362,7 @@ impl Session {
                 "name": "organcraft",
                 "version": env!("CARGO_PKG_VERSION"),
                 "engine_started": self.engine.is_some(),
+                "sound_problem": self.engine.as_ref().and_then(Engine::sound_problem),
             })),
             "craft.status" => match &self.engine {
                 Some(e) => Ok(json!({ "engine_started": true, "status": e.status() })),
@@ -1622,7 +1626,8 @@ impl Session {
                     Some(dir) => crate::combinations::CombinationBank::path_in(dir, &bank.organ_id),
                     None => crate::combinations::CombinationBank::default_path(&bank.organ_id),
                 };
-                let _ = bank.save(&save_path);
+                bank.save(&save_path)
+                    .map_err(|e| bad(format!("stored, but not saved: {e}")))?;
                 Ok(json!({ "kind": kind, "slot": stored_slot, "saved": save_path }))
             }
             "combo.recall" => {
@@ -2450,6 +2455,12 @@ impl Session {
                     }
                 };
                 let out = PathBuf::from(p_str(p, "out")?);
+                if !out
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("svg"))
+                {
+                    return Err(bad("'out' must end in .svg"));
+                }
                 let width = p.get("width").and_then(Value::as_f64).unwrap_or(1200.0) as f32;
                 let sp = p.get("staff_space").and_then(Value::as_f64).unwrap_or(8.0) as f32;
                 let sheet = crate::sheet::Sheet::from_midi(&bytes, &title)?;

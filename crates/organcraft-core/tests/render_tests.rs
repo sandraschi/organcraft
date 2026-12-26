@@ -88,6 +88,41 @@ fn a_midi_file_becomes_a_wav_of_the_right_length_pitch_and_level() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Files exist whose last note is never let go, and a tail of nothing leaves no time to die away.
+#[test]
+fn a_file_ends_in_silence_even_when_a_note_is_never_released() {
+    let dir = folder("ending");
+    let mut endless = one_note(69, 4);
+    // The note off becomes a harmless pressure message: the key stays down.
+    let off = endless.iter().rposition(|b| *b == 0x80).unwrap();
+    endless[off] = 0xA0;
+    for (name, music, tail) in [("endless", endless, 1.0), ("cut", one_note(69, 4), 0.0)] {
+        let (mid, out) = (dir.join("m.mid"), dir.join(format!("{name}.wav")));
+        std::fs::write(&mid, music).unwrap();
+        render(&json!({ "path": mid, "out": out, "tail_s": tail })).unwrap();
+        let (_, left, _) = read(&out);
+        let end = peak(&left[left.len() - 48..]);
+        assert!(peak(&left) > 0.3 && end < 0.05, "{name}: {end}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_sheet_replaces_only_a_sheet() {
+    let dir = folder("sheet");
+    let mid = dir.join("m.mid");
+    std::fs::write(&mid, one_note(69, 4)).unwrap();
+    let mut s = Session::new();
+    let e = s.execute("sheet.export", &json!({ "path": mid, "out": mid }));
+    assert!(e.unwrap_err().to_string().contains(".svg"));
+    assert_eq!(std::fs::read(&mid).unwrap(), one_note(69, 4));
+    let out = dir.join("m.svg");
+    s.execute("sheet.export", &json!({ "path": mid, "out": out }))
+        .unwrap();
+    assert!(out.is_file());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn tempo_shortens_the_file_and_a_built_in_melody_needs_no_file() {
     let dir = folder("melody");

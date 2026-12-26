@@ -108,6 +108,9 @@ pub fn parse(bytes: &[u8]) -> Result<Piece, CoreError> {
     let mut index: std::collections::HashMap<(usize, u8), usize> = std::collections::HashMap::new();
     let mut events = Vec::new();
     let mut sums: Vec<u64> = Vec::new();
+    // Keys that are down, by voice and key: how often, and since when.
+    let mut down: std::collections::BTreeMap<(usize, u8), (u32, u64)> = Default::default();
+    let mut end_us = 0u64;
     for (ti, track) in smf.tracks.iter().enumerate() {
         let mut tick = 0u64;
         let mut name = String::new();
@@ -144,8 +147,19 @@ pub fn parse(bytes: &[u8]) -> Result<Piece, CoreError> {
                         voice.highest = voice.highest.max(key);
                         sums[v] += u64::from(key);
                     }
+                    let mut at_us = to_us(tick);
+                    let (count, since) = down.entry((v, key)).or_insert((0, at_us));
+                    if on {
+                        (*count, *since) = (*count + 1, at_us);
+                    } else {
+                        // A note without length: its release must not sort before its press.
+                        if *count == 1 && *since == at_us {
+                            at_us += 1;
+                        }
+                        *count = count.saturating_sub(1);
+                    }
                     events.push(NoteEvent {
-                        at_us: to_us(tick),
+                        at_us,
                         voice: v,
                         key,
                         on,
@@ -154,6 +168,16 @@ pub fn parse(bytes: &[u8]) -> Result<Piece, CoreError> {
                 _ => {}
             }
         }
+        end_us = end_us.max(to_us(tick));
+    }
+    // A note that is never released ends with the piece.
+    for ((voice, key), (count, since)) in down {
+        events.extend((0..count).map(|_| NoteEvent {
+            at_us: end_us.max(since + 1),
+            voice,
+            key,
+            on: false,
+        }));
     }
     for (v, sum) in voices.iter_mut().zip(&sums) {
         if v.notes > 0 {
@@ -262,6 +286,35 @@ pub(crate) mod tests {
         let i_off = p.events.iter().position(|e| e.key == 72 && !e.on).unwrap();
         let i_on = p.events.iter().position(|e| e.key == 76 && e.on).unwrap();
         assert!(i_off < i_on);
+    }
+
+    #[test]
+    fn every_key_that_goes_down_comes_up_again() {
+        let mut smf = Smf::new(Header::new(
+            Format::SingleTrack,
+            Timing::Metrical(u15::new(96)),
+        ));
+        smf.tracks.push(vec![
+            on(0, 0, 60), // never released
+            on(0, 0, 64),
+            off(0, 0, 64), // no length
+            on(96, 0, 67),
+            off(0, 0, 67),
+            meta(96, MetaMessage::EndOfTrack),
+        ]);
+        let mut out = Vec::new();
+        smf.write_std(&mut out).unwrap();
+        let p = parse(&out).unwrap();
+        for key in [60, 64, 67] {
+            let its: Vec<bool> = p
+                .events
+                .iter()
+                .filter(|e| e.key == key)
+                .map(|e| e.on)
+                .collect();
+            assert_eq!(its, [true, false], "{key}");
+        }
+        assert_eq!(p.duration_us, 1_000_000, "the open note lasts to the end");
     }
 
     #[test]

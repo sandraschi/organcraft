@@ -18,6 +18,8 @@ const FILE_PEAK: f32 = 0.891;
 const HEADROOM_GAIN: f32 = 0.02;
 /// Longest file. The sound is held in memory until its loudest sample is known.
 const MAX_SECONDS: f64 = 30.0 * 60.0;
+/// The end of a file fades out over this time, so it never stops in the middle of a wave.
+const FADE_S: f64 = 0.02;
 const RATE_WITHOUT_ENGINE: u32 = 48_000;
 
 /// Where the organ of a render comes from.
@@ -103,7 +105,14 @@ impl RenderJob {
             return Err(bad("this piece has no notes the instrument can play"));
         }
         let rate = console.sample_rate();
-        let mut sound = play(&console, &mut renderer, &events, tempo, rate, seconds)?;
+        let mut sound = play(
+            &console,
+            &mut renderer,
+            &events,
+            tempo,
+            rate,
+            (seconds - self.tail_s, seconds),
+        )?;
         let peak = sound.iter().fold(0.0f32, |a, b| a.max(b.abs()));
         if peak < 1e-6 {
             return Err(bad(
@@ -181,9 +190,10 @@ fn play(
     events: &[(u64, usize, u8, bool)],
     tempo: f64,
     rate: u32,
-    seconds: f64,
+    (music_s, file_s): (f64, f64),
 ) -> Result<Vec<f32>, CoreError> {
-    let frames = (seconds * f64::from(rate)).round() as usize;
+    let frame = |s: f64| (s * f64::from(rate)).round() as usize;
+    let frames = frame(file_s);
     let mut sound = vec![0.0f32; frames * 2];
     // Two voices may hold the same key: it sounds until the last one lets go.
     let mut held: HashMap<(usize, u8), u32> = HashMap::new();
@@ -206,7 +216,18 @@ fn play(
             renderer.render_interleaved(&mut [], 2);
         }
     }
-    renderer.render_interleaved(&mut sound[done * 2..], 2);
+    // A key that the piece never lets go is let go at its end.
+    let end = frame(music_s).clamp(done, frames);
+    renderer.render_interleaved(&mut sound[done * 2..end * 2], 2);
+    for (&(manual, note), _) in held.iter().filter(|(_, count)| **count > 0) {
+        console.key(manual, note, false);
+        renderer.render_interleaved(&mut [], 2);
+    }
+    renderer.render_interleaved(&mut sound[end * 2..], 2);
+    let fade = frame(FADE_S).min(frames);
+    for (i, s) in sound.iter_mut().rev().take(fade * 2).enumerate() {
+        *s *= (i / 2) as f32 / fade as f32;
+    }
     match console.dropped_messages() {
         0 => Ok(sound),
         n => Err(CoreError::Audio(format!(

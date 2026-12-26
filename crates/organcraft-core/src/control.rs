@@ -15,7 +15,7 @@
 use crate::roots::Roots;
 use crate::CoreError;
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -29,6 +29,11 @@ pub const DEFAULT_PORT: u16 = 14134;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// The same for commands that work through a whole piece.
 const LONG_ANSWER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// Longest request line. The largest real one is the plan of a whole organ (`capture.build_odf`).
+const MAX_LINE: u64 = 16 << 20;
+/// Connections served at the same time; more are turned away.
+const MAX_CLIENTS: usize = 64;
 
 fn answer_timeout(command: &str) -> Duration {
     if command == "play.render" {
@@ -84,8 +89,21 @@ fn serve_client(
     let mut out = stream;
     // An agent names its folders first; from then on this connection is held to them.
     let mut roots: Option<Roots> = None;
-    for line in BufReader::new(read_half).lines() {
-        let Ok(line) = line else { break };
+    let mut reader = BufReader::new(read_half);
+    loop {
+        let mut line = String::new();
+        match reader.by_ref().take(MAX_LINE).read_line(&mut line) {
+            Ok(1..) => {}
+            _ => break,
+        }
+        if line.len() as u64 == MAX_LINE && !line.ends_with('\n') {
+            let _ = writeln!(
+                out,
+                "{}",
+                json!({ "ok": false, "error": "the request is too long" })
+            );
+            break;
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -177,15 +195,23 @@ fn listen_until(
     std::thread::Builder::new()
         .name("organcraft-control".into())
         .spawn(move || {
+            // Every running client holds a copy.
+            let slots = Arc::new(());
             for stream in listener.incoming() {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
                 let Ok(stream) = stream else { continue };
-                let (tx, wake) = (tx.clone(), Arc::clone(&wake));
+                if Arc::strong_count(&slots) > MAX_CLIENTS {
+                    continue;
+                }
+                let (tx, wake, slot) = (tx.clone(), Arc::clone(&wake), Arc::clone(&slots));
                 let _ = std::thread::Builder::new()
                     .name("organcraft-control-client".into())
-                    .spawn(move || serve_client(stream, &tx, wake.as_ref()));
+                    .spawn(move || {
+                        let _slot = slot;
+                        serve_client(stream, &tx, wake.as_ref());
+                    });
             }
         })?;
     Ok((bound, rx))
@@ -361,6 +387,18 @@ mod tests {
             let v: Value = serde_json::from_str(&line).unwrap();
             assert_eq!(v["ok"], false);
         }
+    }
+
+    /// Without a limit one endless line fills the memory of the window.
+    #[test]
+    fn an_endless_line_ends_the_connection() {
+        let (port, _queue) = listen(0, || {}).unwrap();
+        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        s.set_write_timeout(Some(Duration::from_secs(10))).unwrap();
+        let part = vec![b' '; 1 << 20];
+        let cut_off = (0..64).any(|_| s.write_all(&part).is_err());
+        assert!(cut_off, "64 MB without a line end were taken");
     }
 
     /// Any web page can make the browser send a request to a local port, with a body the page
