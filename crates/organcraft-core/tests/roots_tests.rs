@@ -305,9 +305,18 @@ fn an_organ_definition_cannot_lead_to_samples_outside() {
         for id in ["organ.load", "organ.check", "organ.info"] {
             assert_eq!(r.guard(id, &import(&organ)).is_ok(), fine, "{id}: {line}");
         }
-        // Only a package has members: a suffix must not hide the file from the check.
+        // Only a package has members: a suffix must not hide the file from the check. Windows
+        // refuses the name; elsewhere it is the name of another file, which is not there.
         let suffixed = json!({ "path": format!("{}::x", organ.display()) });
-        assert!(r.guard("organ.load", &suffixed).is_err(), "{line}");
+        let opened = r.guard("organ.check", &suffixed).and_then(|p| {
+            Session::default()
+                .execute("organ.check", &p)
+                .map_err(|e| e.to_string())
+        });
+        assert!(opened.is_err(), "{line}");
+        if cfg!(windows) {
+            assert!(r.guard("organ.load", &suffixed).is_err(), "{line}");
+        }
         let p = json!({ "melody": "bach_motif", "organ": organ, "out": f.write.join("x.wav") });
         assert_eq!(
             r.guard("play.render", &p).is_ok(),
