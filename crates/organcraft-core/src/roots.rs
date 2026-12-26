@@ -7,8 +7,10 @@
 //! Not covered, and said so in `docs/CLI_AND_MCP.md`: hard links, a folder swapped between the
 //! check and the opening, and OrganCraft's own data folder (library, combinations, settings).
 
+use crate::source;
 use crate::CoreError;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 /// What a command does with a file it is given.
@@ -115,7 +117,10 @@ impl Roots {
             let Some(given) = params.get(*key).and_then(Value::as_str) else {
                 continue; // Missing or not text: the command itself says so.
             };
-            checked[*key] = json!(self.allowed(given, *access)?);
+            // Markers are stamped into the file that was analysed.
+            let writes = id == "capture.analyze_pipe" && params["write_markers"] == true;
+            let access = if writes { Access::Write } else { *access };
+            checked[*key] = json!(self.allowed(given, access)?);
         }
         match id {
             "capture.package" => {
@@ -124,6 +129,10 @@ impl Roots {
                 if leaves(name) {
                     return Err(format!("'{name}' is outside the organ's folder"));
                 }
+            }
+            // It says which takes are missing, so it looks at every file the ledger names.
+            "sampleset.show" => {
+                self.takes_inside(Path::new(checked["ledger"].as_str().unwrap_or_default()))?
             }
             "organs.install_starter" => {
                 let dir = crate::starter::packages_dir().map_err(|e| e.to_string())?;
@@ -140,9 +149,23 @@ impl Roots {
         Ok(checked)
     }
 
+    fn takes_inside(&self, ledger: &Path) -> Result<(), String> {
+        let Ok(set) = organcraft_capture::ledger::Ledger::load(ledger) else {
+            return Ok(()); // The command itself says what is wrong with it.
+        };
+        let base = ledger.parent().unwrap_or(ledger);
+        for take in set.blocks.iter().flat_map(|b| &b.takes) {
+            let file = base.join(&take.file);
+            self.allowed(&file.display().to_string(), Access::Read)?;
+        }
+        Ok(())
+    }
+
     fn allowed(&self, given: &str, access: Access) -> Result<String, String> {
-        let (path, member) = match given.split_once("::") {
-            Some((package, member)) if access == Access::Organ => (package, Some(member)),
+        let (package, member) = source::split_spec(Path::new(given));
+        let package = package.display().to_string();
+        let (path, member) = match member {
+            Some(m) if access == Access::Organ => (package.as_str(), Some(m)),
             _ => (given, None),
         };
         let what = if access == Access::Write {
@@ -172,7 +195,8 @@ impl Roots {
             return Err(refuse("it is outside the folders this agent was given"));
         }
         let real = shown(&real);
-        if access == Access::Organ && member.is_none() {
+        // A package (a zip) holds its own samples; every other organ file names them.
+        if access == Access::Organ && !source::is_package(Path::new(&real)) {
             if let Some(line) = way_out(Path::new(&real)) {
                 return Err(refuse(&format!(
                     "the organ names a file outside its folder: {line}"
@@ -249,23 +273,46 @@ fn resolve(path: &Path) -> Option<PathBuf> {
 
 /// True for a file name in an organ definition that is not below the definition's folder.
 fn leaves(name: &str) -> bool {
-    let slashed = name.replace('\\', "/");
-    slashed.starts_with('/')
-        || slashed.as_bytes().get(1) == Some(&b':')
-        || slashed.split('/').any(|part| part.trim() == "..")
+    let joined = source::relative(name);
+    joined.starts_with('/')
+        || joined.as_bytes().get(1) == Some(&b':')
+        // `..`, also in the spellings Windows reduces to it (`.. `).
+        || joined
+            .split('/')
+            .any(|part| part.trim().len() > 1 && part.chars().all(|c| c == '.' || c == ' '))
 }
 
-/// The first line of an organ definition that leads out of its folder.
+/// The first line of an organ definition that leads out of its folder, by its name or by a link
+/// on the way.
 fn way_out(organ: &Path) -> Option<String> {
-    // A package (a zip) holds its own samples; it is not text and has no such line.
-    if organ
-        .extension()
-        .is_some_and(|x| x.eq_ignore_ascii_case("orgue"))
-    {
-        return None;
-    }
     let text = organcraft_odf::odf::decode(&std::fs::read(organ).ok()?);
+    let base = organ.parent()?;
+    let home = base.canonicalize().ok()?;
+    let inside = |p: &Path| resolve(p).is_some_and(|real| real.starts_with(&home));
+    // Thousands of pipes share a few folders.
+    let mut folders: HashMap<PathBuf, bool> = HashMap::new();
+    let mut out = |name: &str| {
+        if leaves(name) {
+            return true;
+        }
+        let joined = source::relative(name);
+        if joined.split('/').all(|part| part.is_empty() || part == ".") {
+            return false; // No file at all, like an empty comment.
+        }
+        let file = base.join(joined);
+        let Some(folder) = file.parent() else {
+            return true;
+        };
+        let known = folders.get(folder).copied();
+        let folder_inside = known.unwrap_or_else(|| {
+            let ok = inside(folder);
+            folders.insert(folder.to_owned(), ok);
+            ok
+        });
+        let linked = file.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        !folder_inside || linked && !inside(&file)
+    };
     text.lines()
-        .find(|l| l.split_once('=').is_some_and(|(_, v)| leaves(v.trim())))
+        .find(|l| l.split_once('=').is_some_and(|(_, v)| out(v.trim())))
         .map(|l| l.trim().chars().take(120).collect())
 }

@@ -139,16 +139,91 @@ fn network_and_device_paths_are_refused_before_they_are_touched() {
 
 /// A junction needs no special rights on Windows.
 #[cfg(windows)]
-#[test]
-fn a_junction_that_leads_outside_is_refused() {
-    let f = folders("junction");
+fn link_folder(at: &Path, to: &Path) {
     let made = std::process::Command::new("cmd")
         .args(["/C", "mklink", "/J"])
-        .arg(f.write.join("out"))
-        .arg(&f.outside)
+        .arg(at)
+        .arg(to)
         .output()
         .unwrap();
     assert!(made.status.success(), "{made:?}");
+}
+
+#[cfg(unix)]
+fn link_folder(at: &Path, to: &Path) {
+    std::os::unix::fs::symlink(to, at).unwrap();
+}
+
+/// The organ lies inside, its samples behind a link lie outside.
+#[test]
+fn a_link_below_an_organ_or_a_packed_folder_does_not_lead_outside() {
+    let f = folders("organlink");
+    let r = roots(&f);
+    let link = f.read.join("great");
+    link_folder(&link, &f.outside);
+    let organ = f.read.join("x.organ");
+    std::fs::write(&organ, "[Organ]\n[Rank001]\nPipe001=great\\a.mid\n").unwrap();
+    let e = r.guard("organ.load", &import(&organ)).unwrap_err();
+    assert!(e.contains("outside"), "{e}");
+    let out = f.write.join("x.orgue");
+    let e = Session::new()
+        .execute(
+            "capture.package",
+            &json!({ "organ_dir": f.read, "organ_file": "x.organ", "out_path": out }),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("great") && !out.exists(), "{e}");
+    std::fs::remove_dir(&link)
+        .or_else(|_| std::fs::remove_file(&link))
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&f.base);
+}
+
+#[test]
+fn a_ledger_does_not_tell_which_files_exist_outside() {
+    let f = folders("ledger");
+    let r = roots(&f);
+    let ledger = f.read.join("set.json");
+    let mut session = Session::new();
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap();
+    run(
+        &mut session,
+        "sampleset.create",
+        json!({ "ledger": ledger, "organ": "Test" }),
+    );
+    run(
+        &mut session,
+        "sampleset.add",
+        json!({ "ledger": ledger, "rank": "Principal", "first_note": 60, "last_note": 61 }),
+    );
+    let show = json!({ "ledger": ledger });
+    assert!(r.guard("sampleset.show", &show).is_ok());
+    run(
+        &mut session,
+        "sampleset.take",
+        json!({ "ledger": ledger, "block": 1, "file": f.outside.join("a.mid") }),
+    );
+    assert!(r.guard("sampleset.show", &show).is_err());
+    let _ = std::fs::remove_dir_all(&f.base);
+}
+
+#[test]
+fn markers_are_written_only_in_a_write_folder() {
+    let f = folders("markers");
+    let r = roots(&f);
+    let p = |dir: &Path, write: bool| json!({ "path": dir.join("a.mid"), "midi_note": 60, "write_markers": write });
+    assert!(r.guard("capture.analyze_pipe", &p(&f.read, false)).is_ok());
+    assert!(r.guard("capture.analyze_pipe", &p(&f.read, true)).is_err());
+    assert!(r.guard("capture.analyze_pipe", &p(&f.write, true)).is_ok());
+    let _ = std::fs::remove_dir_all(&f.base);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_that_leads_outside_is_refused() {
+    let f = folders("junction");
+    link_folder(&f.write.join("out"), &f.outside);
     let r = roots(&f);
     assert!(r
         .guard("midi.import", &import(f.write.join("out").join("a.mid")))
@@ -206,10 +281,19 @@ fn an_organ_definition_cannot_lead_to_samples_outside() {
     let organ = f.read.join("x.organ");
     for (line, fine) in [
         (r"Pipe001=great\c.wav", true),
+        ("Comments=", true),
+        ("Comments=.", true),
         (r"Pipe001=..\read-other\c.wav", false),
         (r"Pipe001=C:\Users\c.wav", false),
         ("Pipe001=/etc/c.wav", false),
         ("InfoFilename=../read-other/info.html", false),
+        (r"Pipe001=.\C:\Users\c.wav", false),
+        ("Pipe001=./C:/Users/c.wav", false),
+        ("Pipe001=.//etc/c.wav", false),
+        (r"Pipe001=.\\\server\share\c.wav", false),
+        ("Pipe001=././../read-other/c.wav", false),
+        (r"Pipe001=great\.. \..\read-other\c.wav", false),
+        (r"Pipe001=.\great\c.wav", true),
     ] {
         std::fs::write(
             &organ,
@@ -219,6 +303,9 @@ fn an_organ_definition_cannot_lead_to_samples_outside() {
         for id in ["organ.load", "organ.check", "organ.info"] {
             assert_eq!(r.guard(id, &import(&organ)).is_ok(), fine, "{id}: {line}");
         }
+        // Only a package has members: a suffix must not hide the file from the check.
+        let suffixed = json!({ "path": format!("{}::x", organ.display()) });
+        assert!(r.guard("organ.load", &suffixed).is_err(), "{line}");
         let p = json!({ "melody": "bach_motif", "organ": organ, "out": f.write.join("x.wav") });
         assert_eq!(
             r.guard("play.render", &p).is_ok(),

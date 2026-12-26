@@ -14,6 +14,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MEMBER_SEPARATOR: &str = "::";
+/// Largest file read out of a package. A sample is far smaller; a zip can claim any size.
+const MAX_MEMBER_BYTES: u64 = 1 << 30;
 
 /// One organ offered by a package.
 #[derive(Debug, Clone, Serialize)]
@@ -26,18 +28,24 @@ pub struct PackageOrgan {
     pub stops: usize,
 }
 
-/// Split `Set.orgue::Organ.organ` into the package path and the member name.
-fn split_spec(spec: &Path) -> (PathBuf, Option<String>) {
+/// Split `Set.orgue::Organ.organ` into the package path and the member name. Only a package has
+/// members: anything else is one path.
+pub(crate) fn split_spec(spec: &Path) -> (PathBuf, Option<String>) {
     let text = spec.to_string_lossy();
     match text.split_once(MEMBER_SEPARATOR) {
-        Some((package, member)) if !member.is_empty() => {
+        Some((package, member)) if !member.is_empty() && is_package(Path::new(package)) => {
             (PathBuf::from(package), Some(member.to_string()))
         }
         _ => (spec.to_owned(), None),
     }
 }
 
-fn is_package(path: &Path) -> bool {
+/// A file name from an organ definition as it is joined to the organ's folder.
+pub(crate) fn relative(name: &str) -> String {
+    name.replace('\\', "/").trim_start_matches("./").to_owned()
+}
+
+pub(crate) fn is_package(path: &Path) -> bool {
     path.extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("orgue"))
 }
@@ -52,9 +60,7 @@ fn zip_error(e: impl std::fmt::Display) -> CoreError {
 }
 
 fn key(name: &str) -> String {
-    name.replace('\\', "/")
-        .trim_start_matches("./")
-        .to_ascii_lowercase()
+    relative(name).to_ascii_lowercase()
 }
 
 struct Package {
@@ -92,9 +98,17 @@ impl Package {
                 format!("{name} is not in the package"),
             ))
         })?;
-        let mut entry = self.archive.by_index(i).map_err(zip_error)?;
-        let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
-        entry.read_to_end(&mut bytes)?;
+        let entry = self.archive.by_index(i).map_err(zip_error)?;
+        let too_large = || zip_error(format!("{name} is too large"));
+        if entry.size() > MAX_MEMBER_BYTES {
+            return Err(too_large());
+        }
+        // The size is a claim: reserve little on its word and stop at the limit.
+        let mut bytes = Vec::with_capacity(entry.size().min(1 << 24) as usize);
+        entry.take(MAX_MEMBER_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_MEMBER_BYTES {
+            return Err(too_large());
+        }
         Ok(bytes)
     }
 
@@ -253,13 +267,10 @@ impl OrganSource {
     }
 
     /// Bytes of one file named relative to the definition (either slash direction).
-    pub fn read(&mut self, relative: &str) -> Result<Vec<u8>, CoreError> {
+    pub fn read(&mut self, name: &str) -> Result<Vec<u8>, CoreError> {
         match &mut self.files {
-            Files::Folder(base) => {
-                let rel = relative.replace('\\', "/");
-                Ok(std::fs::read(base.join(rel.trim_start_matches("./")))?)
-            }
-            Files::Package(pkg) => pkg.read(relative),
+            Files::Folder(base) => Ok(std::fs::read(base.join(relative(name)))?),
+            Files::Package(pkg) => pkg.read(name),
         }
     }
 }
@@ -364,6 +375,57 @@ mod tests {
         assert_eq!(src.read("FLUTE\\060-C.wav").unwrap(), b"not really audio");
         assert!(src.read("Flute\\061-C#.wav").is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A zip of one entry whose directory claims `size` bytes for four bytes of data.
+    fn boastful_zip(size: u64) -> Vec<u8> {
+        let name = b"A.organ";
+        let mut z = b"PK\x03\x04".to_vec();
+        z.extend([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        z.extend([0u8; 4]);
+        z.extend([4, 0, 0, 0, 4, 0, 0, 0, name.len() as u8, 0, 0, 0]);
+        z.extend(name);
+        z.extend(b"[A]\n");
+        let start = z.len() as u32;
+        z.extend(b"PK\x01\x02");
+        z.extend([45, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        z.extend([0u8; 4]);
+        z.extend([
+            4,
+            0,
+            0,
+            0,
+            0xFF,
+            0xFF,
+            0xFF,
+            0xFF,
+            name.len() as u8,
+            0,
+            12,
+            0,
+        ]);
+        z.extend([0u8; 14]);
+        z.extend(name);
+        z.extend([1, 0, 8, 0]);
+        z.extend(size.to_le_bytes());
+        let len = z.len() as u32 - start;
+        z.extend(b"PK\x05\x06\0\0\0\0\x01\0\x01\0");
+        z.extend(len.to_le_bytes());
+        z.extend(start.to_le_bytes());
+        z.extend([0, 0]);
+        z
+    }
+
+    /// Reserving what the directory claims ended the whole program.
+    #[test]
+    fn a_package_that_claims_an_impossible_size_is_no_crash() {
+        let path =
+            std::env::temp_dir().join(format!("organcraft-boast-{}.orgue", std::process::id()));
+        std::fs::write(&path, boastful_zip(1 << 45)).unwrap();
+        let mut pkg = Package::open(&path).unwrap();
+        assert_eq!(pkg.files, [("A.organ".to_owned(), 1 << 45)]);
+        assert!(pkg.read("A.organ").is_err());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

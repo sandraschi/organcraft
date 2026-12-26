@@ -130,7 +130,13 @@ pub fn package_orgue(
             std::fs::create_dir_all(parent)?;
         }
     }
+    // Collected first: a folder that cannot be packed leaves an older package as it is.
+    let mut files = Vec::new();
+    collect_files(organ_dir, organ_dir, &mut files)?;
     let file = std::fs::File::create(out_orgue)?;
+    let own = out_orgue.canonicalize()?;
+    files.retain(|(_, full)| full.canonicalize().map_or(true, |f| f != own));
+    files.sort();
     let mut zip = zip::ZipWriter::new(file);
     let opts =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -143,10 +149,7 @@ pub fn package_orgue(
         .map_err(|e| CoreError::BadParams(format!("zip error: {e}")))?;
     zip.write_all(index.as_bytes())?;
 
-    // 2. Recursively collect all files inside `organ_dir` and add them with relative `/` paths.
-    let mut files = Vec::new();
-    collect_files(organ_dir, organ_dir, &mut files)?;
-    files.sort();
+    // 2. Every file inside `organ_dir`, with relative `/` paths.
     for (rel, full) in &files {
         if rel.eq_ignore_ascii_case("organindex.ini") {
             continue;
@@ -222,6 +225,13 @@ fn collect_files(
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
+        // A link could bring in files from anywhere, and leaving it out would break the organ.
+        if entry.file_type()?.is_symlink() {
+            return Err(CoreError::BadParams(format!(
+                "{} is a link; put the files themselves into the folder to package it",
+                path.display()
+            )));
+        }
         if path.is_dir() {
             collect_files(root, &path, out)?;
         } else if path.is_file() {
