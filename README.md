@@ -16,6 +16,8 @@ of real organs, and model instruments that were never sampled. It subsumes `gran
 
 Light skin, and the first start with no organ installed: the built-in tonewheel organ plays at once while you pick a starter organ.
 
+![Welcome screen in the light skin](docs/screenshots/welcome-light.png)
+
 ![Console in the light skin](docs/screenshots/console-light.png)
 
 ![First start: tonewheel organ and clickable keyboard](docs/screenshots/first-start-light.png)

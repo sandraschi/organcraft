@@ -1,9 +1,15 @@
 # Screenshots
 
 Taken on Goliath with Lars Palo's free sets (Bureå Gravkapell and Piteå Extended), 2026-12-03,
-and in the light skin on 2026-12-13. `scripts/screenshots.py` retakes them: it starts the window
+in the light skin on 2026-12-13, and the welcome screen and music library on 2026-12-26. `scripts/screenshots.py` retakes them: it starts the window
 with private settings and asks it, over its control port, to show each page and photograph
 itself (`ui.page`, `ui.skin`, `ui.screenshot`).
+
+**Welcome** (2026-12-26): what you can do at once, and what was found on the computer.
+
+![Welcome screen in the light skin](screenshots/welcome-light.png)
+
+![Welcome screen in the baroque skin](screenshots/welcome.png)
 
 **Console in the light skin**, and **the first start** with no organ installed: the built-in
 tonewheel organ with its drawbars and a keyboard to click.

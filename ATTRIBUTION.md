@@ -10,7 +10,9 @@ Every non-code asset in this repository is listed here with its author, source a
 | `assets/icon.svg` | OrganCraft contributors | created or curated for OrganCraft | MIT OR Apache-2.0 | domain asset |
 | `docs/screenshots/console.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | names the free Bureå set |
 | `docs/screenshots/score.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | engraved from a Mutopia MIDI file (BWV 565) |
-| `docs/screenshots/music.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | |
+| `docs/screenshots/music.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-26 | MIT OR Apache-2.0 | names the free Bureå set and two public domain pieces |
+| `docs/screenshots/welcome.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-26 | MIT OR Apache-2.0 | |
+| `docs/screenshots/welcome-light.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-26 | MIT OR Apache-2.0 | |
 | `docs/screenshots/demo.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-03 | MIT OR Apache-2.0 | |
 | `docs/screenshots/console-light.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-13 | MIT OR Apache-2.0 | names the free Piteå set (stop names only) |
 | `docs/screenshots/first-start-light.png` | OrganCraft contributors | screenshot of OrganCraft, 2026-12-13 | MIT OR Apache-2.0 | |
