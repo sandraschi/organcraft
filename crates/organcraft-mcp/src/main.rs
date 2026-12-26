@@ -434,16 +434,38 @@ fn run_script(
     hold_seconds: u64,
     connect: Option<u16>,
 ) -> Result<serde_json::Value, CoreError> {
+    // Read every parameter before the first command runs.
+    let mut script = Vec::new();
+    for entry in cmds {
+        script.push(match entry.split_once('=') {
+            Some((id, raw)) => {
+                let params: serde_json::Value = serde_json::from_str(raw).map_err(|e| {
+                    CoreError::BadParams(format!("{}: parameters are not JSON: {e}", id.trim()))
+                })?;
+                (id.trim(), params)
+            }
+            None => (entry.trim(), serde_json::json!({})),
+        });
+    }
     let mut session = Plane::open(connect)?;
     let mut results = Vec::new();
-    for entry in cmds {
-        let (id, params) = match entry.split_once('=') {
-            Some((id, raw)) => (id.trim(), serde_json::from_str::<serde_json::Value>(raw)?),
-            None => (entry.trim(), serde_json::json!({})),
-        };
+    for (id, params) in script {
         // Stop at the first failure so later commands never run against a wrong state.
-        let result = session.execute(id, &params)?;
-        results.push(serde_json::json!({ "command": id, "result": result }));
+        match session.execute(id, &params) {
+            Ok(result) => results.push(serde_json::json!({ "command": id, "result": result })),
+            Err(e) => {
+                return Ok(serde_json::json!({
+                    "success": false,
+                    "plane": session.name(),
+                    "results": results,
+                    "failed": {
+                        "command": id,
+                        "error": e.to_string(),
+                        "not_implemented": matches!(e, CoreError::NotImplemented(_)),
+                    },
+                }))
+            }
+        }
     }
     if hold_seconds > 0 {
         std::thread::sleep(std::time::Duration::from_secs(hold_seconds));
@@ -644,7 +666,18 @@ fn main() -> ExitCode {
                 "{}",
                 serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string())
             );
-            ExitCode::SUCCESS
+            let Some(failed) = v.get("failed") else {
+                return ExitCode::SUCCESS;
+            };
+            eprintln!(
+                "{}",
+                serde_json::json!({ "success": false, "command": failed["command"], "error": failed["error"] })
+            );
+            ExitCode::from(if failed["not_implemented"] == true {
+                2
+            } else {
+                1
+            })
         }
         Err(e) => {
             eprintln!(
@@ -657,5 +690,30 @@ fn main() -> ExitCode {
                 1
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_that_fails_keeps_what_ran_before() {
+        let cmds = ["craft.health", "no.such", "craft.health"].map(String::from);
+        let v = run_script(&cmds, 0, None).unwrap();
+        assert_eq!(v["success"], false);
+        assert_eq!(v["results"].as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(v["failed"]["command"], "no.such");
+        assert!(v["failed"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("unknown command"));
+    }
+
+    #[test]
+    fn a_script_with_unreadable_parameters_runs_nothing() {
+        let cmds = ["craft.health", "stop.set={index:"].map(String::from);
+        let e = run_script(&cmds, 0, None).unwrap_err().to_string();
+        assert!(e.contains("stop.set"), "{e}");
     }
 }

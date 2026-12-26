@@ -32,6 +32,7 @@ pub mod organ_info;
 pub mod player;
 pub mod presets;
 pub mod recorder;
+pub mod render;
 pub mod sheet;
 pub mod skills;
 pub mod source;

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (0.6.0)
+
+- New command `play.render`: a library piece, a MIDI file or a built-in melody becomes a 24-bit WAV file, faster than real time and without a sound card. It uses the loaded organ as it is set, an organ file you name, or the built-in tonewheel voice. The loudest moment is 1 dB below full scale. An existing file is refused.
+- The built-in tonewheel voice is about 10 dB louder; one key was hard to hear next to an organ stop. The CLAP plug-in changes with it.
+- `midi.import` reports an error when nothing was added. It used to report success for a file that is not MIDI.
+- `organcraft-mcp run` keeps the results of the commands before one that fails, and reads all parameters before the first command runs. The exit code still says that it failed.
+- Security: a web page open in a browser on the same computer could send a command to an open control port. The port now closes the connection at the first line that is not JSON.
+
 ## 0.5.0 - 2026-12-25
 
 - 2026-12-24 Combinations from the organ definition. An organ without a saved bank gets the definition's generals and divisionals; an existing bank file is never touched by loading. A recall sets only what such a combination lists; placeholders that turn nothing on take no piston. Registration > Restore the Organ's Own Combinations asks, backs the file up and replaces generals and divisionals. New commands `combo.odf_list`, `combo.load_odf`; 116 commands. Stored registrations now include console switches; older bank files leave the switches alone as before. Moving a switch no longer allocates memory (a Program Change can do it on the audio thread). Tested with test definitions and a headless console, not by ear.

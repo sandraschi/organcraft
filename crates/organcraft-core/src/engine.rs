@@ -125,7 +125,8 @@ pub struct LoadReport {
     pub not_applied: Vec<String>,
 }
 
-/// One stop of a loaded organ.
+/// One stop of a loaded organ. A clone shares the samples.
+#[derive(Clone)]
 pub struct LoadedStop {
     pub group: String,
     pub label: String,
@@ -163,6 +164,8 @@ impl LoadedStop {
     }
 }
 
+/// An organ in memory. A clone shares the samples.
+#[derive(Clone)]
 pub struct LoadedOrgan {
     pub def: odf::OrganDef,
     pub stops: Vec<LoadedStop>,
@@ -1841,6 +1844,11 @@ impl Console {
         report
     }
 
+    /// The loaded organ, sharing its samples.
+    pub fn organ_copy(&self) -> Option<LoadedOrgan> {
+        lock(&self.control).organ.clone()
+    }
+
     /// (label, manual index, drawn) for every stop of the loaded organ.
     pub fn stops(&self) -> Vec<(String, usize, bool)> {
         let c = lock(&self.control);
@@ -2484,6 +2492,9 @@ pub struct Renderer {
     sample_rate: f32,
 }
 
+/// Brings one key of the tonewheel voice to the loudness of a drawn organ stop.
+const TONEWHEEL_LEVEL: f32 = 5.0;
+
 /// Frames rendered per inner pass; longer host blocks are split.
 const RENDER_CHUNK: usize = 8192;
 
@@ -2605,8 +2616,8 @@ impl Renderer {
                 }
                 let mono = self.tonewheel.process_sample() * g;
                 let (tl, tr) = self.cabinet.process_sample(mono, self.sample_rate);
-                frame[0] += tl * 1.5;
-                frame[1] += tr * 1.5;
+                frame[0] += tl * TONEWHEEL_LEVEL;
+                frame[1] += tr * TONEWHEEL_LEVEL;
             }
         }
         if self.convolver.is_active() {

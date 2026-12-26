@@ -23,6 +23,16 @@ pub const DEFAULT_PORT: u16 = 14134;
 
 /// How long a client waits for the window to answer one command.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+/// The same for commands that work through a whole piece.
+const LONG_ANSWER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+fn answer_timeout(command: &str) -> Duration {
+    if command == "play.render" {
+        LONG_ANSWER_TIMEOUT
+    } else {
+        ANSWER_TIMEOUT
+    }
+}
 
 /// One command waiting for the session owner to run it.
 pub struct ControlRequest {
@@ -52,7 +62,10 @@ fn serve_client(
         if line.trim().is_empty() {
             continue;
         }
-        let answer = match serde_json::from_str::<Value>(&line) {
+        let parsed = serde_json::from_str::<Value>(&line);
+        // Whoever talks something else (a browser talks HTTP) gets no second line read.
+        let hang_up = parsed.is_err();
+        let answer = match parsed {
             Err(e) => Err(format!("request is not JSON: {e}")),
             Ok(msg) => match msg.get("command").and_then(Value::as_str) {
                 None => Err("request needs a \"command\" string".to_string()),
@@ -67,7 +80,7 @@ fn serve_client(
                         Err("the app is shutting down".to_string())
                     } else {
                         wake();
-                        rx.recv_timeout(ANSWER_TIMEOUT)
+                        rx.recv_timeout(answer_timeout(command))
                             .unwrap_or_else(|_| Err("the app did not answer in time".to_string()))
                     }
                 }
@@ -77,7 +90,7 @@ fn serve_client(
             Ok(result) => json!({ "ok": true, "result": result }),
             Err(error) => json!({ "ok": false, "error": error }),
         };
-        if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
+        if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() || hang_up {
             break;
         }
     }
@@ -165,7 +178,6 @@ impl ControlClient {
                 "can't reach the OrganCraft app at {addr}: {e} (start it with organcraft --control {port})"
             ))
         })?;
-        stream.set_read_timeout(Some(ANSWER_TIMEOUT + Duration::from_secs(5)))?;
         Ok(Self {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,
@@ -181,6 +193,9 @@ impl ControlClient {
     pub fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         let lost =
             |e: std::io::Error| format!("lost the OrganCraft app on port {}: {e}", self.port);
+        self.writer
+            .set_read_timeout(Some(answer_timeout(command) + Duration::from_secs(5)))
+            .map_err(lost)?;
         writeln!(
             self.writer,
             "{}",
@@ -288,8 +303,8 @@ mod tests {
         let (port, _queue) = listen(0, || {}).unwrap();
         let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        writeln!(s, "not json").unwrap();
         writeln!(s, "{{\"params\":{{}}}}").unwrap();
+        writeln!(s, "not json").unwrap();
         let mut r = BufReader::new(s);
         for _ in 0..2 {
             let mut line = String::new();
@@ -297,5 +312,24 @@ mod tests {
             let v: Value = serde_json::from_str(&line).unwrap();
             assert_eq!(v["ok"], false);
         }
+    }
+
+    /// Any web page can make the browser send a request to a local port, with a body the page
+    /// chose. Its first line is not JSON, so the connection ends before the body is read.
+    #[test]
+    fn a_web_request_cannot_carry_a_command() {
+        let (port, queue) = listen(0, || {}).unwrap();
+        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let body = "{\"command\":\"engine.panic\",\"params\":{}}\n";
+        let _ = write!(
+            s,
+            "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        assert!(
+            queue.recv_timeout(Duration::from_millis(700)).is_err(),
+            "the body of a web request ran as a command"
+        );
     }
 }

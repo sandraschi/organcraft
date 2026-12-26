@@ -1,7 +1,7 @@
 # CLI and MCP
 
-Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 116
-dotted names on 2026-12-24 (`organcraft-mcp commands` lists them) such as `organ.load`,
+Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 117
+dotted names on 2026-12-26 (`organcraft-mcp commands` lists them) such as `organ.load`,
 `stop.set`, `midi.play`, `sheet.export`, `organ.info`, each with JSON parameters and three flags:
 read-only, open-world (reaches beyond this computer) and destructive (can delete or overwrite). The window, the CLI, the MCP server and the chat
 assistant all run the same commands, so anything you can click, an agent can do too, and the
@@ -67,6 +67,9 @@ Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virt
 - **MIDI inputs:** `midi.monitor {"since": n}` returns what the inputs sent after seq n (poll with
   the last `last_seq`), `midi.inputs` the channel routes, and `midi.route {"port": "...",
   "channel": "1", "to": "Swell"}` sets one (`to`: `plan`, `ignore` or a manual name).
+- **Into a file:** `play.render {"melody": "air_bwv1068", "out": "C:\\music\\air.wav"}` writes a
+  24-bit WAV instead of playing. Give `id` (library), `path` (MIDI file) or `melody`, and `organ`
+  to use another organ than the loaded one. It works without a sound card.
 - **Without an organ:** `tonewheel.mode`, `tonewheel.key` and the other `tonewheel.*` commands
   play the built-in tonewheel organ.
 

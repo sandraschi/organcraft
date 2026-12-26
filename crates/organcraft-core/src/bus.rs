@@ -14,6 +14,7 @@ use crate::midi_input::{self, InputRoutes, Route};
 use crate::midilib::{EntryUpdate, Library, UNKNOWN_LICENCE};
 use crate::player::Player;
 use crate::recorder::{self, Recorder};
+use crate::render::{Instrument, RenderJob};
 use crate::{dispatch, midifile, Command, CoreError};
 use organcraft_capture::ledger::{self, Ledger, Stage, Verdict};
 use organcraft_capture::CapturePlan;
@@ -433,6 +434,16 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "midi.delete", label: "Remove an entry and its file from the library.", needs_organ: false, params: &[ID] },
     CommandSpec { id: "midi.play", label: "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal.", needs_organ: true, params: &[ID, PRESET, TEMPO] },
+    CommandSpec { id: "play.render", label: "Play a piece into a new WAV file (24-bit stereo) instead of the speakers, faster than real time. Give one of id, path or melody. Uses the loaded organ as it is set, the organ file you name, or the built-in tonewheel voice when there is none.", needs_organ: false, params: &[
+        ("out", "string", true, "Absolute path of the .wav file to write. An existing file is refused; its folder must exist."),
+        ("id", "integer", false, "Entry id from midi.list."),
+        ("path", "string", false, "Absolute path of a MIDI file."),
+        ("melody", "string", false, "Melody id from melody.list."),
+        ("organ", "string", false, "Organ file or package spec to play it on. Default: the loaded organ."),
+        PRESET,
+        TEMPO,
+        ("tail_s", "number", false, "Seconds of sound kept after the last note, 0 to 30, default 4."),
+    ] },
     CommandSpec { id: "player.stop", label: "Stop playback and release the keys the player holds.", needs_organ: false, params: &[] },
     CommandSpec { id: "player.pause", label: "Pause or resume playback.", needs_organ: false, params: &[
         ("paused", "boolean", true, "true to pause, false to resume."),
@@ -1187,6 +1198,69 @@ impl Session {
         self.now_playing = Some((title.to_owned(), Arc::new(bytes.to_vec())));
         self.plays += 1;
         Ok(summary)
+    }
+
+    /// Prepare `play.render`. The job does not need the session any more, so a window can run
+    /// it on another thread.
+    pub fn render_job(&mut self, p: &Value) -> Result<RenderJob, CoreError> {
+        let given = |k: &str| p.get(k).is_some_and(|v| !v.is_null());
+        if ["id", "path", "melody"].iter().filter(|k| given(k)).count() != 1 {
+            return Err(bad("give one of id, path or melody"));
+        }
+        let out = PathBuf::from(p_str(p, "out")?);
+        crate::render::check_out(&out)?;
+        let mut preset = preset_param(p)?;
+        let tempo = tempo_param(p)?;
+        let tail_s = if given("tail_s") {
+            p_f64(p, "tail_s")?
+        } else {
+            4.0
+        };
+        if !(0.0..=30.0).contains(&tail_s) {
+            return Err(bad("'tail_s' must be between 0 and 30"));
+        }
+        let (title, music) = if given("id") {
+            let id = p_u64(p, "id")?;
+            let music = self.library()?.read(id)?;
+            let entry = self.library()?.get(id);
+            (entry.map(|e| e.title.clone()).unwrap_or_default(), music)
+        } else if given("melody") {
+            let id = p_str(p, "melody")?;
+            let info = crate::melodies::get(id)
+                .ok_or_else(|| bad(format!("no melody '{id}'; see melody.list")))?;
+            let music = crate::melodies::to_midi_bytes(id, None)
+                .ok_or_else(|| bad(format!("could not synthesize melody '{id}'")))?;
+            preset = preset.or_else(|| Preset::from_id(info.suggested_preset));
+            (info.title.to_owned(), music)
+        } else {
+            let path = p_path(p)?;
+            let name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+            (name.unwrap_or_default(), std::fs::read(&path)?)
+        };
+        let instrument = if given("organ") {
+            let organ = PathBuf::from(p_str(p, "organ")?);
+            if !crate::source::exists(&organ) {
+                return Err(bad(format!("no such file: {}", organ.display())));
+            }
+            Instrument::File(organ)
+        } else {
+            match &self.engine {
+                Some(e) if e.status().organ.is_some() || e.tonewheel_state().enabled => {
+                    let (console, renderer) = e.twin()?;
+                    Instrument::Playing(Box::new(console), Box::new(renderer))
+                }
+                _ => Instrument::Tonewheel,
+            }
+        };
+        Ok(RenderJob {
+            title,
+            music,
+            instrument,
+            preset,
+            tempo,
+            tail_s,
+            out,
+        })
     }
 
     /// Read access for drawing. Changes go through [`Session::execute`].
@@ -2078,6 +2152,13 @@ impl Session {
                     .unwrap_or(UNKNOWN_LICENCE)
                     .to_owned();
                 let report = self.library()?.import_path(&path, &composer, &licence)?;
+                if report.added.is_empty() {
+                    return Err(bad(if report.skipped.is_empty() {
+                        format!("no .mid files in {}", path.display())
+                    } else {
+                        format!("nothing was added: {}", report.skipped.join("; "))
+                    }));
+                }
                 Ok(
                     json!({ "added": report.added.len(), "skipped": report.skipped, "entries": report.added }),
                 )
@@ -2110,6 +2191,7 @@ impl Session {
                     .unwrap_or_default();
                 self.play_bytes(&bytes, &title, preset, tempo)
             }
+            "play.render" => self.render_job(p)?.run(),
             "player.stop" => {
                 self.player.stop();
                 Ok(serde_json::to_value(self.player.status())?)
