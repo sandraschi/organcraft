@@ -282,6 +282,8 @@ fn an_organ_definition_cannot_lead_to_samples_outside() {
     for (line, fine) in [
         (r"Pipe001=great\c.wav", true),
         ("Comments=", true),
+        ("OrganComments=A: B", true),
+        ("ChurchAddress=...", true),
         ("Comments=.", true),
         (r"Pipe001=..\read-other\c.wav", false),
         (r"Pipe001=C:\Users\c.wav", false),
@@ -389,6 +391,18 @@ fn a_window_holds_a_connection_to_the_folders_it_named() {
         }
         ran
     });
+    // A request for folders that is refused ends the connection instead of leaving it free.
+    {
+        use std::io::{BufRead, BufReader, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = write!(
+            s,
+            "{{\"automation_roots\":{{}}}}\n{{\"command\":\"craft.status\",\"params\":{{}}}}\n"
+        );
+        let mut first = String::new();
+        BufReader::new(s).read_line(&mut first).unwrap();
+        assert!(first.contains("\"ok\":false"), "{first}");
+    }
     let mut agent = ControlClient::connect(port).unwrap();
     agent.confine(&roots(&f)).unwrap();
     let e = agent

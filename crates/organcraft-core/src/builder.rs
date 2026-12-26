@@ -194,6 +194,13 @@ pub fn slice_take_wav(
             continue;
         }
         let pipe_path = out_dir.join(format!("{midi:03}.wav"));
+        // Writing through a link would replace a file somewhere else.
+        if pipe_path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            return Err(CoreError::BadParams(format!(
+                "{} is a link; nothing was written through it",
+                pipe_path.display()
+            )));
+        }
         let spec = hound::WavSpec {
             channels: 2,
             sample_rate: sr,
@@ -281,6 +288,29 @@ mod tests {
             w.write_sample(q).unwrap();
         }
         w.finalize().unwrap();
+    }
+
+    #[test]
+    fn a_pipe_file_that_is_a_link_is_not_written_through() {
+        let root = std::env::temp_dir().join(format!("organcraft-slice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("out")).unwrap();
+        let (take, mine) = (root.join("take.wav"), root.join("mine.wav"));
+        write_synthetic_pipe_wav(&take, 261.6, 48_000, 1.8, 1.1);
+        std::fs::write(&mine, "my recording").unwrap();
+        let link = root.join("out").join("060.wav");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&mine, &link);
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&mine, &link);
+        // Windows needs developer mode or administrator rights for a file link.
+        if made.is_err() {
+            eprintln!("not checked: this account cannot make file links");
+            return;
+        }
+        assert!(slice_take_wav(&take, &root.join("out"), 60, 0.01, false).is_err());
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "my recording");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

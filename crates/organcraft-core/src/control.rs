@@ -109,14 +109,17 @@ fn serve_client(
         }
         let parsed = serde_json::from_str::<Value>(&line);
         // Whoever talks something else (a browser talks HTTP) gets no second line read.
-        let hang_up = parsed.is_err();
+        let mut hang_up = parsed.is_err();
         let answer = match parsed {
             Err(e) => Err(format!("request is not JSON: {e}")),
             Ok(msg) if msg.get("automation_roots").is_some() => {
                 if roots.is_some() {
                     Err("the folders of this connection are already set".to_string())
                 } else {
-                    Roots::from_json(&msg["automation_roots"])
+                    let asked = Roots::from_json(&msg["automation_roots"]);
+                    // Whoever asked for limits must not go on without them.
+                    hang_up = asked.is_err();
+                    asked
                         .map(|r| json!({ "automation_roots": roots.insert(r).to_json() }))
                         .map_err(|e| e.to_string())
                 }
@@ -201,8 +204,13 @@ fn listen_until(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                let Ok(stream) = stream else { continue };
+                let Ok(mut stream) = stream else { continue };
                 if Arc::strong_count(&slots) > MAX_CLIENTS {
+                    let _ = writeln!(
+                        stream,
+                        "{}",
+                        json!({ "ok": false, "error": "too many connections" })
+                    );
                     continue;
                 }
                 let (tx, wake, slot) = (tx.clone(), Arc::clone(&wake), Arc::clone(&slots));

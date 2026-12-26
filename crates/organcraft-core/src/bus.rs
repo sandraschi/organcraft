@@ -1358,7 +1358,7 @@ impl Session {
         }
         match id {
             "craft.health" => Ok(json!({
-                "ok": true,
+                "ok": self.engine.as_ref().and_then(Engine::sound_problem).is_none(),
                 "name": "organcraft",
                 "version": env!("CARGO_PKG_VERSION"),
                 "engine_started": self.engine.is_some(),

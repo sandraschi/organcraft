@@ -1329,6 +1329,7 @@ impl SoundHealth {
         if !self.crashed.load(Ordering::Relaxed) {
             let run = std::panic::AssertUnwindSafe(|| render(data));
             if std::panic::catch_unwind(run).is_ok() {
+                self.lost.store(false, Ordering::Relaxed);
                 return;
             }
             self.crashed.store(true, Ordering::Relaxed);
@@ -1336,11 +1337,16 @@ impl SoundHealth {
         data.fill(0.0);
     }
 
+    fn failed(&self, error: &cpal::StreamError) {
+        eprintln!("audio stream error: {error}");
+        self.lost.store(true, Ordering::Relaxed);
+    }
+
     fn problem(&self) -> Option<&'static str> {
         if self.crashed.load(Ordering::Relaxed) {
             Some("the sound engine stopped after an internal error; restart OrganCraft")
         } else if self.lost.load(Ordering::Relaxed) {
-            Some("the sound device is gone; choose one in Settings or restart OrganCraft")
+            Some("the sound output stopped; choose a device in Settings or restart OrganCraft")
         } else {
             None
         }
@@ -1550,10 +1556,7 @@ impl Engine {
                     filling.fill(data, |data| renderer.render_interleaved(data, ch));
                 },
                 move |e| {
-                    if matches!(e, cpal::StreamError::DeviceNotAvailable) {
-                        failing.lost.store(true, Ordering::Relaxed);
-                    }
-                    eprintln!("audio stream error: {e}");
+                    failing.failed(&e);
                 },
                 None,
             )
@@ -2736,6 +2739,22 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_error_is_reported_until_sound_flows_again() {
+        let health = SoundHealth::default();
+        let mut data = [0.0f32; 8];
+        // On Windows every error ends the stream, not only a device that is gone.
+        health.failed(&cpal::StreamError::BackendSpecific {
+            err: cpal::BackendSpecificError {
+                description: "the audio service stopped".into(),
+            },
+        });
+        assert!(health.problem().is_some());
+        // Elsewhere the stream goes on after a dropout.
+        health.fill(&mut data, |d| d.fill(0.25));
+        assert!(health.problem().is_none());
+    }
 
     #[test]
     fn a_fault_in_the_engine_is_silence_and_is_reported() {

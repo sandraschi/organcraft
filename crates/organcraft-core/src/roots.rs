@@ -282,6 +282,16 @@ fn leaves(name: &str) -> bool {
             .any(|part| part.trim().len() > 1 && part.chars().all(|c| c == '.' || c == ' '))
 }
 
+/// Keys of an organ definition that hold text for people and never name a file.
+const FREE_TEXT: [&str; 6] = [
+    "ChurchName",
+    "ChurchAddress",
+    "OrganBuilder",
+    "OrganBuildDate",
+    "OrganComments",
+    "RecordingDetails",
+];
+
 /// The first line of an organ definition that leads out of its folder, by its name or by a link
 /// on the way.
 fn way_out(organ: &Path) -> Option<String> {
@@ -313,6 +323,9 @@ fn way_out(organ: &Path) -> Option<String> {
         !folder_inside || linked && !inside(&file)
     };
     text.lines()
-        .find(|l| l.split_once('=').is_some_and(|(_, v)| out(v.trim())))
+        .find(|l| {
+            l.split_once('=')
+                .is_some_and(|(k, v)| !FREE_TEXT.contains(&k.trim()) && out(v.trim()))
+        })
         .map(|l| l.trim().chars().take(120).collect())
 }
