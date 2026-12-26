@@ -11,7 +11,7 @@
     CliPackage  = 'organcraft-mcp'
     CliBin      = 'organcraft-mcp'
     CliSmoke    = @('--help')
-    McpArgs     = @('mcp')
+    McpArgs     = @('mcp', '--automation-read-root', 'docs', '--automation-write-root', 'target')
     McpSmoke    = @('mcp')
     Installer   = $true
     Mcpb        = $true

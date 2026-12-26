@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.6.0)
+## 0.6.0 - not released yet
 
 - Welcome screen: three ways to begin, and whether sound, MIDI and organs were found. It opens at start until you clear its checkbox. The step-by-step setup is now Help > Setup.
 - Save as WAV on every piece of the Music page.
