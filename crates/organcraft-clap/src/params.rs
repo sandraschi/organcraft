@@ -12,6 +12,8 @@ pub const PARAM_TREMULANT_DEPTH: u32 = 0x2005;
 pub const PARAM_ROTARY_FAST: u32 = 0x2006;
 /// Stepped: 0 leaves the stops alone, 1 to 6 draw the built-in registrations [`REGISTRATIONS`].
 pub const PARAM_REGISTRATION: u32 = 0x2007;
+/// Stepped: 0 = Off, 1..=3 = V1..V3, 4..=6 = C1..C3 ([`VIBRATOS`]).
+pub const PARAM_VIBRATO: u32 = 0x2008;
 pub const PARAM_DRAWBAR_BASE: u32 = 0x2010;
 
 /// A parameter edit from the editor window, on its way to the audio thread and the host.
@@ -34,7 +36,10 @@ pub struct ParamDef {
     pub stepped: bool,
 }
 
-pub const N_PARAMS: usize = 16;
+pub const N_PARAMS: usize = 17;
+
+/// Names of the Vibrato parameter's steps, 0 first.
+pub const VIBRATOS: [&str; 7] = ["Off", "V1", "V2", "V3", "C1", "C2", "C3"];
 
 /// Names of the Registration parameter's steps, 0 first. Steps 1 to 6 follow
 /// `organcraft_core::arrange::Preset::ALL`.
@@ -107,6 +112,15 @@ pub const PARAMS: [ParamDef; N_PARAMS] = [
         id: PARAM_REGISTRATION,
         name: "Registration",
         module: "Console",
+        min: 0.0,
+        max: 6.0,
+        default: 0.0,
+        stepped: true,
+    },
+    ParamDef {
+        id: PARAM_VIBRATO,
+        name: "Vibrato",
+        module: "Tonewheel",
         min: 0.0,
         max: 6.0,
         default: 0.0,
@@ -214,6 +228,7 @@ pub struct PluginState {
     pub tremulant_rate_hz: f32,
     pub tremulant_depth: f32,
     pub rotary_fast: bool,
+    pub vibrato: u8,
     pub drawbars: [u8; 9],
     /// Optional path to a GrandOrgue `.organ` file or `.orgue` package.
     pub organ_path: Option<String>,
@@ -243,6 +258,7 @@ impl Default for PluginState {
             tremulant_rate_hz: 5.5,
             tremulant_depth: 0.15,
             rotary_fast: false,
+            vibrato: 0,
             drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
             organ_path: None,
             active_stops: Vec::new(),

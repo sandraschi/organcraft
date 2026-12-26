@@ -13,10 +13,11 @@
 use crate::params::{
     param_def, GuiMsg, PluginState, N_PARAMS, PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
     PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH,
-    PARAM_TREMULANT_RATE,
+    PARAM_TREMULANT_RATE, PARAM_VIBRATO,
 };
 use organcraft_core::arrange::{self, OrganView, Preset};
 use organcraft_core::combinations::CombinationBank;
+use organcraft_core::engine::Vibrato;
 use organcraft_core::engine::{Console, Renderer};
 use organcraft_dsp::DRAWBARS;
 use serde_json::{json, Value};
@@ -522,6 +523,18 @@ impl ClapOrganEngine {
                     .ok_or("rotary param unavailable")?;
                 Ok(json!({ "fast": v >= 0.5 }))
             }
+            "tonewheel.vibrato" => {
+                let raw = params
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .ok_or("missing 'mode' (off, v1, v2, v3, c1, c2, c3)")?;
+                let mode = Vibrato::parse(raw)
+                    .ok_or("unknown vibrato mode; use off, v1, v2, v3, c1, c2, or c3")?;
+                let v = self
+                    .set_param(PARAM_VIBRATO, f32::from(mode.to_index()))
+                    .ok_or("vibrato param unavailable")?;
+                Ok(json!({ "vibrato": Vibrato::from_index(v.round() as u8).as_str() }))
+            }
             "combo.store" => {
                 let slot = params.get("slot").and_then(Value::as_u64).ok_or(
                     "missing 'slot' (0 to 63, the General recalled by Program Change slot + 1)",
@@ -582,6 +595,7 @@ impl ClapOrganEngine {
             PARAM_TREMULANT_DEPTH => Some(self.state.tremulant_depth),
             PARAM_ROTARY_FAST => Some(if self.state.rotary_fast { 1.0 } else { 0.0 }),
             PARAM_REGISTRATION => Some(f32::from(self.state.registration)),
+            PARAM_VIBRATO => Some(f32::from(self.state.vibrato)),
             id if (PARAM_DRAWBAR_BASE..PARAM_DRAWBAR_BASE + DRAWBARS as u32).contains(&id) => {
                 let idx = (id - PARAM_DRAWBAR_BASE) as usize;
                 self.state.drawbars.get(idx).map(|&v| f32::from(v))
@@ -628,6 +642,8 @@ impl ClapOrganEngine {
             PARAM_ROTARY_FAST => {
                 self.state.rotary_fast = v >= 0.5;
                 self.console.set_tonewheel_rotary(self.state.rotary_fast);
+                self.console
+                    .set_tonewheel_vibrato(Vibrato::from_index(self.state.vibrato));
             }
             PARAM_REGISTRATION => {
                 let step = v as u8;
@@ -639,6 +655,12 @@ impl ClapOrganEngine {
                         self.apply_preset(preset);
                     }
                 }
+            }
+            PARAM_VIBRATO => {
+                let step = (v as u8).min(6);
+                self.state.vibrato = step;
+                self.console
+                    .set_tonewheel_vibrato(Vibrato::from_index(step));
             }
             id if (PARAM_DRAWBAR_BASE..PARAM_DRAWBAR_BASE + DRAWBARS as u32).contains(&id) => {
                 let idx = (id - PARAM_DRAWBAR_BASE) as usize;
@@ -679,6 +701,8 @@ impl ClapOrganEngine {
         self.apply_gain();
         self.apply_tremolo();
         self.console.set_tonewheel_rotary(self.state.rotary_fast);
+        self.console
+            .set_tonewheel_vibrato(Vibrato::from_index(self.state.vibrato));
         for (i, &pos) in self.state.drawbars.iter().enumerate() {
             self.console.set_tonewheel_drawbar(i, pos);
         }

@@ -1058,7 +1058,7 @@ mod tests {
 #[cfg(test)]
 mod alloc_tests {
     use crate::engine::ClapOrganEngine;
-    use crate::params::PARAM_REGISTRATION;
+    use crate::params::{PARAM_REGISTRATION, PARAM_VIBRATO};
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
@@ -1159,5 +1159,34 @@ mod alloc_tests {
         run(&mut e);
         let n = allocations(|| run(&mut e));
         assert_eq!(n, 0, "{n} allocations drawing registrations");
+    }
+
+    #[test]
+    fn vibrato_parameter_change_through_process_does_not_allocate() {
+        let mut e = ClapOrganEngine::new(48_000.0);
+        e.activate(48_000.0);
+        e.note_on(0, 69, 1.0);
+        let mut left = [0.0f32; 128];
+        let mut right = [0.0f32; 128];
+        let mut run = |e: &mut ClapOrganEngine| {
+            for step in [0.0f32, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.0] {
+                let _ = e.set_param(PARAM_VIBRATO, step);
+                e.render_stereo(&mut left, &mut right);
+            }
+        };
+        run(&mut e);
+        let n = allocations(|| run(&mut e));
+        assert_eq!(n, 0, "{n} allocations changing vibrato during process");
+    }
+
+    #[test]
+    fn legacy_plugin_state_without_vibrato_loads_as_off() {
+        let old_json = br#"{"schema_version":2,"master_volume":0.9,"swell":1.0,"tremulant":false,"tremulant_rate_hz":5.5,"tremulant_depth":0.15,"rotary_fast":true,"drawbars":[8,8,8,0,0,0,0,0,0]}"#;
+        let mut e = ClapOrganEngine::new(48_000.0);
+        e.activate(48_000.0);
+        let _ = e.set_param(PARAM_VIBRATO, 6.0);
+        assert_eq!(e.get_param(PARAM_VIBRATO), Some(6.0));
+        e.load_state_json(old_json).unwrap();
+        assert_eq!(e.get_param(PARAM_VIBRATO), Some(0.0));
     }
 }

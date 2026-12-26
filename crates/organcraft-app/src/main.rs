@@ -667,6 +667,7 @@ impl OrganCraftApp {
                 tw_perc_on: tw.perc_on,
                 tw_perc_third: tw.perc_third,
                 tw_drive: tw.drive,
+                tw_vibrato: tw.vibrato.to_owned(),
             }
         })
     }
@@ -1231,6 +1232,9 @@ impl OrganCraftApp {
                 }
                 Act::TwDrive(d) => {
                     self.exec("tonewheel.drive", &json!({ "drive": f64::from(d) }));
+                }
+                Act::TwVibrato(mode) => {
+                    self.exec("tonewheel.vibrato", &json!({ "mode": mode }));
                 }
                 Act::AllStops(on) => {
                     self.exec("stop.set_all", &json!({ "on": on }));

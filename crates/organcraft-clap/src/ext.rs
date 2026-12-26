@@ -1,6 +1,9 @@
 //! CLAP 1.2.2 extensions: audio-ports, note-ports, params, state, and gui on Windows.
 
-use crate::params::{param_def, param_index, N_PARAMS, PARAMS, PARAM_REGISTRATION, REGISTRATIONS};
+use crate::params::{
+    param_def, param_index, N_PARAMS, PARAMS, PARAM_REGISTRATION, PARAM_VIBRATO, REGISTRATIONS,
+    VIBRATOS,
+};
 use crate::plugin::this;
 use clap_sys::events::{clap_input_events, clap_output_events};
 use clap_sys::ext::audio_ports::{
@@ -228,6 +231,9 @@ unsafe extern "C" fn params_value_to_text(
     let text = if id == PARAM_REGISTRATION {
         let step = value.round().clamp(0.0, (REGISTRATIONS.len() - 1) as f64) as usize;
         REGISTRATIONS[step].to_owned()
+    } else if id == PARAM_VIBRATO {
+        let step = value.round().clamp(0.0, (VIBRATOS.len() - 1) as f64) as usize;
+        VIBRATOS[step].to_owned()
     } else if def.stepped {
         format!("{:.0}", value.round())
     } else {
@@ -254,6 +260,16 @@ unsafe extern "C" fn params_text_to_value(
     let s = unsafe { CStr::from_ptr(text) }.to_string_lossy();
     if id == PARAM_REGISTRATION {
         if let Some(step) = REGISTRATIONS
+            .iter()
+            .position(|r| r.eq_ignore_ascii_case(s.trim()))
+        {
+            // SAFETY: `out` is non-null and writable.
+            unsafe { *out = step as f64 };
+            return true;
+        }
+    }
+    if id == PARAM_VIBRATO {
+        if let Some(step) = VIBRATOS
             .iter()
             .position(|r| r.eq_ignore_ascii_case(s.trim()))
         {

@@ -742,10 +742,67 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
             }
         }
         ui.add_space(8.0);
+        ui.label(RichText::new("Tonewheel").color(skin.accent).size(19.0));
+        note(
+            ui,
+            skin,
+            "Built-in tonewheel organ demos (no sample set needed). Each button sets a classic drawbar, vibrato/chorus, percussion and rotary registration and plays a built-in Bach theme.",
+        );
+        let mut chosen_tw: Option<&'static str> = None;
+        for (preset_id, title, details) in [
+            (
+                "ballad",
+                "Ballad - Air (BWV 1068)",
+                "Drawbars 888000000, Chorus C3, Rotary slow",
+            ),
+            (
+                "full",
+                "Full - Toccata in D minor (BWV 565)",
+                "Drawbars 888888888, Rotary fast",
+            ),
+            (
+                "jazz",
+                "Jazz - Brandenburg No. 3 (BWV 1048)",
+                "Drawbars 008000000, Percussion 3rd fast",
+            ),
+            (
+                "gospel",
+                "Gospel - Jesu, Joy of Man's Desiring (BWV 147)",
+                "Drawbars 800000008, Vibrato V3",
+            ),
+        ] {
+            card(ui, skin, false, |ui| {
+                egui::Sides::new().shrink_left().wrap().show(
+                    ui,
+                    |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).size(17.0).color(skin.text));
+                            note(ui, skin, details);
+                        });
+                    },
+                    |ui| {
+                        if ui
+                            .button(RichText::new("Play").strong().size(16.0))
+                            .clicked()
+                        {
+                            chosen_tw = Some(preset_id);
+                        }
+                    },
+                );
+            });
+            ui.add_space(3.0);
+        }
+        if let Some(preset_id) = chosen_tw {
+            app.tonewheel_auto = false;
+            if let Some(v) = app.exec("tonewheel.demo", &json!({ "preset": preset_id })) {
+                app.music.last_play = Some(v);
+            }
+        }
+        ui.add_space(8.0);
         ui.label(RichText::new("Theatre organ and tonewheel organ").color(skin.accent).size(19.0));
         card(ui, skin, false, |ui| {
             note(ui, skin, "Theatre organ: load a theatre set (the free Barton from the South African Virtual Pipe Organ Project is in Find Organs) and play your own MIDI from the Music page. Second touch, traps and percussion are planned.");
-            note(ui, skin, "Tonewheel organ: the built-in voice needs no samples. Switch it on in the Console (Tonewheel organ), pull the drawbars, and play your own MIDI from the Music page; percussion, drive and a rotary speaker are there. A tonewheel demo programme and vibrato are planned.");
+            note(ui, skin, "Tonewheel organ: the built-in voice needs no samples. Switch it on in the Console (Tonewheel organ), pull the drawbars, and play your own MIDI from the Music page; percussion, scanner vibrato/chorus (V1-V3, C1-C3), drive, a rotary speaker, and the Tonewheel demo programme above are built in.");
         });
     });
     if let Some(d) = chosen {

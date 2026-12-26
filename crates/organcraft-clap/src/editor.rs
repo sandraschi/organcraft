@@ -10,7 +10,7 @@
 use crate::params::{
     param_def, param_index, GuiMsg, N_PARAMS, PARAM_DRAWBAR_BASE, PARAM_MASTER_VOLUME,
     PARAM_REGISTRATION, PARAM_ROTARY_FAST, PARAM_SWELL, PARAM_TREMULANT, PARAM_TREMULANT_DEPTH,
-    PARAM_TREMULANT_RATE, REGISTRATIONS,
+    PARAM_TREMULANT_RATE, PARAM_VIBRATO, REGISTRATIONS, VIBRATOS,
 };
 use egui::{
     Color32, CornerRadius, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
@@ -550,6 +550,16 @@ fn drawbars(ui: &mut Ui, view: &View, out: &mut Vec<Action>) {
             ui.spacing_mut().item_spacing.x = 10.0;
             for i in 0..9 {
                 drawbar(ui, view, out, i);
+            }
+        });
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Vibrato / Chorus").color(MUTED));
+            let cur = view.param(PARAM_VIBRATO).round().clamp(0.0, 6.0) as usize;
+            for (step, name) in VIBRATOS.iter().enumerate() {
+                if tablet(ui, name, cur == step, None).clicked() {
+                    click_param(out, PARAM_VIBRATO, step as f32);
+                }
             }
         });
     });

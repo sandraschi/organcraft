@@ -33,6 +33,7 @@ pub(crate) struct Snapshot {
     pub tw_perc_on: bool,
     pub tw_perc_third: bool,
     pub tw_drive: f32,
+    pub tw_vibrato: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +52,7 @@ pub(crate) enum Act {
     TwRotary(bool),
     TwPerc(bool, bool),
     TwDrive(f32),
+    TwVibrato(&'static str),
     AllStops(bool),
     Panic,
     Load(PathBuf),
@@ -797,6 +799,21 @@ pub(crate) fn tuning_and_tonewheel_bar(
             if ui.toggle_value(&mut p3, "Perc 3rd").changed() {
                 acts.push(Act::TwPerc(p3, true));
             }
+            let vib_lbl = ui.label(egui::RichText::new("Vibrato").color(skin.muted).size(12.0));
+            let cur_vib =
+                organcraft_core::engine::Vibrato::parse(&snap.tw_vibrato).unwrap_or_default();
+            egui::ComboBox::from_id_salt("tw_vibrato")
+                .selected_text(cur_vib.label())
+                .width(58.0)
+                .show_ui(ui, |ui| {
+                    for mode in organcraft_core::engine::Vibrato::ALL {
+                        if ui.selectable_label(cur_vib == mode, mode.label()).clicked() {
+                            acts.push(Act::TwVibrato(mode.as_str()));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(vib_lbl.id);
             let mut drv = snap.tw_drive;
             let drv_lbl = ui.label(egui::RichText::new("Drive").color(skin.muted).size(12.0));
             if ui
