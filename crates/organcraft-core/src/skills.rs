@@ -38,8 +38,8 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../skills/organcraft-recording/SKILL.md"),
     ),
     (
-        "organcraft-theatre-and-hammond",
-        include_str!("../../../skills/organcraft-theatre-and-hammond/SKILL.md"),
+        "organcraft-theatre-and-tonewheel",
+        include_str!("../../../skills/organcraft-theatre-and-tonewheel/SKILL.md"),
     ),
     (
         "organcraft-bach-life-and-works",

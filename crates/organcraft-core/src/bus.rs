@@ -433,7 +433,7 @@ const CATALOG: &[CommandSpec] = &[
         ("notes", "string", false, "New notes."),
     ] },
     CommandSpec { id: "midi.delete", label: "Remove an entry and its file from the library.", needs_organ: false, params: &[ID] },
-    CommandSpec { id: "midi.play", label: "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal.", needs_organ: true, params: &[ID, PRESET, TEMPO] },
+    CommandSpec { id: "midi.play", label: "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal; without an organ, on the built-in tonewheel voice when it is on.", needs_organ: false, params: &[ID, PRESET, TEMPO] },
     CommandSpec { id: "play.render", label: "Play a piece into a new WAV file (24-bit stereo) instead of the speakers, faster than real time. Give one of id, path or melody. Uses the loaded organ as it is set, the organ file you name, or the built-in tonewheel voice when there is none.", needs_organ: false, params: &[
         ("out", "string", true, "Absolute path of the .wav file to write. An existing file is refused; its folder must exist."),
         ("id", "integer", false, "Entry id from midi.list."),
@@ -463,7 +463,7 @@ const CATALOG: &[CommandSpec] = &[
         ("mutopia_id", "integer", true, "Piece id from music.catalogue."),
     ] },
     CommandSpec { id: "ui.state", label: "The open window's page, skin and zoom, with the pages and skins it has. Window only: start OrganCraft with --control PORT and send this to that port (organcraft-mcp run --connect PORT, or mcp --connect PORT).", needs_organ: false, params: &[] },
-    CommandSpec { id: "ui.page", label: "Show one page of the open window (Console, Library, Score, ...). Window only, as ui.state.", needs_organ: false, params: &[PAGE] },
+    CommandSpec { id: "ui.page", label: "Show one page of the open window (Console, Library, Score, ..., or Welcome for the welcome screen). Window only, as ui.state.", needs_organ: false, params: &[PAGE] },
     CommandSpec { id: "ui.skin", label: "Switch the open window's skin. Window only, as ui.state.", needs_organ: false, params: &[SKIN] },
     CommandSpec { id: "ui.zoom", label: "Set the open window's zoom. Window only, as ui.state.", needs_organ: false, params: &[ZOOM] },
     CommandSpec { id: "ui.screenshot", label: "Photograph the open window as it is drawn into a PNG file; answers with its size. Window only, as ui.state.", needs_organ: false, params: &[PNG_OUT] },
@@ -527,12 +527,12 @@ const CATALOG: &[CommandSpec] = &[
         ("staff_space", "number", false, "Space between staff lines in points (default 8)."),
     ] },
     CommandSpec { id: "demo.list", label: "The demo programme: famous organ pieces with a registration for each.", needs_organ: false, params: &[] },
-    CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ (downloads it from Mutopia the first time).", needs_organ: true, params: &[
+    CommandSpec { id: "demo.play", label: "Play a demo piece on the loaded organ, or on the built-in tonewheel voice when it is on (downloads it from Mutopia the first time).", needs_organ: false, params: &[
         ("id", "string", true, "Demo id from demo.list."),
         TEMPO,
     ] },
     CommandSpec { id: "melody.list", label: "Built-in Bach themes and motifs (Brandenburg Concertos, Air, Jesu Joy, Wachet auf, WTC, B-A-C-H, Toccata) playable offline.", needs_organ: false, params: &[] },
-    CommandSpec { id: "melody.play", label: "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given.", needs_organ: true, params: &[
+    CommandSpec { id: "melody.play", label: "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given; without an organ, on the built-in tonewheel voice when it is on.", needs_organ: false, params: &[
         ("id", "string", true, "Melody id from melody.list (e.g. brandenburg_3, air_bwv1068, bach_motif)."),
         PRESET,
         ("tempo_bpm", "integer", false, "Optional tempo override in BPM (30 to 240)."),
@@ -1158,7 +1158,8 @@ impl Session {
             .map(|(t, b)| (self.plays, t.as_str(), Arc::clone(b)))
     }
 
-    /// Arrange a MIDI file for the loaded organ, set the registration and start playing.
+    /// Arrange a MIDI file for the loaded organ (or the built-in voice), set the registration
+    /// and start playing.
     fn play_bytes(
         &mut self,
         bytes: &[u8],
@@ -1168,23 +1169,19 @@ impl Session {
     ) -> Result<Value, CoreError> {
         let piece = midifile::parse(bytes)?;
         let (keys, events, summary) = {
-            let e = self.organ()?;
-            let view = arrange::view(e);
-            let nothing_drawn = view.stops.iter().all(|s| !s.2);
-            let chosen = preset.or(nothing_drawn.then_some(Preset::Plenum));
-            let registration = chosen.map(|pr| {
-                let reg = arrange::registration(&view, pr);
-                arrange::apply(e, &reg);
-                registration_json(&view, &reg)
-            });
-            let assignment =
-                arrange::assign_voices(&piece, &view, chosen.unwrap_or(Preset::Plenum));
-            let events = arrange::schedule(&piece, &view, &assignment);
+            let e = self.instrument()?;
+            let crate::render::Arranged {
+                view,
+                events,
+                drawn,
+                assignment,
+            } = crate::render::arrangement(e, &piece, preset);
+            let registration = drawn.as_ref().map(|(_, reg)| registration_json(&view, reg));
             let summary = json!({
                 "title": title,
                 "seconds": piece.seconds(),
                 "tempo": tempo,
-                "preset": chosen.map(Preset::id).unwrap_or("keep"),
+                "preset": drawn.as_ref().map_or("keep", |d| d.0.id()),
                 "registration": registration,
                 "voices": piece.voices.iter().zip(&assignment).filter(|(v, _)| v.notes > 0).map(|(v, m)| json!({
                     "name": v.name, "notes": v.notes, "lowest": v.lowest, "highest": v.highest,
@@ -1339,6 +1336,16 @@ impl Session {
             .as_ref()
             .filter(|e| e.status().organ.is_some())
             .ok_or_else(|| bad("no organ is loaded in this session; run organ.load first"))
+    }
+
+    /// What a piece can be played on: the loaded organ, or the built-in tonewheel voice.
+    fn instrument(&self) -> Result<&Engine, CoreError> {
+        self.engine
+            .as_ref()
+            .filter(|e| e.status().organ.is_some() || e.tonewheel_state().enabled)
+            .ok_or_else(|| {
+                bad("nothing to play on in this session; run organ.load, or tonewheel.mode {\"on\": true} for the built-in voice")
+            })
     }
 
     /// Run one command. Parameters are checked before anything is changed.
@@ -2182,7 +2189,7 @@ impl Session {
                 let id = p_u64(p, "id")?;
                 let preset = preset_param(p)?;
                 let tempo = tempo_param(p)?;
-                self.organ()?;
+                self.instrument()?;
                 let bytes = self.library()?.read(id)?;
                 let title = self
                     .library()?
@@ -2330,7 +2337,7 @@ impl Session {
             "speech.say" => {
                 if self.voice.is_some() {
                     return Err(bad(
-                        "Johann Sebastian spricht gerade; speech.say ist waehrend des Gespraechs aus.",
+                        "a conversation with Johann Sebastian is running; speech.say is off until it ends",
                     ));
                 }
                 let text = p_str(p, "text")?;
@@ -2561,7 +2568,7 @@ impl Session {
                     .into_iter()
                     .find(|d| d.id == did)
                     .ok_or_else(|| bad(format!("no demo '{did}'; see demo.list")))?;
-                self.organ()?;
+                self.instrument()?;
                 let piece = self
                     .mutopia()?
                     .iter()
@@ -2610,7 +2617,7 @@ impl Session {
                 };
                 let info = crate::melodies::get(&mid)
                     .ok_or_else(|| bad(format!("no melody '{mid}'; see melody.list")))?;
-                self.organ()?;
+                self.instrument()?;
                 let bytes = crate::melodies::to_midi_bytes(&mid, bpm_override)
                     .ok_or_else(|| bad(format!("could not synthesize melody '{mid}'")))?;
                 let preset = preset_override.or_else(|| Preset::from_id(info.suggested_preset));
@@ -2764,7 +2771,7 @@ mod tests {
             .execute("speech.say", &json!({ "text": "Guten Tag" }))
             .unwrap_err();
         assert!(e.to_string().contains(
-            "Johann Sebastian spricht gerade; speech.say ist waehrend des Gespraechs aus."
+            "a conversation with Johann Sebastian is running; speech.say is off until it ends"
         ));
     }
 

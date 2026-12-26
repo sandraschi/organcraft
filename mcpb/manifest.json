@@ -357,7 +357,7 @@
     },
     {
       "name": "midi_play",
-      "description": "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal."
+      "description": "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal; without an organ, on the built-in tonewheel voice when it is on."
     },
     {
       "name": "play_render",
@@ -397,7 +397,7 @@
     },
     {
       "name": "ui_page",
-      "description": "Show one page of the open window (Console, Library, Score, ...). Window only, as ui.state."
+      "description": "Show one page of the open window (Console, Library, Score, ..., or Welcome for the welcome screen). Window only, as ui.state."
     },
     {
       "name": "ui_skin",
@@ -505,7 +505,7 @@
     },
     {
       "name": "demo_play",
-      "description": "Play a demo piece on the loaded organ (downloads it from Mutopia the first time)."
+      "description": "Play a demo piece on the loaded organ, or on the built-in tonewheel voice when it is on (downloads it from Mutopia the first time)."
     },
     {
       "name": "melody_list",
@@ -513,7 +513,7 @@
     },
     {
       "name": "melody_play",
-      "description": "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given."
+      "description": "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given; without an organ, on the built-in tonewheel voice when it is on."
     }
   ]
 }

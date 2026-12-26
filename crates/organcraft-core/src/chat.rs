@@ -122,8 +122,8 @@ pub const PROMPTS: &[(&str, &str)] = &[
     ("French toccata sound", "How do I get a French symphonic toccata sound on this organ? Preview the grand choeur registration first."),
     ("Free organs to download", "Which free sample sets can I download, and which would suit French romantic music? Only list them, open nothing."),
     ("Find Bach in my library", "What Bach do I have in my MIDI library? Group it by kind (fugues, chorales, preludes)."),
-    ("Hammond drawbars", "Explain Hammond drawbars and registrations like 888000000, and say honestly what OrganCraft can do about it today."),
-    ("Theatre organ basics", "Explain how a Wurlitzer theatre organ differs from a church organ, and how I would register a ballad."),
+    ("Tonewheel drawbars", "Explain the drawbars of a tonewheel organ and registrations like 888000000, and set one up on the built-in tonewheel organ."),
+    ("Theatre organ basics", "Explain how a theatre organ differs from a church organ, and how I would register a ballad."),
     ("Sample my church organ", "I want to sample a real church organ. Walk me through permission, microphones and the key-pressing options OrganCraft supports."),
     ("Why does it sound thin?", "The organ sounds thin when I play. Check what is drawn and what could be wrong."),
 ];

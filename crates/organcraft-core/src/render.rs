@@ -98,7 +98,7 @@ impl RenderJob {
         };
         console.set_master_gain(HEADROOM_GAIN);
         let organ = console.organ_copy().map(|o| o.report.church_name);
-        let (events, preset) = arrangement(&console, &piece, self.preset);
+        let Arranged { events, drawn, .. } = arrangement(&console, &piece, self.preset);
         if events.is_empty() {
             return Err(bad("this piece has no notes the instrument can play"));
         }
@@ -122,7 +122,7 @@ impl RenderJob {
             "seconds": sound.len() as f64 / 2.0 / f64::from(rate),
             "sample_rate": rate,
             "bits": 24,
-            "preset": preset.map_or("keep", Preset::id),
+            "preset": drawn.map_or("keep", |d| d.0.id()),
             "tempo": self.tempo,
         }))
     }
@@ -130,12 +130,18 @@ impl RenderJob {
 
 type Events = Vec<(u64, usize, u8, bool)>;
 
-/// Set the registration as `midi.play` does and lay the voices out on the manuals.
-fn arrangement(
-    console: &Console,
-    piece: &Piece,
-    preset: Option<Preset>,
-) -> (Events, Option<Preset>) {
+/// A piece laid out for a console.
+pub(crate) struct Arranged {
+    pub view: OrganView,
+    pub events: Events,
+    /// The preset and what it drew; `None` when the stops were left as they are.
+    pub drawn: Option<(Preset, arrange::Registration)>,
+    /// The manual of each voice of the piece.
+    pub assignment: Vec<usize>,
+}
+
+/// Set the registration and lay the voices out on the manuals, for playing and for files.
+pub(crate) fn arrangement(console: &Console, piece: &Piece, preset: Option<Preset>) -> Arranged {
     let mut view = arrange::view(console);
     if view.manuals.is_empty() {
         // The tonewheel voice has one keyboard with every key.
@@ -144,16 +150,28 @@ fn arrangement(
             stops: Vec::new(),
             couplers: Vec::new(),
         };
-        let all_on_one = vec![0; piece.voices.len()];
-        return (arrange::schedule(piece, &view, &all_on_one), None);
+        let assignment = vec![0; piece.voices.len()];
+        return Arranged {
+            events: arrange::schedule(piece, &view, &assignment),
+            view,
+            drawn: None,
+            assignment,
+        };
     }
     let nothing_drawn = view.stops.iter().all(|s| !s.2);
     let chosen = preset.or(nothing_drawn.then_some(Preset::Plenum));
-    if let Some(p) = chosen {
-        arrange::apply(console, &arrange::registration(&view, p));
-    }
+    let drawn = chosen.map(|p| {
+        let registration = arrange::registration(&view, p);
+        arrange::apply(console, &registration);
+        (p, registration)
+    });
     let assignment = arrange::assign_voices(piece, &view, chosen.unwrap_or(Preset::Plenum));
-    (arrange::schedule(piece, &view, &assignment), chosen)
+    Arranged {
+        events: arrange::schedule(piece, &view, &assignment),
+        view,
+        drawn,
+        assignment,
+    }
 }
 
 /// Press the keys at their times and collect the sound, interleaved stereo.
@@ -269,5 +287,27 @@ mod tests {
         assert!(twin.tonewheel_state().enabled);
         assert_eq!(twin.reverb(), console.reverb());
         assert!(twin.organ_copy().is_none());
+    }
+
+    /// `midi.play` without an organ: the player's thread presses the built-in voice's keys.
+    #[test]
+    fn a_piece_sounds_on_the_built_in_voice_when_no_organ_is_loaded() {
+        let (console, mut renderer) = Console::headless(44_100);
+        console.set_tonewheel_mode(true);
+        let bytes = crate::melodies::to_midi_bytes("air_bwv1068", None).unwrap();
+        let piece = midifile::parse(&bytes).unwrap();
+        let a = arrangement(&console, &piece, Some(Preset::Plenum));
+        assert!(a.drawn.is_none(), "there are no stops to draw");
+        let mut player = crate::player::Player::default();
+        player.play(console.keys(), "Air", a.events, piece.duration_us);
+        let started = std::time::Instant::now();
+        let mut peak = 0.0f32;
+        while peak < 1e-3 {
+            assert!(started.elapsed().as_secs() < 10, "silent");
+            let mut sound = [0.0f32; 1024];
+            renderer.render_interleaved(&mut sound, 2);
+            peak = sound.iter().fold(peak, |p, s| p.max(s.abs()));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }

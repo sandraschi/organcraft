@@ -26,7 +26,7 @@ description: Organ repertoire by era and school - what to play, which registrati
 - **20th century** (Messiaen, Duruflé, Alain, Hindemith, Distler): many need a large organ;
   copyright still applies to most of it.
 - **Theatre organ** (Wurlitzer era, 1920s): light music, song arrangements, accompanying silent
-  films. See organcraft-theatre-and-hammond.
+  films. See organcraft-theatre-and-tonewheel.
 
 ## Famous pieces people ask for
 

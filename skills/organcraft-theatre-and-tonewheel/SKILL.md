@@ -1,5 +1,5 @@
 ---
-name: organcraft-theatre-and-hammond
+name: organcraft-theatre-and-tonewheel
 description: Theatre organs (Wurlitzer, Barton, Compton) and the Hammond tonewheel organ - how they work, how they are registered, and what OrganCraft supports today versus plans.
 ---
 
@@ -50,11 +50,13 @@ An electric organ (Laurens Hammond, 1935). The B-3 and C-3 (1955-1974) are the c
 
 ### In OrganCraft
 
-There is no tonewheel voice yet. A planned additive voice would model the 91 wheels, drawbars,
-percussion, key click, vibrato and chorus, and a Leslie. It is not a sample set and needs no
-samples. Until then, Hammond pieces can play on church flutes and principals at the same footages
-(16, 8, 4 for 888000000), which sounds organ-like but not like a Hammond. Say so to the user
-instead of pretending.
+A tonewheel voice is built in; it needs no samples. It models the 91 wheels, nine drawbars,
+percussion, key click, drive and a rotary speaker. Commands: `tonewheel.mode` (on or off),
+`tonewheel.drawbar`, `tonewheel.percussion`, `tonewheel.rotary`, `tonewheel.drive`,
+`tonewheel.key`, `tonewheel.state`. It is on at start when no organ is loaded, and then
+`midi.play`, `demo.play` and `melody.play` play on it, all voices on one keyboard. Scanner
+vibrato and chorus, a second manual and pedal drawbars are not built. Say so to the user instead
+of pretending.
 
 ## Wurlitzer electric organs
 

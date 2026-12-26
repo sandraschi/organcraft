@@ -155,12 +155,12 @@ pub fn mode_note(mode: VoiceMode) -> String {
 
 /// Every call to SpeechCraft is bounded by this, so a dead or hanging SpeechCraft never freezes us.
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
-const NO_ANSWER: &str = "SpeechCraft antwortet nicht";
+const NO_ANSWER: &str = "SpeechCraft does not answer";
 /// The app name OrganCraft starts sessions under.
 const APP: &str = "organcraft";
 
 fn busy_with(owner: &str) -> String {
-    format!("SpeechCraft spricht schon mit {owner}")
+    format!("SpeechCraft is already talking with {owner}")
 }
 
 /// A start SpeechCraft accepted: the session id and the event cursor to poll from. The
@@ -600,7 +600,7 @@ pub(crate) mod tests {
         let e = LiveClient::new(&base)
             .start(1, "s", VoiceMode::Gespraech, AudioMode::Headphones)
             .unwrap_err();
-        assert_eq!(e, "SpeechCraft spricht schon mit smbcraft");
+        assert_eq!(e, "SpeechCraft is already talking with smbcraft");
     }
 
     #[test]
@@ -615,9 +615,13 @@ pub(crate) mod tests {
 
     #[test]
     fn cleanup_is_offered_only_when_our_own_session_may_still_run() {
-        assert!(offers_cleanup("SpeechCraft antwortet nicht"));
-        assert!(offers_cleanup("SpeechCraft spricht schon mit organcraft"));
-        assert!(!offers_cleanup("SpeechCraft spricht schon mit smbcraft"));
+        assert!(offers_cleanup("SpeechCraft does not answer"));
+        assert!(offers_cleanup(
+            "SpeechCraft is already talking with organcraft"
+        ));
+        assert!(!offers_cleanup(
+            "SpeechCraft is already talking with smbcraft"
+        ));
         assert!(!offers_cleanup("kein Schluessel"));
     }
 
@@ -767,7 +771,7 @@ pub(crate) mod tests {
             "{:?}",
             t.elapsed()
         );
-        assert_eq!(e, "SpeechCraft antwortet nicht");
+        assert_eq!(e, "SpeechCraft does not answer");
     }
 
     #[test]
@@ -780,7 +784,7 @@ pub(crate) mod tests {
         assert!(!c.available());
         assert!(t.elapsed() < Duration::from_millis(2500));
         let t = Instant::now();
-        assert_eq!(c.events(0).unwrap_err(), "SpeechCraft antwortet nicht");
+        assert_eq!(c.events(0).unwrap_err(), "SpeechCraft does not answer");
         assert!(t.elapsed() < Duration::from_millis(2500));
         let t = Instant::now();
         c.talk(false);
