@@ -284,6 +284,7 @@ fn an_organ_definition_cannot_lead_to_samples_outside() {
         ("Comments=", true),
         ("OrganComments=A: B", true),
         ("ChurchAddress=...", true),
+        ("churchaddress=...", true),
         ("Comments=.", true),
         (r"Pipe001=..\read-other\c.wav", false),
         (r"Pipe001=C:\Users\c.wav", false),

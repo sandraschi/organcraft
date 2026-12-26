@@ -324,8 +324,9 @@ fn way_out(organ: &Path) -> Option<String> {
     };
     text.lines()
         .find(|l| {
-            l.split_once('=')
-                .is_some_and(|(k, v)| !FREE_TEXT.contains(&k.trim()) && out(v.trim()))
+            l.split_once('=').is_some_and(|(k, v)| {
+                !FREE_TEXT.iter().any(|f| f.eq_ignore_ascii_case(k.trim())) && out(v.trim())
+            })
         })
         .map(|l| l.trim().chars().take(120).collect())
 }
