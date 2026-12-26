@@ -11,9 +11,10 @@ Every action is a command in one catalog; the window, the CLI and the MCP server
 
 ## Two planes
 
-- **Headless**: `organcraft-mcp mcp` runs its own engine. The first `organ.load` opens the default
+- **Headless**: `organcraft-mcp mcp --automation-read-root DIR --automation-write-root DIR` runs
+  its own engine and opens files only in those folders. The first `organ.load` opens the default
   audio device and every MIDI input.
-- **Live**: the app runs with `--control 14134`; `organcraft-mcp mcp --connect 14134` sends every
+- **Live**: the app runs with `--control 14134`; the same command with `--connect 14134` sends every
   call to the window, so stops move on screen while an assistant works.
 
 Tool names are command ids with `.` replaced by `_` (`stop.set` is `stop_set`). Each tool says
@@ -57,6 +58,6 @@ with spaces is split; a `.cmd` file avoids both.
 
 - Rank-based stops play their first rank only.
 - Hauptwerk definitions are not read; encrypted Hauptwerk sets will never be.
-- Theatre organ extras (second touch, traps) and a Hammond tonewheel voice are planned, not built.
+- Theatre organ extras (second touch, traps) are planned, not built.
 - The arranger reads stop names; on an organ with unusual names a preset can draw too little.
   `registration.preview` shows what it chose before anything sounds.

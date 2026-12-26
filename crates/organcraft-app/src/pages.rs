@@ -638,13 +638,24 @@ pub(crate) fn agents(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("organcraft-mcp.exe")))
         .map_or("organcraft-mcp.exe".to_owned(), |p| p.display().to_string());
-    copy_row(ui, skin, "Headless server:", &format!("\"{exe}\" mcp"));
+    let home = organcraft_core::starter::home().unwrap_or_default();
+    let server = format!(
+        "\"{exe}\" mcp --automation-read-root \"{}\" --automation-write-root \"{}\"",
+        home.join("GrandOrgue").display(),
+        home.join("Music").display()
+    );
+    note(
+        ui,
+        skin,
+        "An agent reads files only in the two folders named here and writes only in the second. Put in your own; both must exist.",
+    );
+    copy_row(ui, skin, "Headless server:", &server);
     copy_row(
         ui,
         skin,
         "Drive this window:",
         &format!(
-            "\"{exe}\" mcp --connect {}",
+            "{server} --connect {}",
             organcraft_core::control::DEFAULT_PORT
         ),
     );

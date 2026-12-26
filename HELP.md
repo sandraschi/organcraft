@@ -148,11 +148,14 @@ All output is JSON. Errors go to stderr with exit code 1 (2 for something not bu
 
 ### For AI agents (MCP)
 
-- Add `organcraft-mcp.exe` with the argument `mcp` to your MCP client. Each command is a tool,
+- Add `organcraft-mcp.exe` to your MCP client with the arguments
+  `mcp --automation-read-root C:\organs --automation-write-root C:\Users\you\Music`. The agent
+  may read files in both folders and write only in the second; everything else is refused. The
+  server does not start without them. Repeat an argument to give more folders. Each command is a tool,
   with the dot written as an underscore (`stop.set` is `stop_set`). The server plays through the
   default audio device itself; the window does not need to be open.
 - To watch it happen, start the window with `organcraft --control 14134` (or Settings > Agents
-  and MCP > Open control port) and give the client the arguments `mcp --connect 14134` instead.
+  and MCP > Open control port) and add `--connect 14134` to those arguments.
   Stops move and keys light up on the console as the agent plays. The port listens on this
   computer only, and only when you ask for it. If the window is not open, the server exits with
   a message saying so.

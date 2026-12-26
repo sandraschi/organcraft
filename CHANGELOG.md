@@ -6,6 +6,7 @@
 - The built-in tonewheel voice is about 10 dB louder; one key was hard to hear next to an organ stop. The CLAP plug-in changes with it.
 - `midi.import` reports an error when nothing was added. It used to report success for a file that is not MIDI.
 - `organcraft-mcp run` keeps the results of the commands before one that fails, and reads all parameters before the first command runs. The exit code still says that it failed.
+- Agents get folders. `organcraft-mcp mcp` starts only with `--automation-read-root DIR` and `--automation-write-root DIR`, and refuses files outside them, also in a window it drives with `--connect`. **Change your MCP client's arguments**; the Claude Desktop bundle asks for the two folders. Limits: docs/CLI_AND_MCP.md.
 - Security: a web page open in a browser on the same computer could send a command to an open control port. The port now closes the connection at the first line that is not JSON.
 
 ## 0.5.0 - 2026-12-25

@@ -59,7 +59,7 @@ pub fn find(id: &str) -> Option<&'static Starter> {
 }
 
 /// The user's home folder (Windows `USERPROFILE`, elsewhere `HOME`).
-fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
