@@ -33,9 +33,9 @@ cargo run -p organcraft-mcp -- temperament werckmeister --a4 415
 cargo run -p organcraft-mcp -- play "C:\path\to\organ.organ"
 cargo run -p organcraft-mcp -- commands
 cargo run -p organcraft-mcp -- describe key.play
-cargo run -p organcraft-mcp -- mcp
+cargo run -p organcraft-mcp -- mcp --automation-read-root "C:\organs" --automation-write-root "C:\music"
 cargo run -p organcraft-app -- --control 14134
-cargo run -p organcraft-mcp -- mcp --connect 14134
+cargo run -p organcraft-mcp -- mcp --automation-read-root "C:\organs" --automation-write-root "C:\music" --connect 14134
 cargo run -p organcraft-app -- "C:\path\to\organ.organ" --all-stops
 cargo run -p organcraft-app -- --page library
 cargo run -p organcraft-app -- --page demo
@@ -88,7 +88,7 @@ Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virt
 | `capture --out take.wav --first 36 --last 96` | Record a real organ key by key (human tier) |
 | `ask "..." [--persona bach]` | Ask the assistant; changing tools ask first (`--yes` to allow) |
 | `skills list\|show\|export` | The bundled skills |
-| `mcp [--connect PORT]` | MCP stdio server |
+| `mcp --automation-read-root DIR --automation-write-root DIR [--connect PORT]` | MCP stdio server, held to those folders |
 
 ## MCP
 
@@ -98,7 +98,7 @@ Open-world: `music.refresh`, `music.download`, `demo.play`, `organs.install_star
 and `llm.models`, `llm.test`, `speech.say`, `voice.start` (text to a model or voice that may be in
 the cloud). Destructive: `combo.load_odf`, `midi.delete`, `sampleset.remove`, `midi.map_clear`, `midi.route`, `combo.store`,
 `capture.build_odf`, `capture.package`.
-The nine bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
+The ten bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
 on); `organcraft_skill_read` returns one for clients without resource support.
 
 Claude Desktop: install the `.mcpb` bundle from the latest release, or add the server by hand:
@@ -106,13 +106,37 @@ Claude Desktop: install the `.mcpb` bundle from the latest release, or add the s
 ```json
 {
   "mcpServers": {
-    "organcraft": { "command": "C:\\path\\to\\organcraft-mcp.exe", "args": ["mcp"] }
+    "organcraft": {
+      "command": "C:\\path\\to\\organcraft-mcp.exe",
+      "args": ["mcp", "--automation-read-root", "C:\\organs", "--automation-write-root", "C:\\music"]
+    }
   }
 }
 ```
 
-For the live window use `"args": ["mcp", "--connect", "14134"]` and start the window with
+For the live window add `"--connect", "14134"` to the arguments and start the window with
 `--control 14134`. Settings > Agents and MCP in the window copies these lines for you.
+
+### The folders an agent may use
+
+`organcraft-mcp mcp` does not start without `--automation-read-root DIR` and
+`--automation-write-root DIR`. Both may be repeated, and every folder must exist.
+
+- Files are read only inside a read or a write folder, and written only inside a write folder.
+  `..` and links are resolved first. Network paths, device names and hidden streams are refused.
+- A relative path is resolved in the first write folder.
+- An organ definition that names samples outside its own folder is refused.
+- `organs.install_starter` needs `GrandOrgue\packages` in your user folder to be inside a write
+  folder. `llm.select` refuses `base_url`, because your API key would go to that address.
+- With `--connect`, the server sends the folders to the window, and the window refuses files
+  outside them on that connection. A window that does not confirm the folders (an older
+  OrganCraft, or the DAW plug-in) is refused.
+
+Limits: hard links and drive letters that stand for a network share are not detected, and neither
+is a folder that is swapped between the check and the opening of a file. OrganCraft's own data (music library, combinations, MIDI map,
+settings) and `organs.installed`'s list of organs stay reachable through their commands. The
+folders hold back MCP agents only: `run`, the other command-line verbs and other programs that
+connect to the control port are not limited.
 
 ## The DAW plug-in's control port
 

@@ -3,7 +3,7 @@
   "name": "organcraft",
   "display_name": "OrganCraft",
   "version": "__VERSION__",
-  "description": "OrganCraft MCP server: play GrandOrgue sample sets, registration, MIDI library and player, sheet music, organ skills (55 tools).",
+  "description": "OrganCraft MCP server: play GrandOrgue sample sets, registration, MIDI library and player, sound export, sheet music, organ skills. It uses only the two folders you choose.",
   "author": {
     "name": "Sandra Schipal",
     "url": "https://github.com/sandraschi"
@@ -19,8 +19,26 @@
     "mcp_config": {
       "command": "${__dirname}/organcraft-mcp.exe",
       "args": [
-        "mcp"
+        "mcp",
+        "--automation-read-root",
+        "${user_config.read_folder}",
+        "--automation-write-root",
+        "${user_config.write_folder}"
       ]
+    }
+  },
+  "user_config": {
+    "read_folder": {
+      "type": "directory",
+      "title": "Folder to read",
+      "description": "Claude may open files in this folder. Choose the one with your organs, for example GrandOrgue in your user folder.",
+      "required": true
+    },
+    "write_folder": {
+      "type": "directory",
+      "title": "Folder to write",
+      "description": "Claude may read and write files in this folder: recordings, WAV exports, sheet music.",
+      "required": true
     }
   },
   "compatibility": {
@@ -82,12 +100,148 @@
       "description": "Switch one coupler."
     },
     {
+      "name": "coupler_set_all",
+      "description": "Switch every coupler on or off (the window's Couplers off)."
+    },
+    {
+      "name": "tremulant_set_all",
+      "description": "Switch every tremulant on or off (the window's Tremulants off)."
+    },
+    {
       "name": "tremulant_set",
       "description": "Switch one tremulant."
     },
     {
+      "name": "switch_set",
+      "description": "Toggle one ODF [SwitchNNN] console switch (introductions, appels, logic switches)."
+    },
+    {
       "name": "enclosure_set",
       "description": "Move one swell enclosure."
+    },
+    {
+      "name": "organ_tuning",
+      "description": "Set live temperament, concert pitch (A4 Hz) and semitone transposition."
+    },
+    {
+      "name": "organ_reverb",
+      "description": "Set built-in stereo church acoustic reverb (preset: dry, chapel, parish, cathedral, or wet/room_size/damping)."
+    },
+    {
+      "name": "organ_ir_load",
+      "description": "Load a real church/hall stereo WAV impulse response into the partitioned FFT convolver."
+    },
+    {
+      "name": "organ_ir_clear",
+      "description": "Clear the loaded convolution impulse response."
+    },
+    {
+      "name": "combo_crescendo",
+      "description": "Set the progressive Crescendo pedal (0.0 clear to 1.0 full tutti)."
+    },
+    {
+      "name": "combo_list",
+      "description": "Saved generals, divisionals, stepper cues, and undo/redo state for the loaded organ."
+    },
+    {
+      "name": "combo_store",
+      "description": "Store the current registration into a general, divisional, or stepper slot and save to disk."
+    },
+    {
+      "name": "combo_recall",
+      "description": "Recall a saved general or divisional piston."
+    },
+    {
+      "name": "combo_stepper_next",
+      "description": "Advance to the next stepper registration cue."
+    },
+    {
+      "name": "combo_stepper_prev",
+      "description": "Step back to the previous stepper registration cue."
+    },
+    {
+      "name": "combo_odf_list",
+      "description": "The generals and divisionals the organ definition itself ships, by name."
+    },
+    {
+      "name": "combo_load_odf",
+      "description": "Replace the saved generals and divisionals with the organ definition's own. The bank file is backed up first; the stepper stays."
+    },
+    {
+      "name": "combo_general_cancel",
+      "description": "Clear every drawn stop, coupler, and tremulant (General Cancel)."
+    },
+    {
+      "name": "combo_undo",
+      "description": "Undo the last registration change."
+    },
+    {
+      "name": "combo_redo",
+      "description": "Redo a previously undone registration change."
+    },
+    {
+      "name": "midi_rescan",
+      "description": "Re-open all system MIDI inputs (hot-plug rescan)."
+    },
+    {
+      "name": "midi_monitor",
+      "description": "The latest MIDI messages from the inputs (the last 256 are kept): port, channel, kind, data and what each does. Poll with the last_seq of the previous answer."
+    },
+    {
+      "name": "midi_inputs",
+      "description": "Every MIDI input with the routing of its 16 channels, and saved routing of inputs not connected."
+    },
+    {
+      "name": "midi_route",
+      "description": "Route a MIDI channel of one input to a manual, to the channel plan, or ignore it. Saved per input name."
+    },
+    {
+      "name": "audio_devices",
+      "description": "List all available system audio output devices."
+    },
+    {
+      "name": "audio_configure",
+      "description": "Switch audio output device and/or fixed buffer size in frames (64 to 4096)."
+    },
+    {
+      "name": "midi_map_list",
+      "description": "List learned MIDI CC bindings (per-box enclosures, stops, couplers, tremulants, reverb, GC)."
+    },
+    {
+      "name": "midi_learn",
+      "description": "Arm MIDI Learn for a console target (enclosure, stop, coupler, tremulant, reverb, general_cancel), or cancel."
+    },
+    {
+      "name": "midi_map_clear",
+      "description": "Clear all learned MIDI CC bindings."
+    },
+    {
+      "name": "tonewheel_state",
+      "description": "Current state of the built-in tonewheel organ voice and its rotary speaker."
+    },
+    {
+      "name": "tonewheel_key",
+      "description": "Press or release a key of the built-in tonewheel voice (no organ needed; switch the voice on with tonewheel.mode)."
+    },
+    {
+      "name": "tonewheel_mode",
+      "description": "Switch the built-in tonewheel organ voice with its rotary speaker on or off (works with or without a pipe organ loaded; on at start when no organ is loaded)."
+    },
+    {
+      "name": "tonewheel_drawbar",
+      "description": "Set one tonewheel drawbar (index 0..8 for 16' to 1', position 0..8)."
+    },
+    {
+      "name": "tonewheel_rotary",
+      "description": "Switch the rotary speaker's speed (fast = true, slow = false)."
+    },
+    {
+      "name": "tonewheel_percussion",
+      "description": "Configure the tonewheel voice's single-trigger harmonic percussion (2nd or 3rd harmonic, fast or slow decay)."
+    },
+    {
+      "name": "tonewheel_drive",
+      "description": "Set warm tube preamp overdrive (0.0 clean to 1.0 rock saturation)."
     },
     {
       "name": "key_press",
@@ -134,6 +288,54 @@
       "description": "Stop the take, finish the file and report what was recorded."
     },
     {
+      "name": "capture_analyze_pipe",
+      "description": "Analyze a recorded pipe WAV for pitch, release onset, and sustain loops; optionally write smpl/cue markers."
+    },
+    {
+      "name": "capture_build_odf",
+      "description": "Write a GrandOrgue .organ definition file from a JSON OdfWriteSpec."
+    },
+    {
+      "name": "capture_package",
+      "description": "Package an organ folder (.organ + WAVs) into a GrandOrgue .orgue archive with organindex.ini."
+    },
+    {
+      "name": "capture_slice_take",
+      "description": "Slice a multi-note take WAV into per-pipe WAVs by RMS silence detection, optionally stamping smpl/cue markers."
+    },
+    {
+      "name": "sampleset_create",
+      "description": "Start a sample set ledger: the record of what has been recorded, rejected, edited and reviewed. Never overwrites."
+    },
+    {
+      "name": "sampleset_show",
+      "description": "Every block of a sample set ledger with its stage and takes, counts per stage, and take files that are missing on disk."
+    },
+    {
+      "name": "sampleset_add",
+      "description": "Plan a rank over a range of notes as one block of the sample set."
+    },
+    {
+      "name": "sampleset_remove",
+      "description": "Forget a planned block that has nothing recorded."
+    },
+    {
+      "name": "sampleset_take",
+      "description": "Log a recorded take (WAV file) for a block; the block goes to Recorded."
+    },
+    {
+      "name": "sampleset_judge",
+      "description": "Accept a take, or mark it for a retake with the reason. A block with no usable take left needs a retake."
+    },
+    {
+      "name": "sampleset_move",
+      "description": "Move a block to a stage: planned, recorded, needs_retake, edited, reviewed or in_odf. Skipping a stage is refused with the reason."
+    },
+    {
+      "name": "sampleset_todo",
+      "description": "What the next visit has to record: retakes first, then planned blocks, each as a capture plan."
+    },
+    {
       "name": "midi_list",
       "description": "MIDI files in the library, with title, composer, source and licence."
     },
@@ -156,6 +358,10 @@
     {
       "name": "midi_play",
       "description": "Play a library entry on the loaded organ, arranging its voices onto the manuals and pedal."
+    },
+    {
+      "name": "play_render",
+      "description": "Play a piece into a new WAV file (24-bit stereo) instead of the speakers, faster than real time. Give one of id, path or melody. Uses the loaded organ as it is set, the organ file you name, or the built-in tonewheel voice when there is none."
     },
     {
       "name": "player_stop",
@@ -184,6 +390,38 @@
     {
       "name": "music_download",
       "description": "Download a Mutopia piece into the MIDI library (a zipped set becomes one entry per movement)."
+    },
+    {
+      "name": "ui_state",
+      "description": "The open window's page, skin and zoom, with the pages and skins it has. Window only: start OrganCraft with --control PORT and send this to that port (organcraft-mcp run --connect PORT, or mcp --connect PORT)."
+    },
+    {
+      "name": "ui_page",
+      "description": "Show one page of the open window (Console, Library, Score, ...). Window only, as ui.state."
+    },
+    {
+      "name": "ui_skin",
+      "description": "Switch the open window's skin. Window only, as ui.state."
+    },
+    {
+      "name": "ui_zoom",
+      "description": "Set the open window's zoom. Window only, as ui.state."
+    },
+    {
+      "name": "ui_screenshot",
+      "description": "Photograph the open window as it is drawn into a PNG file; answers with its size. Window only, as ui.state."
+    },
+    {
+      "name": "organs_installed",
+      "description": "Organs installed on this machine: every .organ file and every organ inside a .orgue package in the usual GrandOrgue and OrganCraft folders (and `folder`, if given), with the path organ.load takes and the stop count. The window's Library shows the same list."
+    },
+    {
+      "name": "organs_starters",
+      "description": "Free starter organs OrganCraft can install with one download (one .orgue package each, from the maker's own server), with licence and whether each is installed."
+    },
+    {
+      "name": "organs_install_starter",
+      "description": "Download one starter organ from its maker's server into the GrandOrgue packages folder (several hundred MB to 1 GB; waits until done). Only the listed sets can be installed."
     },
     {
       "name": "organs_catalogue",
@@ -238,6 +476,26 @@
       "description": "Stop speaking."
     },
     {
+      "name": "voice_status",
+      "description": "Whether SpeechCraft can hold a live conversation with Johann Sebastian, and the running session's mode, audio mode and id."
+    },
+    {
+      "name": "voice_start",
+      "description": "Start a live spoken conversation with Johann Sebastian through SpeechCraft (microphone and speakers). speech.say is off while it runs."
+    },
+    {
+      "name": "voice_stop",
+      "description": "End the live conversation and release the microphone and speakers."
+    },
+    {
+      "name": "voice_mode",
+      "description": "Switch the running conversation between gespraech and am_spieltisch, and/or between speaker and headphones."
+    },
+    {
+      "name": "organ_info",
+      "description": "About an organ: church, builder, year, recording, the set's comments (often its licence), the history from its info page, its pictures, and (when loaded) its stops with family and pitch."
+    },
+    {
       "name": "sheet_export",
       "description": "Engrave a library entry or a MIDI file as organ sheet music (right hand, left hand, pedal) and write it as SVG."
     },
@@ -248,6 +506,14 @@
     {
       "name": "demo_play",
       "description": "Play a demo piece on the loaded organ (downloads it from Mutopia the first time)."
+    },
+    {
+      "name": "melody_list",
+      "description": "Built-in Bach themes and motifs (Brandenburg Concertos, Air, Jesu Joy, Wachet auf, WTC, B-A-C-H, Toccata) playable offline."
+    },
+    {
+      "name": "melody_play",
+      "description": "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given."
     }
   ]
 }

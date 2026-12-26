@@ -5,10 +5,14 @@
 //! {...}}`, and gets one JSON line back, `{"ok": true, "result": ...}` or `{"ok": false,
 //! "error": "..."}`. The listener binds to 127.0.0.1 only and is off unless asked for.
 //!
+//! An MCP client first sends `{"automation_roots": {"read": [dir], "write": [dir]}}`. The app
+//! confirms the folders and from then on refuses files outside them on that connection.
+//!
 //! The listener never touches the engine. It hands each request to the thread that owns the
 //! session (the window's frame loop) over a channel and waits for the answer, so commands from
 //! an agent and clicks from the person go through the same `Session::execute`.
 
+use crate::roots::Roots;
 use crate::CoreError;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -48,6 +52,27 @@ impl ControlRequest {
     }
 }
 
+/// Hand one command to the session owner and wait for its answer.
+fn ask_owner(
+    command: &str,
+    params: Value,
+    queue: &Sender<ControlRequest>,
+    wake: &(dyn Fn() + Send + Sync),
+) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let request = ControlRequest {
+        command: command.to_string(),
+        params,
+        reply: tx,
+    };
+    if queue.send(request).is_err() {
+        return Err("the app is shutting down".to_string());
+    }
+    wake();
+    rx.recv_timeout(answer_timeout(command))
+        .unwrap_or_else(|_| Err("the app did not answer in time".to_string()))
+}
+
 fn serve_client(
     stream: TcpStream,
     queue: &Sender<ControlRequest>,
@@ -57,6 +82,8 @@ fn serve_client(
         return;
     };
     let mut out = stream;
+    // An agent names its folders first; from then on this connection is held to them.
+    let mut roots: Option<Roots> = None;
     for line in BufReader::new(read_half).lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
@@ -67,22 +94,24 @@ fn serve_client(
         let hang_up = parsed.is_err();
         let answer = match parsed {
             Err(e) => Err(format!("request is not JSON: {e}")),
+            Ok(msg) if msg.get("automation_roots").is_some() => {
+                if roots.is_some() {
+                    Err("the folders of this connection are already set".to_string())
+                } else {
+                    Roots::from_json(&msg["automation_roots"])
+                        .map(|r| json!({ "automation_roots": roots.insert(r).to_json() }))
+                        .map_err(|e| e.to_string())
+                }
+            }
             Ok(msg) => match msg.get("command").and_then(Value::as_str) {
                 None => Err("request needs a \"command\" string".to_string()),
                 Some(command) => {
-                    let (tx, rx) = mpsc::channel();
-                    let request = ControlRequest {
-                        command: command.to_string(),
-                        params: msg.get("params").cloned().unwrap_or_else(|| json!({})),
-                        reply: tx,
-                    };
-                    if queue.send(request).is_err() {
-                        Err("the app is shutting down".to_string())
-                    } else {
-                        wake();
-                        rx.recv_timeout(answer_timeout(command))
-                            .unwrap_or_else(|_| Err("the app did not answer in time".to_string()))
+                    let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+                    match &roots {
+                        Some(r) => r.guard(command, &params),
+                        None => Ok(params),
                     }
+                    .and_then(|params| ask_owner(command, params, queue, wake))
                 }
             },
         };
@@ -189,20 +218,40 @@ impl ControlClient {
         self.port
     }
 
+    /// Hold this connection to an agent's folders. An app that does not confirm exactly these
+    /// folders is an error: it would open any file it is told to.
+    pub fn confine(&mut self, roots: &Roots) -> Result<(), CoreError> {
+        let want = roots.to_json();
+        let answer = self
+            .request(&json!({ "automation_roots": want }), ANSWER_TIMEOUT)
+            .map_err(CoreError::Control)?;
+        if answer["automation_roots"] == want {
+            Ok(())
+        } else {
+            Err(CoreError::Control(format!(
+                "the program on port {} did not confirm the folders an agent may use; update OrganCraft",
+                self.port
+            )))
+        }
+    }
+
     /// Run one command in the app. An error from the command comes back as `Err(message)`.
     pub fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.request(
+            &json!({ "command": command, "params": params }),
+            answer_timeout(command),
+        )
+    }
+
+    fn request(&mut self, message: &Value, patience: Duration) -> Result<Value, String> {
         let lost =
             |e: std::io::Error| format!("lost the OrganCraft app on port {}: {e}", self.port);
         self.writer
-            .set_read_timeout(Some(answer_timeout(command) + Duration::from_secs(5)))
+            .set_read_timeout(Some(patience + Duration::from_secs(5)))
             .map_err(lost)?;
-        writeln!(
-            self.writer,
-            "{}",
-            json!({ "command": command, "params": params })
-        )
-        .and_then(|()| self.writer.flush())
-        .map_err(lost)?;
+        writeln!(self.writer, "{message}")
+            .and_then(|()| self.writer.flush())
+            .map_err(lost)?;
         let mut line = String::new();
         if self.reader.read_line(&mut line).map_err(lost)? == 0 {
             return Err(format!(

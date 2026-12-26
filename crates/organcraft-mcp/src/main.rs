@@ -16,6 +16,7 @@ mod server;
 use clap::{Parser, Subcommand};
 use organcraft_core::bus::{self, Session};
 use organcraft_core::engine::Engine;
+use organcraft_core::roots::Roots;
 use organcraft_core::{dispatch, Command, CoreError};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -128,8 +129,15 @@ enum Verb {
         connect: Option<u16>,
     },
     /// Run as an MCP stdio server, one tool per command. Without --connect it plays through
-    /// its own engine; with --connect PORT it drives the open app window.
+    /// its own engine; with --connect PORT it drives the open app window. Files outside the
+    /// folders you name are refused; both kinds of folder are required and may be repeated.
     Mcp {
+        /// A folder the agent may read, for example the one with your organs.
+        #[arg(long, value_name = "DIR")]
+        automation_read_root: Vec<PathBuf>,
+        /// A folder the agent may read and write, for recordings and exports.
+        #[arg(long, value_name = "DIR")]
+        automation_write_root: Vec<PathBuf>,
         #[arg(long, value_name = "PORT")]
         connect: Option<u16>,
     },
@@ -534,13 +542,24 @@ fn run(cli: Cli) -> Result<serde_json::Value, CoreError> {
             persona,
             connect,
         } => ask(&question, yes, persona.as_deref(), connect),
-        Verb::Mcp { connect } => {
+        Verb::Mcp {
+            automation_read_root,
+            automation_write_root,
+            connect,
+        } => {
+            let roots = Roots::new(&automation_read_root, &automation_write_root)?;
             let mut plane = Plane::open(connect)?;
+            if let Plane::Live(app) = &mut plane {
+                app.confine(&roots)?;
+            }
             let name = plane.name();
             let answered = server::serve(
                 std::io::stdin().lock(),
                 std::io::stdout().lock(),
-                &mut |id, p| plane.execute(id, p).map_err(|e| e.to_string()),
+                &mut |id, p| {
+                    let p = roots.guard(id, p)?;
+                    plane.execute(id, &p).map_err(|e| e.to_string())
+                },
                 &name,
             )?;
             eprintln!("organcraft-mcp: stdin closed after {answered} replies");

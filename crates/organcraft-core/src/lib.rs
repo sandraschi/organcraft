@@ -33,6 +33,7 @@ pub mod player;
 pub mod presets;
 pub mod recorder;
 pub mod render;
+pub mod roots;
 pub mod sheet;
 pub mod skills;
 pub mod source;
