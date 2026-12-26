@@ -302,7 +302,7 @@ REAPER, SoundCraft, and `clap-validator`.
 
 ## Planned Extensions
 
-OrganCraft is an early alpha. Built and working is listed under Functions; every feature with its
+OrganCraft is in beta. Built and working is listed under Functions; every feature with its
 status is in docs/FEATURES.md. Not built yet:
 
 - Piston buttons for divisionals, and recorded (wave) tremulants; the tremulant is synthesised

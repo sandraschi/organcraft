@@ -5,7 +5,7 @@ OrganCraft is a pipe organ for your computer, written in Rust: it plays recorded
 music, finds and arranges free organ music for you, explains organs through an assistant, and,
 in time, will record real organs and build new sample sets from them.
 
-It is alpha software by one hobbyist, Sandra Schipal in Vienna, made with AI coding assistants.
+It is beta software by one hobbyist, Sandra Schipal in Vienna, made with AI coding assistants.
 It is free and open source (MIT OR Apache-2.0).
 
 > **Not for piracy.** OrganCraft plays and produces sample sets the user has the right to use. No
@@ -42,9 +42,8 @@ apps (see storytold/artcraft): native Rust programs with the same shell, CLI and
 
 ## Status
 
-Alpha, version 0.1.0 (2026-12-03). It plays real sets well on Windows; parts of the GrandOrgue
-format (multi-rank stops beyond the first rank, switches, combinations) and the recording side
-are not done. The [feature list](FEATURES.md) says exactly what works, in part or not yet.
+Beta, version 0.6.0 (2026-12-26). It plays real sets well on Windows; parts of the GrandOrgue
+format and of the recording side are not done, and nobody has recorded a real organ with it yet. The [feature list](FEATURES.md) says exactly what works, in part or not yet.
 
 ## The documentation
 

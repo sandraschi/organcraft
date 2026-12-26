@@ -4,6 +4,19 @@
 **Audited:** 2026-12-03 against `mcp-central-docs/integrations/storytold-artcraft/README.md` and `BETA_CANDIDATES.md` (filter of 2026-11-21), with celcraft's and giscraft's checklists as the pattern.
 **Limit of this audit:** the Storytold standards themselves (`craft-contrib/standards/*.md`) are not vendored in this fleet. Items marked "not checked against the source text" were judged from the fleet's summary of them.
 
+**Status 2026-12-26** (version 0.6.0, committed locally, not pushed and not released):
+- **Closed:**
+  - agent folders (rule 18 of `AGENTS.md`), with a startup test modelled on RFC-0090;
+  - the control port refuses commands sent by a web page;
+  - welcome screen on the 3-3-1 pattern, and Save as WAV;
+  - pieces play without an installed organ; the voice panel is in English;
+  - the portable zip was started with an empty profile on the development PC, and the tests ran on Ubuntu (WSL).
+- **Still open:**
+  - push, release 0.6.0 and the GitHub description, which still starts with "[ALPHA]" (Sandra);
+  - email and Submit (Sandra);
+  - craft-libs, craft-i18n and `craft-common-actions` callers;
+  - the window on Linux and macOS, a PC without the development tools, and an unsigned `.dmg`.
+
 **Status 2026-12-13, evening** (Tier 3 and the start of Tier 4 of the PRD):
 - **Closed today:**
   - macOS in CI (green);
@@ -34,9 +47,9 @@
 
 **Description:**
 
-> OrganCraft is a virtual pipe organ written from scratch in pure Rust. It loads organ sample sets in the open GrandOrgue organ definition format (`.organ` files and `.orgue` packages, WAV and WavPack samples) and plays them from a MIDI keyboard, the mouse or a MIDI file through its own sampler, with release tails, tremulants, swell boxes and couplers. The console shows drawknobs by division, the manuals and a radiating pedalboard that light as they are played. A Score page engraves the piece being played on organ staves with a cursor that follows it, and an Organ page shows the set's photographs, stop list and history. It comes with 185 free organ scores and a demo programme with registrations. One command bus drives the window, a command line, a live control port and an MCP server, so a local or cloud assistant can suggest registrations and play when the user allows it; read-only commands run at once, anything that changes the organ asks first. It also carries the first tools for recording a real organ key by key. It also runs as a CLAP instrument in DAWs, with its own editor; a big set loads in the background, and it was tested end to end in REAPER and SoundCraft. On first start, before any organ is installed, a built-in tonewheel organ plays at once and the Welcome page installs a free starter organ with one click. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, `forbid(unsafe_code)` in every crate except the plug-in's C ABI layer, no unwrap or panic in production code, over 200 tests. Alpha; Windows is the tested platform.
+> OrganCraft is a virtual pipe organ in pure Rust. It loads recorded organs in the open GrandOrgue file format (`.organ`, `.orgue`) and plays them from a MIDI keyboard, the mouse or a music file, with release tails, tremulants, swell boxes and couplers. Without a recorded organ, a built-in tonewheel organ plays at once; the welcome screen leads to two free organs that install with one click. The console shows drawknobs, manuals and pedalboard, a Score page follows the music on organ staves, and any piece can be saved as a 24-bit WAV file. 185 free organ scores can be downloaded from the Mutopia Project. It also runs as a CLAP instrument in a DAW, with its own editor (tested in REAPER and SoundCraft). Every function is a command: the window, the command line and the MCP server share them, and an agent only gets the folders you name. In the window, the assistant asks before it changes the organ. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, no unsafe code outside the plug-in's C interface, more than 270 automated tests. Beta: used and tested on Windows; Linux and macOS packages are built, but their windows have not been tried on a real desktop yet.
 
-**Category pitch (for the Discord or a reviewer, not the form):** the desktop instrument for organists. Nothing in the 18 first-party apps or the admitted community apps (SolidCraft, MailCraft) plays an instrument; SoundCraft is a DAW. A search of `storytold` repos, `craft-launcher` issues and `craft-contrib` issues for "organ" on 2026-12-03 found nothing.
+**Category pitch (for the Discord or a reviewer, not the form):** the desktop instrument for organists. Nothing in the 18 first-party apps or the community apps in the launcher (SolidCraft, MailCraft, NoteCraft) plays an instrument; SoundCraft is a DAW. A search of `storytold` repos, `craft-launcher` issues and `craft-contrib` issues for "organ" on 2026-12-03 found nothing.
 
 ## Already in place (2026-12-03)
 
@@ -57,7 +70,7 @@
 
 - [x] **The repo is private.** Made public on 2026-12-07. Reviewers cannot open the Repo field. Making it public is Sandra's decision (it cannot be undone in practice once cloned). Before that, check the handover files and `reports/` for anything she would not publish.
 - [x] **CI on three platforms.** Done 2026-12-13: `test-macos` job, green on `4e10c85` and later. `.github/workflows/ci.yml` runs on windows-latest and ubuntu-latest only. Add macos-latest. The last three runs were cancelled by newer pushes (concurrency), so a green run on the current commit still has to be confirmed. `cpal` and `midir` build on macOS, but nobody has tried.
-- [~] **Release artifacts for macOS and Linux.** `.github/workflows/release.yml` builds `organcraft` and `organcraft-mcp` for macOS arm64 and Linux x64 on a tag and adds `SHA256SUMS-macos-linux.txt`; it has not run yet (first run with v0.4.0). `scripts/release.ps1` builds Windows only. giscraft's `release.yml` publishes all three and is the model.
+- [x] **Release artifacts for macOS and Linux.** v0.5.0 on GitHub has them (checked 2026-12-26). Before that: `.github/workflows/release.yml` builds `organcraft` and `organcraft-mcp` for macOS arm64 and Linux x64 on a tag and adds `SHA256SUMS-macos-linux.txt`; it has not run yet (first run with v0.4.0). `scripts/release.ps1` builds Windows only. giscraft's `release.yml` publishes all three and is the model.
 - [x] **`packaging/env.sh`.** Added 2026-12-13.
 - [x] **Light-mode screenshots.** `docs/screenshots/console-light.png` and `first-start-light.png` (2026-12-13), in the README. Whether the standard needs `docs/images/` is still unchecked. All five are in the Baroque (dark) skin. Add at least console and score in Light. The standard wants them under `docs/images/`; this repo uses `docs/screenshots/`. Not checked against the source text whether the path matters.
 - [x] **`AGENTS.md` against RFC-0072 (`standards/app-agents.md`).** The duplicate `## This repository` heading was removed on 2026-12-13; rule 9 names `organcraft-clap` as the unsafe exception. Not checked against the source text.
@@ -88,7 +101,7 @@
 
 - [ ] Fresh clone on a machine without the fleet: `cargo xtask ci` passes; the app starts with no organ installed and the welcome leads to Find Organs.
 - [ ] Clean-machine install of the setup exe.
-- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, workspace).
+- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, 276 on Windows on 2026-12-26, workspace).
 - [ ] Submit the four-field form.
 
 ## Decisions only Sandra can make (2026-12-13)
