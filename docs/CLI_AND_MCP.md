@@ -1,6 +1,6 @@
 # CLI and MCP
 
-Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 117
+Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 119
 dotted names on 2026-12-26 (`organcraft-mcp commands` lists them) such as `organ.load`,
 `stop.set`, `midi.play`, `sheet.export`, `organ.info`, each with JSON parameters and three flags:
 read-only, open-world (reaches beyond this computer) and destructive (can delete or overwrite). The window, the CLI, the MCP server and the chat
@@ -70,7 +70,7 @@ Plug in a MIDI keyboard sending on channel 1 and play. No configuration, no virt
 - **Into a file:** `play.render {"melody": "air_bwv1068", "out": "C:\\music\\air.wav"}` writes a
   24-bit WAV instead of playing. Give `id` (library), `path` (MIDI file) or `melody`, and `organ`
   to use another organ than the loaded one. It works without a sound card.
-- **Without an organ:** `tonewheel.mode`, `tonewheel.key` and the other `tonewheel.*` commands
+- **Without an organ:** `tonewheel.mode`, `tonewheel.key`, `tonewheel.vibrato`, `tonewheel.demo` and the other `tonewheel.*` commands
   play the built-in tonewheel organ.
 
 ## CLI verbs
@@ -148,7 +148,7 @@ connect to the control port are not limited.
 `OrganCraft.clap` has a control port of its own (`ORGANCRAFT_CLAP_CONTROL=PORT` before the
 host starts) with a smaller set of 21 commands: `craft.health`, `organ.console`, `organs.installed`,
 `stop.set`, `stop.set_all`, `coupler.set`, `coupler.set_all`, `enclosure.set`, `tremulant.set`,
-`tremulant.set_all`, `switch.set`, `registration.set`, `tonewheel.drawbar`, `tonewheel.rotary`,
+`tremulant.set_all`, `switch.set`, `registration.set`, `tonewheel.drawbar`, `tonewheel.rotary`, `tonewheel.vibrato`,
 `engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.store`,
 `combo.stepper_next`, `combo.stepper_prev`. Not there: tuning, temperaments, recording, playing
 files and loading another organ (the project and the editor own that). See

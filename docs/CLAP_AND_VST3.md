@@ -53,13 +53,13 @@ button). It shows the organ as a console, in the app's Baroque Console colours:
   records as automation (single drawknob, coupler and General Cancel clicks do not; they set the
   parameter back to Manual). The host re-sending the same step does not redraw it.
 - **Master, Swell, Tremulant** and the tonewheel tremolo's rate and depth; with no sample set,
-  the nine **drawbars** (drag or click) and the rotary speed.
+  the nine **drawbars** (drag or click), **Vibrato / Chorus** (`Off`, `V1`-`V3`, `C1`-`C3`) and the rotary speed.
 - **Ctrl + mouse wheel** zooms the whole editor; the zoom is kept while the plug-in is open.
 
 macOS and Linux hosts get no editor yet (it is built on Windows only); they use the parameters,
 Program Change and the control port below.
 
-## Host parameters (16, automatable)
+## Host parameters (17, automatable)
 
 - **Console:** `Master Volume` (0.0..1.5), `Swell Expression` (0.0..1.0: the organ's enclosures,
   or the whole organ when it has none; the tonewheel volume), `Tremulant` (off/on: every
@@ -67,7 +67,7 @@ Program Change and the control port below.
   `Tremulant Depth` (0..0.5) for the tonewheel tremolo (an organ's own tremulants keep the rate
   and depth of its definition), `Registration` (0 = Manual, leaves the stops alone; 1 Plenum,
   2 Grand Choeur, 3 Festive, 4 Foundations, 5 Soft, 6 Solo Reed).
-- **Tonewheel:** `Rotary Fast` (slow/fast), `Drawbar 16'` through `Drawbar 1'` (0..8).
+- **Tonewheel:** `Rotary Fast` (slow/fast), `Vibrato` (stepped 0..6: `Off`, `V1`, `V2`, `V3`, `C1`, `C2`, `C3`; param id `0x2008`), `Drawbar 16'` through `Drawbar 1'` (0..8).
 
 Single stops and couplers have no parameters of their own (an organ has dozens and they differ
 from set to set); the editor, Registration, Program Change and the control port reach them.
@@ -117,7 +117,7 @@ voices), `organs.installed`, `stop.set`, `stop.set_all`, `coupler.set`, `coupler
 `tremulant.set` (with `index` one tremulant, without it the Tremulant parameter),
 `tremulant.set_all`, `switch.set` (`index` as `organ.console` lists it), `registration.set`,
 `enclosure.set`, `tonewheel.drawbar` (`index` 0 to 8, `position` 0 to 8), `tonewheel.rotary`
-(`fast`), `engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.store`
+(`fast`), `tonewheel.vibrato` (`mode`: `off`, `v1`-`v3`, `c1`-`c3`), `engine.gain`, `engine.panic`, `combo.general_cancel`, `combo.recall`, `combo.store`
 (`slot`: stores the present registration as General slot + 1, in the same bank file the
 standalone app uses), `combo.stepper_next`, `combo.stepper_prev`. The drawbar and rotary
 commands move the plug-in's parameters, so the host sees and records the change.

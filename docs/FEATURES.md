@@ -4,7 +4,7 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
-Measured on 2026-12-26: `just ci` passes, 289 tests on Windows, 117 commands.
+Measured on 2026-12-26: `cargo xtask ci` passes (all 7 steps), 119 commands.
 
 Measured on 2026-12-13: `cargo xtask ci` passes all 7 steps, 203 tests, the MCP stdio server lists one tool per command (104 at the audit, 111 with the `ui.*`, `coupler.set_all` and `tremulant.set_all` commands added the same night).
 
@@ -62,12 +62,12 @@ level the engine reports.
 | Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
 | Tremulant | organcraft-dsp, -core | Partial (synthesised level and pitch modulation from Period and AmpModDepth; not the recorded wave tremulant) |
 | Windchest pressure model (first order) | organcraft-dsp | Partial |
-| Tonewheel generator with 9 drawbars, authentic 12-gear-ratio mechanical pitches (91 wheels, octave foldback), single-trigger 2nd/3rd harmonic percussion, key-click, and warm tube overdrive (`tonewheel.*` + the Console's tonewheel bar); on at start while no organ is loaded, so the first key press sounds; with no organ the Console shows the tonewheel bar and a clickable 49-key keyboard (`tonewheel.key`) | organcraft-dsp, -core, -app, -clap | Implemented |
+| Tonewheel generator with 9 drawbars, authentic 12-gear-ratio mechanical pitches (91 wheels, octave foldback), single-trigger 2nd/3rd harmonic percussion, key-click, scanner vibrato and chorus (`V1`-`V3`, `C1`-`C3`), warm tube overdrive, and 4-preset Tonewheel demo programme (`ballad`, `full`, `jazz`, `gospel`) (`tonewheel.*` + the Console's tonewheel bar + Demo page); on at start while no organ is loaded, so the first key press sounds; with no organ the Console shows the tonewheel bar and a clickable 49-key keyboard (`tonewheel.key`) | organcraft-dsp, -core, -app, -clap | Implemented |
 | Rotary speaker (Leslie style) for the tonewheel voice: 800 Hz crossover to a treble horn and a bass drum, each with its own Doppler delay line (horn +/-0.55 ms, about the 17 cm radius of a real horn: about +/-4 cents at slow, +/-40 cents at fast) and amplitude modulation 90 degrees from the Doppler, left and right microphones on opposite sides; slow 0.8/0.7 Hz and fast 6.8/5.8 Hz with mechanical inertia (horn about 0.65 s, drum about 2 s). No stop (brake) position, a gentle 6 dB/oct crossover, no cabinet reflections or microphone distance, and the drum gets its own Doppler (a real one is a rotating baffle over a fixed woofer) | organcraft-dsp | Implemented |
 | Starter organs: two free sets by Lars Palo (CC BY-SA 2.5) installed with one click from Setup or an empty Library (`organs.starters`, `organs.install_starter`): one `.orgue` download from the maker's server into `GrandOrgue\packages`, progress and cancel, then loaded | organcraft-core, -app | Implemented (download tested 2026-12-13: 643 MB, loads and plays) |
 | Dual-rotor rotating speaker cabinet (800 Hz horn/drum crossover, independent mechanical inertia, amplitude + stereo Doppler pitch-shift delay lines) | organcraft-dsp, -core, -app, -clap | Implemented |
 | Audio device choice and fixed buffer size (`audio.devices`, `audio.configure` + Settings > Audio UI) | organcraft-core, -app | Implemented |
-| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary, Program Change 0/1-64/126/127 for GC/Generals/presets/Stepper), the app's own engine (couplers, switch logic, tremulants, stop changes under held keys), 16 automatable params incl. Registration, JSON state with stops, couplers and tremulants, opt-in localhost control port (`ORGANCRAFT_CLAP_CONTROL`), zero-config tonewheel or a GrandOrgue set (folder or package) from the editor, `ORGANCRAFT_ORGAN` or the saved state, decoded on the plug-in's own thread (the host stays responsive; offline renders wait for it via `clap.render`), Foundations registration on every keyboard by default; editor window on Windows (drawknob jambs, couplers, registrations, swell, drawbars, Ctrl+wheel zoom) | organcraft-clap | Implemented, tested 2026-12-13 by rendering in REAPER 7.86 (73 checks, incl. editor screenshots), SoundCraft 0.21 (45 checks) and clap-validator 0.4.1 (34 passed, 0 failed) on Windows, see [DAW_TESTS.md](DAW_TESTS.md) and [CLAP_AND_VST3.md](CLAP_AND_VST3.md); editor on macOS and Linux Planned |
+| CLAP 1.2.2 DAW instrument plug-in (`organcraft_clap.dll`, installed as `OrganCraft.clap`, id `dev.sandraschi.organcraft`): stereo output, CLAP + MIDI note input (ch 1-3 manuals, ch 4 pedal, mapped like the app; CC 7/11 swell, CC 1 rotary, Program Change 0/1-64/126/127 for GC/Generals/presets/Stepper), the app's own engine (couplers, switch logic, tremulants, stop changes under held keys), 17 automatable params incl. Registration and Vibrato, JSON state with stops, couplers and tremulants, opt-in localhost control port (`ORGANCRAFT_CLAP_CONTROL`), zero-config tonewheel or a GrandOrgue set (folder or package) from the editor, `ORGANCRAFT_ORGAN` or the saved state, decoded on the plug-in's own thread (the host stays responsive; offline renders wait for it via `clap.render`), Foundations registration on every keyboard by default; editor window on Windows (drawknob jambs, couplers, registrations, swell, drawbars, Ctrl+wheel zoom) | organcraft-clap | Implemented, tested 2026-12-13 by rendering in REAPER 7.86 (73 checks, incl. editor screenshots), SoundCraft 0.21 (45 checks) and clap-validator 0.4.1 (34 passed, 0 failed) on Windows, see [DAW_TESTS.md](DAW_TESTS.md) and [CLAP_AND_VST3.md](CLAP_AND_VST3.md); editor on macOS and Linux Planned |
 
 ## 3. MIDI input
 
@@ -158,7 +158,7 @@ Details and examples: [CLI and MCP](CLI_AND_MCP.md).
 
 | Area | Crate | Status |
 |---|---|---|
-| Command catalog: 117 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
+| Command catalog: 119 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | Stateless verbs (`dispatch`: inspect, odf, load report, temperament, presets) | organcraft-core | Implemented (the session catalog is the full bus) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
@@ -180,7 +180,7 @@ Details and examples: [CLI and MCP](CLI_AND_MCP.md).
 
 | Area | Crate | Status |
 |---|---|---|
-| Theatre organ second touch and traps; a tonewheel demo programme and vibrato (the tonewheel voice itself is Implemented, section above) | - | Planned |
+| Theatre organ second touch and traps | - | Planned |
 | Tablet/web panel | - | Planned |
 
 ## 12. Measured

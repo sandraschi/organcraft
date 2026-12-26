@@ -228,7 +228,7 @@ REAPER, SoundCraft, and `clap-validator`.
 - **Install (Windows):** copy `organcraft_clap.dll` to `%LOCALAPPDATA%\Programs\Common\CLAP\OrganCraft.clap`.
 - **Sample set:** set `ORGANCRAFT_ORGAN` to a `.organ` file or `set.orgue::Organ.organ` before
   starting your DAW, or load a project with saved plug-in state. Without a set, it plays the
-  built-in 9-drawbar tonewheel organ immediately.
+  built-in 9-drawbar tonewheel organ immediately (with percussion, scanner vibrato/chorus `V1`-`V3` and `C1`-`C3`, tube drive, rotary speaker, and four built-in Tonewheel demos on the Demo page).
 - **Loading:** a set decodes in the background (Piteå about 30 s). The host stays responsive;
   the plug-in is silent until the set is ready (the editor says so), and an offline render waits
   for it.
@@ -308,7 +308,7 @@ status is in docs/FEATURES.md. Not built yet:
 - Piston buttons for divisionals, and recorded (wave) tremulants; the tremulant is synthesised
   today.
 - Photographic consoles from a set's own images.
-- Theatre organ extras (second touch, traps), a tonewheel demo programme and vibrato, the
+- Theatre organ extras (second touch, traps), the
   orchestrion.
 - Capture: several microphones aligned at once, the plunger hat on a serial port, a robot arm
   as key presser.

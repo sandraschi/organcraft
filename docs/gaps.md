@@ -79,7 +79,7 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 | Gap | Status in FEATURES |
 |---|---|
 | Theatre organ second touch and traps | Planned |
-| Tonewheel demo programme and vibrato | Planned (the tonewheel voice itself is Implemented) |
+| Tonewheel demo programme and vibrato | Done 2026-12-26: scanner vibrato and chorus (`V1`-`V3`, `C1`-`C3`) in `organcraft-dsp`, `tonewheel.vibrato` + Console combo box + CLAP parameter `0x2008` (`Vibrato`, 17 parameters total) and editor tablets, and the 4-preset Tonewheel demo programme on the Demo page (`ballad`, `full`, `jazz`, `gospel`, `tonewheel.demo`). Tested by unit tests, counting-allocator test and clap-validator, not by ear. |
 | Orchestrion | Partial (data only) |
 | Tablet/web panel | Planned |
 

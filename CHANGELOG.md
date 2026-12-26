@@ -2,6 +2,7 @@
 
 ## 0.6.0 - not released yet
 
+- 2026-12-26 Tonewheel scanner vibrato/chorus and demo programme (S3). Added `Vibrato` (`Off`, `V1`-`V3`, `C1`-`C3`) to `TonewheelEngine` using a fixed-size 512-sample fractional delay line (6.875 Hz scanner LFO, +/-12/20/28 cents, 50/50 dry+wet chorus mix, ~10 ms click-free mode ramp, sample-for-sample identical bypass when Off, zero heap allocation). New catalog commands `tonewheel.vibrato` and `tonewheel.demo` (`ballad`, `full`, `jazz`, `gospel`; 119 commands total), Console "Vibrato" combo box, Demo page "Tonewheel" section, CLAP stepped parameter `PARAM_VIBRATO` (`0x2008`, 17 parameters total) with editor tablets, control-port support, and backward-compatible project state. Tested with unit tests, counting-allocator test, and `clap-validator`, not by ear.
 - Welcome screen: three ways to begin, and whether sound, MIDI and organs were found. It opens at start until you clear its checkbox. The step-by-step setup is now Help > Setup.
 - Save as WAV on every piece of the Music page.
 - Without a pipe organ, pieces play on the built-in tonewheel organ (`midi.play`, `demo.play`, `melody.play` and the Music and Demo pages). Before, they refused.
