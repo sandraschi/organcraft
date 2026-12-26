@@ -4,8 +4,9 @@
 //! resolved (`..`, links, relative paths) and must lie inside a folder the person gave. It
 //! returns the parameters with the resolved paths, so the command opens what was checked.
 //!
-//! Not covered, and said so in `docs/CLI_AND_MCP.md`: hard links, a folder swapped between the
-//! check and the opening, and OrganCraft's own data folder (library, combinations, settings).
+//! Not covered, and said so in `docs/CLI_AND_MCP.md`: hard links among the samples of an organ, a
+//! folder swapped between the check and the opening, and OrganCraft's own data folder (library,
+//! combinations, settings).
 
 use crate::source;
 use crate::CoreError;
@@ -194,6 +195,11 @@ impl Roots {
         if !(within(&self.write) || access != Access::Write && within(&self.read)) {
             return Err(refuse("it is outside the folders this agent was given"));
         }
+        if real.is_file() && names(&real) != Some(1) {
+            return Err(refuse(
+                "it is a hard link: the same file has a second name, which may be outside; use a copy",
+            ));
+        }
         let real = shown(&real);
         // A package (a zip) holds its own samples; every other organ file names them.
         if access == Access::Organ && !source::is_package(Path::new(&real)) {
@@ -208,6 +214,21 @@ impl Roots {
             None => real,
         })
     }
+}
+
+/// How many names (hard links) a file has. `None` when the system does not say.
+#[cfg(windows)]
+fn names(file: &Path) -> Option<u64> {
+    let handle = winapi_util::Handle::from_path(file).ok()?;
+    let info = winapi_util::file::information(&handle).ok()?;
+    Some(info.number_of_links())
+}
+
+/// How many names (hard links) a file has. `None` when the system does not say.
+#[cfg(unix)]
+fn names(file: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(file.metadata().ok()?.nlink())
 }
 
 /// A resolved path as people and programs write it, without Windows' `\\?\` in front.

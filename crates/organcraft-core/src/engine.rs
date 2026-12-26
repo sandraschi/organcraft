@@ -1315,17 +1315,35 @@ pub struct MidiPortStatus {
     pub messages: u64,
 }
 
+/// Buffers come many times a second; a pause this long is no hiccup.
+const STALLED_MS: u64 = 5_000;
+
 /// Whether the sound still comes out. The audio thread only sets flags.
-#[derive(Default)]
 struct SoundHealth {
     crashed: AtomicBool,
     lost: AtomicBool,
+    opened: Instant,
+    /// When the system last asked for a buffer, in ms after `opened`.
+    last_fill_ms: AtomicU64,
+}
+
+impl Default for SoundHealth {
+    fn default() -> Self {
+        Self {
+            crashed: AtomicBool::new(false),
+            lost: AtomicBool::new(false),
+            opened: Instant::now(),
+            last_fill_ms: AtomicU64::new(0),
+        }
+    }
 }
 
 impl SoundHealth {
     /// Fill one buffer. A fault in the engine gives silence and is reported, instead of ending
     /// the audio thread without a word.
     fn fill(&self, data: &mut [f32], render: impl FnOnce(&mut [f32])) {
+        let now = self.opened.elapsed().as_millis() as u64;
+        self.last_fill_ms.store(now, Ordering::Relaxed);
         if !self.crashed.load(Ordering::Relaxed) {
             let run = std::panic::AssertUnwindSafe(|| render(data));
             if std::panic::catch_unwind(run).is_ok() {
@@ -1343,10 +1361,17 @@ impl SoundHealth {
     }
 
     fn problem(&self) -> Option<&'static str> {
+        self.problem_at(self.opened.elapsed().as_millis() as u64)
+    }
+
+    /// `now_ms` counts from the opening of the device.
+    fn problem_at(&self, now_ms: u64) -> Option<&'static str> {
         if self.crashed.load(Ordering::Relaxed) {
             Some("the sound engine stopped after an internal error; restart OrganCraft")
         } else if self.lost.load(Ordering::Relaxed) {
             Some("the sound output stopped; choose a device in Settings or restart OrganCraft")
+        } else if now_ms.saturating_sub(self.last_fill_ms.load(Ordering::Relaxed)) > STALLED_MS {
+            Some("the system no longer asks for sound; choose a device in Settings or restart OrganCraft")
         } else {
             None
         }
@@ -2754,6 +2779,19 @@ mod tests {
         // Elsewhere the stream goes on after a dropout.
         health.fill(&mut data, |d| d.fill(0.25));
         assert!(health.problem().is_none());
+    }
+
+    /// Some drivers just stop asking for sound, without an error.
+    #[test]
+    fn sound_nobody_asks_for_any_more_is_reported() {
+        let health = SoundHealth::default();
+        let mut data = [0.0f32; 8];
+        assert!(health.problem_at(100).is_none(), "it has just started");
+        assert!(health.problem_at(60_000).is_some(), "it never started");
+        health.fill(&mut data, |d| d.fill(0.25));
+        let last = health.last_fill_ms.load(Ordering::Relaxed);
+        assert!(health.problem_at(last + 100).is_none());
+        assert!(health.problem_at(last + 60_000).is_some());
     }
 
     #[test]

@@ -3253,6 +3253,7 @@ dependencies = [
  "thiserror 1.0.69",
  "ureq",
  "wavicle",
+ "winapi-util",
  "zip",
 ]
 

@@ -219,6 +219,25 @@ fn markers_are_written_only_in_a_write_folder() {
     let _ = std::fs::remove_dir_all(&f.base);
 }
 
+/// A hard link is a second name of the same file; its path says nothing about the first one.
+#[test]
+fn a_file_with_a_second_name_outside_is_refused() {
+    let f = folders("hardlink");
+    let r = roots(&f);
+    for dir in [&f.read, &f.write] {
+        let twin = dir.join("twin.mid");
+        std::fs::hard_link(f.outside.join("a.mid"), &twin).unwrap();
+        let e = r.guard("midi.import", &import(&twin)).unwrap_err();
+        assert!(e.contains("hard link"), "{e}");
+    }
+    let onto = import(f.write.join("twin.mid"));
+    assert!(r.guard("ui.screenshot", &onto).is_err());
+    assert!(r
+        .guard("midi.import", &import(f.read.join("a.mid")))
+        .is_ok());
+    let _ = std::fs::remove_dir_all(&f.base);
+}
+
 #[cfg(windows)]
 #[test]
 fn a_junction_that_leads_outside_is_refused() {

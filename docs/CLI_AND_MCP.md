@@ -136,7 +136,8 @@ For the live window add `"--connect", "14134"` to the arguments and start the wi
 
 Limits: a list of organs (`organs.installed` with a `folder`) follows links. Commands that download
 (see Open-world above), record from an audio input or start a voice conversation are not limited by
-the folders. Hard links and drive letters that stand for a network share are not detected, and neither
+the folders. A file with a second name elsewhere (a hard link) is refused, but the samples an organ
+names are not checked for that. Drive letters that stand for a network share are not detected, and neither
 is a folder that is swapped between the check and the opening of a file. OrganCraft's own data (music library, combinations, MIDI map,
 settings) and `organs.installed`'s list of organs stay reachable through their commands. The
 folders hold back MCP agents only: `run`, the other command-line verbs and other programs that

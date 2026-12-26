@@ -18,6 +18,8 @@
 - Fixed: a note without a length, or one a MIDI file never releases, no longer hangs. A saved WAV fades out over its last 20 ms instead of stopping in the middle of a wave.
 - `sheet.export` writes only to names that end in `.svg`. `capture.package` leaves out the package it is writing and refuses folders with links in them. `combo.store` reports when saving failed. `sheet.export`, `capture.slice_take` and `capture.analyze_pipe` are marked as able to overwrite.
 - The control port refuses requests over 16 MB and more than 64 connections at once, and closes a connection whose request for folder limits it refuses.
+- Agents cannot use a file that is a hard link, because its other name may lie outside their folders.
+- If the system stops asking for sound without an error, `sound_problem` says so after five seconds.
 - `capture.slice_take` does not write through a link that has the name of a pipe file.
 
 ## 0.5.0 - 2026-12-25

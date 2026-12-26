@@ -16,7 +16,7 @@ use crate::roots::Roots;
 use crate::CoreError;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -211,6 +211,11 @@ fn listen_until(
                         "{}",
                         json!({ "ok": false, "error": "too many connections" })
                     );
+                    // Closing with an unread request would reset the connection, and the client
+                    // would lose the answer.
+                    let _ = stream.shutdown(Shutdown::Write);
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                    let _ = stream.read(&mut [0; 4096]);
                     continue;
                 }
                 let (tx, wake, slot) = (tx.clone(), Arc::clone(&wake), Arc::clone(&slots));
@@ -283,7 +288,9 @@ impl ControlClient {
         self.writer
             .set_read_timeout(Some(patience + Duration::from_secs(5)))
             .map_err(lost)?;
-        writeln!(self.writer, "{message}")
+        // In one piece: an app that refuses the connection reads only once.
+        self.writer
+            .write_all(format!("{message}\n").as_bytes())
             .and_then(|()| self.writer.flush())
             .map_err(lost)?;
         let mut line = String::new();
@@ -407,6 +414,20 @@ mod tests {
         let part = vec![b' '; 1 << 20];
         let cut_off = (0..64).any(|_| s.write_all(&part).is_err());
         assert!(cut_off, "64 MB without a line end were taken");
+    }
+
+    #[test]
+    fn a_client_over_the_limit_is_told_so() {
+        let (port, _queue) = listen(0, || {}).unwrap();
+        let all: Vec<_> = (0..MAX_CLIENTS)
+            .map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap())
+            .collect();
+        for _ in 0..5 {
+            let mut late = ControlClient::connect(port).unwrap();
+            let e = late.execute("craft.health", &json!({})).unwrap_err();
+            assert!(e.contains("too many connections"), "{e}");
+        }
+        drop(all);
     }
 
     /// Any web page can make the browser send a request to a local port, with a body the page
