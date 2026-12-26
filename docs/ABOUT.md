@@ -18,7 +18,7 @@ The virtual pipe organ world already has fine programs (see [Other organ apps](O
 OrganCraft adds things none of them puts together:
 
 - **Free, native and small.** One Rust executable, no runtime to install, starts in a blink,
-  loads a 61-stop organ of 4.9 GB in about eight seconds.
+  loads a 61-stop organ (3.8 GB in memory) in about half a minute on a fast PC.
 - **Agents welcome.** Every action is a command an AI agent can call over MCP or the CLI, in a
   headless session or in the open window. The built-in assistant uses the same commands and asks
   before it changes anything.

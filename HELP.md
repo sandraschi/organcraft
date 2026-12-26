@@ -281,8 +281,8 @@ REAPER, SoundCraft, and `clap-validator`.
   raise the audio buffer size (Settings > Audio), close heavy programs, or draw fewer stops. To
   rule the worker threads out, start OrganCraft (or your DAW) with `ORGANCRAFT_VOICE_PARTS=1`:
   everything is then mixed on the audio thread alone, as before 0.5.
-- **Memory.** Samples are held in memory as 32-bit audio, several times their size on disk. The
-  61-stop Piteå Extended needs about 5 GB. Loading a set larger than free memory will fail or
+- **Memory.** Samples are held in memory as 16-bit stereo, several times their size on disk. The
+  61-stop Piteå Extended needs about 3.8 GB. Loading a set larger than free memory will fail or
   make the computer swap.
 - **Only sets you may use.** Use sample sets whose licence allows it. Many fine sets are free
   (see Planned Extensions for where). Sets that are encrypted for another program do not work

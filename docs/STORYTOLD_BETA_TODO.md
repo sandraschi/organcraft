@@ -47,7 +47,7 @@
 
 **Description:**
 
-> OrganCraft is a virtual pipe organ in pure Rust. It loads recorded organs in the open GrandOrgue file format (`.organ`, `.orgue`) and plays them from a MIDI keyboard, the mouse or a music file, with release tails, tremulants, swell boxes and couplers. Without a recorded organ, a built-in tonewheel organ plays at once; the welcome screen leads to two free organs that install with one click. The console shows drawknobs, manuals and pedalboard, a Score page follows the music on organ staves, and any piece can be saved as a 24-bit WAV file. 185 free organ scores can be downloaded from the Mutopia Project. It also runs as a CLAP instrument in a DAW, with its own editor (tested in REAPER and SoundCraft). Every function is a command: the window, the command line and the MCP server share them, and an agent only gets the folders you name. In the window, the assistant asks before it changes the organ. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, no unsafe code outside the plug-in's C interface, more than 270 automated tests. Beta: used and tested on Windows; Linux and macOS packages are built, but their windows have not been tried on a real desktop yet.
+> OrganCraft is a virtual pipe organ in pure Rust. It loads recorded organs in the open GrandOrgue file format (`.organ`, `.orgue`) and plays them from a MIDI keyboard, the mouse or a music file, with release tails, tremulants, swell boxes and couplers. Without a recorded organ, a built-in tonewheel organ plays at once; the welcome screen leads to two free organs that install with one click. The console shows drawknobs, manuals and pedalboard, a Score page follows the music on organ staves, and any piece can be saved as a 24-bit WAV file. 185 free organ scores can be downloaded from the Mutopia Project. It also runs as a CLAP instrument in a DAW, with its own editor (tested in REAPER and SoundCraft). Every function is a command: the window, the command line and the MCP server share them, and an agent only gets the folders you name. In the window, the assistant asks before it changes the organ. Clean room: no GrandOrgue code, and protected commercial sample sets are never decrypted. MIT OR Apache-2.0, no unsafe code outside the plug-in's C interface, more than 280 automated tests. Beta: used and tested on Windows; Linux and macOS packages are built, but their windows have not been tried on a real desktop yet.
 
 **Category pitch (for the Discord or a reviewer, not the form):** the desktop instrument for organists. Nothing in the 18 first-party apps or the community apps in the launcher (SolidCraft, MailCraft, NoteCraft) plays an instrument; SoundCraft is a DAW. A search of `storytold` repos, `craft-launcher` issues and `craft-contrib` issues for "organ" on 2026-12-03 found nothing.
 
@@ -101,7 +101,7 @@
 
 - [ ] Fresh clone on a machine without the fleet: `cargo xtask ci` passes; the app starts with no organ installed and the welcome leads to Find Organs.
 - [ ] Clean-machine install of the setup exe.
-- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, 276 on Windows on 2026-12-26, workspace).
+- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, 287 on Windows on 2026-12-26, workspace).
 - [ ] Submit the four-field form.
 
 ## Decisions only Sandra can make (2026-12-13)
@@ -147,7 +147,7 @@
 
 ### Draft: "Testers wanted" issue
 
-> **Testers wanted: OrganCraft, a pipe organ in pure Rust (alpha)**
+> **Testers wanted: OrganCraft, a pipe organ in pure Rust (beta)**
 >
 > OrganCraft plays GrandOrgue-format pipe organ sample sets from a MIDI keyboard, the mouse or
 > a MIDI file, and runs as a CLAP instrument in DAWs. Before any organ is installed it plays a

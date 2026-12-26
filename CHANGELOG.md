@@ -13,6 +13,11 @@
 - `organcraft-mcp run` keeps the results of the commands before one that fails, and reads all parameters before the first command runs. The exit code still says that it failed.
 - Agents get folders. `organcraft-mcp mcp` starts only with `--automation-read-root DIR` and `--automation-write-root DIR`, and refuses files outside them, also in a window it drives with `--connect`. **Change your MCP client's arguments**; the Claude Desktop bundle asks for the two folders. Limits: docs/CLI_AND_MCP.md.
 - Security: a web page open in a browser on the same computer could send a command to an open control port. The port now closes the connection at the first line that is not JSON.
+- Fixed: with the built-in tonewheel organ on, all sound could stop for good after a few minutes, and `play.render` could end the MCP server. The rotating speaker read one place past its buffer. If the sound engine ever fails or the sound device goes away, the status bar, the welcome screen, `craft.status` and `craft.health` now say so (`sound_problem`).
+- Fixed: a damaged or malicious `.orgue` file could end the program by claiming an enormous size.
+- Fixed: a note without a length, or one a MIDI file never releases, no longer hangs. A saved WAV fades out over its last 20 ms instead of stopping in the middle of a wave.
+- `sheet.export` writes only to names that end in `.svg`. `capture.package` leaves out the package it is writing and refuses folders with links in them. `combo.store` reports when saving failed. `sheet.export`, `capture.slice_take` and `capture.analyze_pipe` are marked as able to overwrite.
+- The control port refuses requests over 16 MB and more than 64 connections at once.
 
 ## 0.5.0 - 2026-12-25
 

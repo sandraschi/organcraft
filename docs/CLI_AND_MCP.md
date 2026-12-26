@@ -97,7 +97,7 @@ One MCP tool per command, named like the command with `_` for `.` (`organ.load` 
 Open-world: `music.refresh`, `music.download`, `demo.play`, `organs.install_starter` (downloads)
 and `llm.models`, `llm.test`, `speech.say`, `voice.start` (text to a model or voice that may be in
 the cloud). Destructive: `combo.load_odf`, `midi.delete`, `sampleset.remove`, `midi.map_clear`, `midi.route`, `combo.store`,
-`capture.build_odf`, `capture.package`.
+`capture.build_odf`, `capture.package`, `capture.analyze_pipe`, `capture.slice_take`, `sheet.export`.
 The ten bundled skills are MCP resources (`skill://organcraft-registration/SKILL.md` and so
 on); `organcraft_skill_read` returns one for clients without resource support.
 
@@ -125,14 +125,18 @@ For the live window add `"--connect", "14134"` to the arguments and start the wi
 - Files are read only inside a read or a write folder, and written only inside a write folder.
   `..` and links are resolved first. Network paths, device names and hidden streams are refused.
 - A relative path is resolved in the first write folder.
-- An organ definition that names samples outside its own folder is refused.
+- An organ definition that names samples outside its own folder, directly or through a link, is
+  refused. So is a sample-set ledger with takes outside the folders (`sampleset.show`).
+- `capture.analyze_pipe` with `write_markers` changes the WAV file, so it needs a write folder.
 - `organs.install_starter` needs `GrandOrgue\packages` in your user folder to be inside a write
   folder. `llm.select` refuses `base_url`, because your API key would go to that address.
 - With `--connect`, the server sends the folders to the window, and the window refuses files
   outside them on that connection. A window that does not confirm the folders (an older
   OrganCraft, or the DAW plug-in) is refused.
 
-Limits: hard links and drive letters that stand for a network share are not detected, and neither
+Limits: a list of organs (`organs.installed` with a `folder`) follows links. Commands that download
+(see Open-world above), record from an audio input or start a voice conversation are not limited by
+the folders. Hard links and drive letters that stand for a network share are not detected, and neither
 is a folder that is swapped between the check and the opening of a file. OrganCraft's own data (music library, combinations, MIDI map,
 settings) and `organs.installed`'s list of organs stay reachable through their commands. The
 folders hold back MCP agents only: `run`, the other command-line verbs and other programs that

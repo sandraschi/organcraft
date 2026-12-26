@@ -67,7 +67,7 @@ Next steps: [Getting started](docs/GETTING_STARTED.md).
 | Page | What |
 |---|---|
 | [About](docs/ABOUT.md) | What OrganCraft is, why it exists, where it comes from |
-| [Owner's Manual (EPUB 3 + A5 PDF)](docs/booklet/) | [EPUB 3](docs/booklet/organcraft-manual-v0.3.0.epub) · [A5 PDF](docs/booklet/organcraft-manual-v0.3.0.pdf) · [`.designcraft`](docs/booklet/organcraft-manual-v0.3.0.designcraft) |
+| [Owner's Manual (EPUB 3 + A5 PDF)](docs/booklet/) | [EPUB 3](docs/booklet/organcraft-manual-v0.4.0.epub) · [A5 PDF](docs/booklet/organcraft-manual-v0.4.0.pdf) · [`.designcraft`](docs/booklet/organcraft-manual-v0.4.0.designcraft) |
 | [Getting started](docs/GETTING_STARTED.md) | Install, first organ, first notes, troubleshooting |
 | [Features](docs/FEATURES.md) | Everything by area, with its status, and the measurements |
 | [Hardware](docs/HARDWARE.md) | Keyboards (from two old synths to waterfall dual manuals), pedalboards (ready-made or DIY), swell pedals |

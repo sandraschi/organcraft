@@ -4,6 +4,8 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
+Measured on 2026-12-26: `just ci` passes, 287 tests on Windows, 117 commands.
+
 Measured on 2026-12-13: `cargo xtask ci` passes all 7 steps, 203 tests, the MCP stdio server lists one tool per command (104 at the audit, 111 with the `ui.*`, `coupler.set_all` and `tremulant.set_all` commands added the same night).
 
 Measured on 2026-12-03: `cargo test --workspace` = 121 tests, all passing; MCP stdio probe sees
@@ -128,7 +130,7 @@ level the engine reports.
 | LLM providers: Ollama, LM Studio, OpenAI, DeepSeek, OpenRouter, Anthropic, Gemini; tool calling and streaming in each family's format; keys in Windows Credential Manager | organcraft-core | Implemented (only Ollama tried live; the others are tested against recorded JSON) |
 | Chat voices: assistant, Johann Sebastian (Baroque German), Saint-Sulpice maître, teacher, organ builder, theatre organist; prompts menu | organcraft-core, -app | Implemented |
 | Read aloud (Gemini 3.8 Flash TTS) with a voice and delivery style per persona; Johann Sebastian in a deep male voice; through SpeechCraft, speech-mcp as fallback (voice only) | organcraft-core, -app | Implemented, heard live (needs SpeechCraft or speech-mcp running with a Google key) |
-| Bundled skills (9) as MCP resources, `organcraft_skill_read`, CLI `skills`, Help > Bundled Skills | organcraft-core, -mcp, -app | Implemented |
+| Bundled skills (10) as MCP resources, `organcraft_skill_read`, CLI `skills`, Help > Bundled Skills | organcraft-core, -mcp, -app | Implemented |
 | CLI `ask` (streams, asks before changing tools, `--persona`) | organcraft-mcp | Implemented |
 
 ## 8. Recording a real organ
@@ -156,7 +158,7 @@ Details and examples: [CLI and MCP](CLI_AND_MCP.md).
 
 | Area | Crate | Status |
 |---|---|---|
-| Command catalog: 56 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
+| Command catalog: 117 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | Stateless verbs (`dispatch`: inspect, odf, load report, temperament, presets) | organcraft-core | Implemented (the session catalog is the full bus) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |
@@ -196,6 +198,8 @@ Goliath (Windows 11), release build, 2026-12-02. One machine, a handful of runs,
 | Piteå Extended, 61 stops, 3254 pipes, 4.9 GB in memory, WavPack in a package | 8.4 s |
 
 Load times are with the files already in the OS cache, on 24 cores. Memory is the decoded
-samples (stereo 32-bit float); a set takes several times its size on disk. The 0.1.0 release
+samples, then stereo 32-bit float; a set takes several times its size on disk. Since then samples
+are held as 16-bit: Piteå Extended took 3.8 GB on 2026-12-26, and loading took 61 to 77 s with every
+core busy with other work (27 s on 2026-12-13). The 0.1.0 release
 binaries are larger (`organcraft.exe` 22.8 MB, `organcraft-mcp.exe` 6.4 MB) since the score,
 assistant and speech features arrived.
