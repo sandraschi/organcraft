@@ -19,6 +19,7 @@
 mod actions;
 mod chat_dock;
 mod console;
+mod export;
 mod help;
 mod library;
 mod llm_page;
@@ -33,6 +34,7 @@ mod shell;
 mod skins;
 mod tasks;
 mod voice_panel;
+mod welcome;
 
 use actions::Action;
 use console::{Act, Snapshot};
@@ -117,8 +119,10 @@ pub(crate) struct Settings {
     pub last_organ: Option<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub extra_folders: Vec<PathBuf>,
-    /// The first-run welcome has been finished or skipped.
+    /// The step-by-step setup has been finished or skipped.
     pub onboarded: bool,
+    /// The welcome screen opens at start.
+    pub show_welcome: bool,
     /// The sample set ledger last opened on the Sample Set page.
     pub last_ledger: Option<PathBuf>,
 }
@@ -137,6 +141,7 @@ impl Default for Settings {
             recent: Vec::new(),
             extra_folders: Vec::new(),
             onboarded: false,
+            show_welcome: true,
             last_ledger: None,
         }
     }
@@ -230,6 +235,9 @@ pub(crate) struct OrganCraftApp {
     pub organ_page: organ_page::OrganPageState,
     pub sampleset: sampleset_page::SampleSetState,
     pub onboard: onboard::Onboard,
+    pub welcome_open: bool,
+    /// WAV files being written.
+    pub exports: Vec<export::Export>,
     pub llm: llm_page::LlmState,
     pub chat: chat_dock::ChatDock,
     pub voice: voice_panel::VoicePanel,
@@ -288,6 +296,8 @@ impl OrganCraftApp {
             organ_page: organ_page::OrganPageState::default(),
             sampleset: sampleset_page::SampleSetState::default(),
             onboard: onboard::Onboard::default(),
+            welcome_open: false,
+            exports: Vec::new(),
             llm: llm_page::LlmState::default(),
             chat: chat_dock::ChatDock::default(),
             voice: voice_panel::VoicePanel::default(),
@@ -313,7 +323,7 @@ impl OrganCraftApp {
         if app.library.is_empty() {
             app.page = Page::Library;
         }
-        app.onboard.open = !app.settings.onboarded;
+        app.welcome_open = app.settings.show_welcome;
         app
     }
 
@@ -336,6 +346,15 @@ impl OrganCraftApp {
 
     pub(crate) fn organ_loaded(&self) -> bool {
         self.report.is_some()
+    }
+
+    /// A piece can sound: an organ is loaded, or the built-in tonewheel voice is on.
+    pub(crate) fn can_play(&self) -> bool {
+        self.organ_loaded()
+            || self
+                .session
+                .engine()
+                .is_some_and(|e| e.tonewheel_state().enabled)
     }
 
     /// Run one catalog command for the person at the window. Failures go to the error line.
@@ -462,6 +481,7 @@ impl OrganCraftApp {
         };
         match what {
             "state" => {}
+            "page" if text("page")? == "welcome" => self.welcome_open = true,
             "page" => {
                 let want = text("page")?;
                 let page = Page::ALL
@@ -471,6 +491,8 @@ impl OrganCraftApp {
                         format!("no page '{want}': console, library, midi, music, demo, find, llm, score, organ, sample, settings, help")
                     })?;
                 self.page = page.0;
+                self.welcome_open = false;
+                self.onboard.open = false;
             }
             "skin" => {
                 let want = text("skin")?;
@@ -501,6 +523,7 @@ impl OrganCraftApp {
             .map_or("", |p| p.1);
         Ok(json!({
             "page": label,
+            "welcome_open": self.welcome_open,
             "skin": self.skin().name,
             "zoom": ctx.zoom_factor(),
             "pages": Page::ALL.iter().map(|p| p.1).collect::<Vec<_>>(),
@@ -533,6 +556,10 @@ impl OrganCraftApp {
                     let result = self.ui_command(ctx, &what, &request.params);
                     request.answer(result);
                 }
+                continue;
+            }
+            if request.command == "play.render" {
+                export::for_agent(self, ctx, request);
                 continue;
             }
             if request.command == "key.play" {
@@ -821,7 +848,8 @@ impl OrganCraftApp {
             }
             Action::KeyboardShortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::GettingStarted => self.show_help("Get Started"),
-            Action::Welcome => self.onboard.start(),
+            Action::Welcome => self.welcome_open = true,
+            Action::Setup => self.onboard.start(),
             Action::Tips => self.show_help("Tips & Tricks"),
             Action::Pitfalls => self.show_help("Pitfalls & Safety"),
             Action::Planned => self.show_help("Planned Extensions"),
@@ -1070,6 +1098,7 @@ impl OrganCraftApp {
         midi_monitor::poll_ports(self);
         self.refresh_status();
         music::poll(self);
+        export::poll(self);
         self.llm.poll();
         self.chat_step(&ctx);
         voice_panel::tick(self, &ctx);
@@ -1082,6 +1111,12 @@ impl OrganCraftApp {
         }
         if self.session.engine().is_some() {
             ctx.request_repaint_after(Duration::from_millis(33));
+        }
+        // The welcome screen closes with Escape before the console reads it as "stop playing".
+        if self.welcome_open
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.welcome_open = false;
         }
         let mut pending = self.shortcuts(&ctx);
         let skin = *self.skin();
@@ -1124,6 +1159,7 @@ impl OrganCraftApp {
             Page::Help => help::help_center(ui, &skin, &mut self.help_tab),
         });
         shell::dialogs(&ctx, self, &skin, &mut pending, &mut acts);
+        welcome::show(self, &ctx, &skin);
 
         if pressed != self.mouse_key {
             if let Some((m, n)) = self.mouse_key {
@@ -1437,14 +1473,15 @@ pub(crate) fn font_definitions() -> egui::FontDefinitions {
 }
 
 fn main() -> eframe::Result<()> {
-    // Arguments: [organ file] [--all-stops] [--control PORT] [--page NAME] [--smoke]
+    // Arguments: [organ file] [--all-stops] [--control PORT] [--page NAME] [--welcome] [--smoke]
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut organ, mut all_stops, mut control_port, mut i) = (None, false, None, 0);
-    let mut page = None;
+    let (mut page, mut welcome) = (None, false);
     while i < args.len() {
         match args[i].as_str() {
             "--smoke" => std::process::exit(i32::from(!smoke())),
             "--all-stops" => all_stops = true,
+            "--welcome" => welcome = true,
             "--control" => {
                 i += 1;
                 match args.get(i).and_then(|p| p.parse::<u16>().ok()) {
@@ -1487,8 +1524,9 @@ fn main() -> eframe::Result<()> {
     if let Some(p) = page {
         // Asking for a page skips the welcome this time (scripts, screenshots).
         app.page = p;
-        app.onboard.open = false;
+        app.welcome_open = false;
     }
+    app.welcome_open |= welcome;
     let mut loading = false;
     if let Some(path) = organ.or_else(|| app.settings.last_organ.clone()) {
         if organcraft_core::source::exists(&path) {

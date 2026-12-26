@@ -6,12 +6,13 @@ section below is one tab there.
 
 ## Get Started
 
-1. Start `organcraft`. It reopens the organ you used last. The first time, a short welcome walks
-   you through your organs, a sound check, the assistant and the pages; Skip leaves it at any
-   step, and Help > Welcome and Setup brings it back. With no organ installed yet, the built-in
-   tonewheel organ plays at once (the Console shows its drawbars and a keyboard to click), and
-   the Welcome and the empty Library offer two free starter organs, each installed with one
-   click.
+1. Start `organcraft`. It reopens the organ you used last. The welcome screen offers three ways
+   to begin and says whether sound, MIDI and organs were found; clear its checkbox to start
+   without it, and bring it back with Help > Welcome Screen. Help > Setup goes through your
+   organs, a sound check, the assistant and the pages step by step. With no organ installed
+   yet, the built-in tonewheel organ plays at once (the Console shows its drawbars and a
+   keyboard to click), and Setup and the empty Library offer two free starter organs, each
+   installed with one click.
 2. Pick an organ in the Library (F3) and press Load. A progress bar shows while the samples are
    read; a large organ takes a few seconds and several GB of memory.
 3. Draw stops on the Console (F2): click a drawknob to pull it out (lit) or push it in.
@@ -59,7 +60,10 @@ Settings > Library.
   and the MCP protocol (see Usage).
 - **Temperaments.** `organcraft-mcp temperament werckmeister` prints a temperament derived from
   its definition (equal, pythagorean, meantone, werckmeister, vallotti, just).
-- **Music (F5).** Your MIDI collection: search, play, edit title or licence, delete. Free
+- **Music (F5).** Your MIDI collection: search, play, edit title or licence, delete. Without a
+  pipe organ, pieces play on the built-in tonewheel organ. Save as WAV writes a piece as a sound
+  file into `Music\OrganCraft`, played by the organ as it is set, with the registration and tempo
+  chosen at the top of the page; it is ready faster than the piece takes to play. Free
   scores (Mutopia) lists the 185 organ pieces of the Mutopia Project (all Public Domain or
   Creative Commons) to download, or download and play. Import adds files or whole folders.
 - **Playing MIDI on the organ.** OrganCraft finds the pedal line, puts the other voices on the
@@ -79,19 +83,18 @@ Settings > Library.
   each persona in its own voice and manner: Johann Sebastian deep, slow and dignified. Start
   SpeechCraft (`speechcraft-mcp --serve`) for the full voice; speech-mcp works too, without the
   manner.
-- **Talking with Johann Sebastian.** At the top of the Assistant, Mit Johann Sebastian sprechen
+- **Talking with Johann Sebastian.** At the top of the Assistant, Talk with Johann Sebastian
   starts a spoken conversation through SpeechCraft (start it with `speechcraft-mcp --serve`;
-  the button stays greyed out until it answers). Gespräch lets him look things up and stop the
-  organ only; Am
-  Spieltisch also lets him play and change the registration, after he has asked and you said
-  yes. Lautsprecher closes the microphone while he speaks and while the organ sounds: hold F12
-  (or the Halten zum Sprechen button) to talk over him. With Kopfhörer the microphone stays
+  the button stays greyed out until it answers). He speaks German. Talk only lets him look things
+  up and stop the organ; At the console also lets him play and change the registration, after he
+  has asked and you said yes. Loudspeaker closes the microphone while he speaks and while the
+  organ sounds: hold F12 (or the Hold to talk button) to talk over him. With Headphones the microphone stays
   open. The panel shows what you both said, what he is doing and how long you have talked
-  (Google bills about $0.023 per minute to the key SpeechCraft uses); Beenden ends it. The
+  (Google bills about $0.023 per minute to the key SpeechCraft uses); End conversation ends it. The
   conversation is saved with the chat transcripts. Read aloud is off while you talk.
   The panel shows which microphone SpeechCraft uses; to pick another, set
   `SPEECHCRAFT_LIVE_MIC` to part of its name before starting SpeechCraft. If a start fails
-  while a conversation of OrganCraft may still be running, Laufendes Gespräch beenden ends it.
+  while a conversation of OrganCraft may still be running, End the running conversation ends it.
   A `voice.start` from a separate CLI or MCP process (not through the window) ends after about
   15 s unless something polls SpeechCraft's `/api/v1/live/events`.
 - **Score (F9).** The piece as sheet music: right hand, left hand and pedal staves, a cursor
@@ -110,8 +113,8 @@ Settings > Library.
   and the Next visit list are what the next session at the organ has to record.
 - **LLM & AI (F8).** Choose the model: Ollama or LM Studio on this computer, or OpenAI,
   DeepSeek, OpenRouter, Anthropic, Gemini. Keys go to Windows Credential Manager.
-- **Skills.** Nine bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
-  organ building, building it yourself, recording, theatre organ and Hammond) feed the
+- **Skills.** Ten bundled know-how files (workflow, registration, repertoire, MIDI, sample sets,
+  organ building, building it yourself, recording, theatre and tonewheel organs, Bach) feed the
   assistant and any MCP client. Help Center > Bundled Skills shows them.
 
 ## Usage (GUI, CLI & MCP)
@@ -258,8 +261,8 @@ REAPER, SoundCraft, and `clap-validator`.
   stops a preset would draw: presets read stop names, and odd names can fool them.
 - Imported files keep names like `fugue3`; give them real titles with Edit on the Music page.
 - Choose the Johann Sebastian voice and switch on Read aloud for a Thomaskantor who speaks.
-- To talk with him, SpeechCraft must be running. In Gespraech he explains and looks things up
-  and plays nothing; Am Spieltisch he may play and change the console, but only after you say
+- To talk with him, SpeechCraft must be running. With Talk only he explains and looks things up
+  and plays nothing; with At the console he may play and change the console, but only after you say
   a clear yes, and "Stopp" always stops at once. With speakers the microphone is muted while
   he or the organ sounds, so wait for the end of a phrase; headphones allow interrupting.
   While you talk, the plain Read aloud button is off.

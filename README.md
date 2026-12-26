@@ -2,7 +2,7 @@
 
 <sub>OrganCraft is an independent, open-source project and is not affiliated with, sponsored by or endorsed by the GrandOrgue project, Milan Digital Audio (Hauptwerk), Storyteller or any sample-set producer; their names are used only to say which files OrganCraft reads and for comparison.</sub>
 
-[ALPHA] A pure-Rust pipe organ workbench on the Storytold craft-app harness
+**Status: beta**, tested on Windows. A pure-Rust pipe organ workbench on the Storytold craft-app harness
 (see storytold/artcraft): host GrandOrgue-format sample sets, make new sample sets from recordings
 of real organs, and model instruments that were never sampled. It subsumes `grandorgue-mcp`.
 
@@ -23,11 +23,12 @@ Light skin, and the first start with no organ installed: the built-in tonewheel 
 ## What it does
 
 - **Plays at once**: before any organ is installed, the built-in tonewheel organ plays from a
-  MIDI keyboard or the mouse, and the Welcome installs one of two free starter organs by Lars Palo
-  with one click.
+  MIDI keyboard, the mouse or a music file, and Setup installs one of two free starter organs by
+  Lars Palo with one click.
 - **Plays real organs**: GrandOrgue sample sets and `.orgue` packages, all MIDI keyboards with no
   set-up, a console with drawknobs, keyboards and a radiating pedalboard. Organs load in the
   background with a progress bar (Piteå Extended, 61 stops, 3.8 GB in memory: 27 s on 2026-12-13).
+- **Writes sound files**: Save as WAV turns a piece into a 24-bit WAV, faster than it plays.
 - **Brings the music**: 185 free Mutopia organ scores, a demo programme of famous pieces with
   registrations, an arranger that puts any MIDI file on manuals and pedal.
 - **Shows the score**: sheet music on three staves with a cursor that follows the playing.
@@ -45,12 +46,12 @@ Light skin, and the first start with no organ installed: the built-in tonewheel 
 Windows x64, from [Releases](https://github.com/sandraschi/organcraft/releases/latest): the
 `setup.exe` (per-user installer, no admin rights), or the plain `organcraft.exe` (window) and
 `organcraft-mcp.exe` (CLI and MCP server), or the `.mcpb` bundle for Claude Desktop.
-`SHA256SUMS.txt` lists the checksums. Windows is the tested platform. From the next release (0.4.0)
-there are also Linux x64 packages (a tar.gz with `bin/` and `share/`, and an AppImage) and macOS
+`SHA256SUMS.txt` lists the checksums. Windows is the tested platform. There
+are also Linux x64 packages (a tar.gz with `bin/` and `share/`, and an AppImage) and macOS
 Apple-silicon packages (a tar.gz and an unsigned `.dmg`: open the app with right-click > Open the
 first time), and one `SHA256SUMS.txt` covers every file. The Linux command-line program was
-checked in an Ubuntu 22.04 container; the Linux window and everything on macOS are untested. Sample sets are not included: install a free starter organ from the
-Welcome or the Library, or find others in Find Organs (F7).
+checked in an Ubuntu 22.04 container; the Linux window and everything on macOS are untested. Sample sets are not included: install a free starter organ from
+Setup or the Library, or find others in Find Organs (F7).
 
 From source: `.\start.ps1` (window), `cargo xtask ci` (the quality gate, also run by GitHub CI),
 `just ci` (the gate plus the app's smoke test and an MCP probe), `just release-dry`.

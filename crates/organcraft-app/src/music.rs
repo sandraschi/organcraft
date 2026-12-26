@@ -52,6 +52,8 @@ pub(crate) struct MusicState {
     pub organs_query: String,
     pub organs_kind: Option<&'static str>,
     pub organs: Option<Result<OrganCatalogue, String>>,
+    /// Where Save as WAV writes.
+    pub export_dir: PathBuf,
 }
 
 impl Default for MusicState {
@@ -72,6 +74,7 @@ impl Default for MusicState {
             organs_query: String::new(),
             organs_kind: None,
             organs: None,
+            export_dir: crate::export::default_dir(),
         }
     }
 }
@@ -175,7 +178,7 @@ pub(crate) fn poll(app: &mut OrganCraftApp) {
 }
 
 pub(crate) fn play_entry(app: &mut OrganCraftApp, id: u64) {
-    if !app.organ_loaded() {
+    if !app.can_play() {
         app.error = Some("Load an organ first (Library, F3).".into());
         return;
     }
@@ -197,9 +200,8 @@ fn play_demo_now(app: &mut OrganCraftApp, id: &str) {
 
 /// Play a demo: straight away when its MIDI is in the library, after a download otherwise.
 pub(crate) fn play_demo(app: &mut OrganCraftApp, ctx: &egui::Context, demo: &Demo) {
-    if !app.organ_loaded() {
-        app.error =
-            Some("Load an organ first (Library, F3). Piteå or any church organ will do.".into());
+    if !app.can_play() {
+        app.error = Some("Load an organ first (Library, F3).".into());
         return;
     }
     let have = app
@@ -369,8 +371,9 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         );
         return;
     }
-    let organ = app.organ_loaded();
+    let organ = app.can_play();
     let mut play = None;
+    let mut save_wav = None;
     let mut score = None;
     let mut save = None;
     let mut delete = None;
@@ -466,6 +469,16 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                                 score = Some(e.id);
                             }
                             if ui
+                                .button("Save as WAV")
+                                .on_hover_text(format!(
+                                    "Write it as a sound file into {}, played by the organ as it is set now",
+                                    app.music.export_dir.display()
+                                ))
+                                .clicked()
+                            {
+                                save_wav = Some((e.id, e.title.clone()));
+                            }
+                            if ui
                                 .add_enabled(
                                     organ,
                                     egui::Button::new(RichText::new("Play").strong()),
@@ -495,6 +508,9 @@ fn library_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     }
     if let Some(id) = play {
         play_entry(app, id);
+    }
+    if let Some((id, title)) = save_wav {
+        crate::export::save_entry(app, ui.ctx(), id, &title);
     }
     if let Some(id) = score {
         crate::score::open_entry(app, id);
@@ -542,7 +558,7 @@ fn mutopia_tab(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         &format!("{} of {total} organ pieces shown", pieces.len()),
     );
     let busy = app.music.download.is_some();
-    let organ = app.organ_loaded();
+    let organ = app.can_play();
     let mut wanted: Option<(MutopiaPiece, bool)> = None;
     egui::ScrollArea::vertical().id_salt("mutopia").show(ui, |ui| {
         for p in &pieces {
@@ -664,10 +680,10 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
         skin,
         "Famous organ music, each piece with a registration chosen for it. The first play downloads the free score's MIDI from the Mutopia Project.",
     );
-    if !app.organ_loaded() {
+    if !app.can_play() {
         ui.colored_label(
             ERROR,
-            "Load an organ first (Library, F3). A big church organ sounds best.",
+            "Load an organ first (Library, F3), or switch on the built-in tonewheel organ on the Console.",
         );
     }
     status_lines(ui, app, skin);
@@ -683,7 +699,7 @@ pub(crate) fn demo_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin)
     };
     let playing_title = app.session.player().status();
     let busy = app.music.download.is_some();
-    let organ = app.organ_loaded();
+    let organ = app.can_play();
     let mut chosen: Option<Demo> = None;
     egui::ScrollArea::vertical().id_salt("demo").show(ui, |ui| {
         for (group, title) in [

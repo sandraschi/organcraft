@@ -1,6 +1,6 @@
-//! First-run welcome and setup: five short steps (welcome, organs, sound and keyboards, the
-//! assistant, a tour of the pages). Shown once, when `ui.json` has no `onboarded` mark; Help >
-//! Welcome and Setup brings it back. Skipping is always one click away.
+//! Setup in five short steps (introduction, organs, sound and keyboards, the assistant, a tour
+//! of the pages). The welcome screen (`welcome.rs`) and Help > Setup open it. Skipping is always
+//! one click away.
 
 use crate::console::Act;
 use crate::music::note;
@@ -259,7 +259,7 @@ pub(crate) fn wizard(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin, ac
                 };
                 if ui
                     .button(skip)
-                    .on_hover_text("Help > Welcome and Setup brings this back")
+                    .on_hover_text("Help > Setup brings this back")
                     .clicked()
                 {
                     finish(app);

@@ -2,6 +2,11 @@
 
 ## Unreleased (0.6.0)
 
+- Welcome screen: three ways to begin, and whether sound, MIDI and organs were found. It opens at start until you clear its checkbox. The step-by-step setup is now Help > Setup.
+- Save as WAV on every piece of the Music page.
+- Without a pipe organ, pieces play on the built-in tonewheel organ (`midi.play`, `demo.play`, `melody.play` and the Music and Demo pages). Before, they refused.
+- The voice panel is in English; Johann Sebastian still speaks German.
+- The skill on theatre organs is now called `organcraft-theatre-and-tonewheel`, and no longer says that the tonewheel organ is missing.
 - New command `play.render`: a library piece, a MIDI file or a built-in melody becomes a 24-bit WAV file, faster than real time and without a sound card. It uses the loaded organ as it is set, an organ file you name, or the built-in tonewheel voice. The loudest moment is 1 dB below full scale. An existing file is refused.
 - The built-in tonewheel voice is about 10 dB louder; one key was hard to hear next to an organ stop. The CLAP plug-in changes with it.
 - `midi.import` reports an error when nothing was added. It used to report success for a file that is not MIDI.

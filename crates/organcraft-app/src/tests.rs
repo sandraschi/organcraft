@@ -135,7 +135,7 @@ fn smoke_check_passes() {
     assert!(smoke());
 }
 
-fn app_harness() -> Harness<'static, OrganCraftApp> {
+pub(crate) fn app_harness() -> Harness<'static, OrganCraftApp> {
     Harness::builder()
         .with_size(Vec2::new(1400.0, 900.0))
         .build_ui_state(
@@ -239,6 +239,8 @@ fn the_help_menu_has_the_standard_items() {
     for item in [
         "Command Palette...",
         "Keyboard Shortcuts...",
+        "Welcome Screen...",
+        "Setup...",
         "Getting Started...",
         "Usage (GUI, CLI & MCP)...",
         "Tips & Tricks...",
@@ -297,11 +299,11 @@ fn the_voice_panel_draws_with_named_controls_and_the_talk_key_is_not_a_press_act
     h.state_mut().chat.open = true;
     h.run();
     for label in [
-        "Mit Johann Sebastian sprechen",
-        "Gespr\u{e4}ch",
-        "Am Spieltisch",
-        "Lautsprecher",
-        "Kopfh\u{f6}rer",
+        "Talk with Johann Sebastian",
+        "Talk only",
+        "At the console",
+        "Loudspeaker",
+        "Headphones",
     ] {
         h.get_by_label(label);
     }
@@ -364,6 +366,8 @@ fn no_glyphs_outside_the_safe_set() {
         ("shell.rs", include_str!("shell.rs")),
         ("skins.rs", include_str!("skins.rs")),
         ("voice_panel.rs", include_str!("voice_panel.rs")),
+        ("welcome.rs", include_str!("welcome.rs")),
+        ("export.rs", include_str!("export.rs")),
         ("HELP.md", help::HELP_MD),
         ("THIRD_PARTY.md", help::THIRD_PARTY_MD),
     ];

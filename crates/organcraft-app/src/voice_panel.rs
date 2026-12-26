@@ -28,13 +28,12 @@ const HEARTBEAT_LIMIT_MS: u64 = 10_000;
 /// so keyboard focus stays on it.
 const STOP_SCOPE: &str = "organcraft-voice-stop";
 /// Shown when SpeechCraft reconnected without a resumption handle.
-const CONTEXT_LOST: &str =
-    "Verbindung erneuert, das bisherige Gespr\u{e4}ch ist ihm nicht mehr bekannt.";
-const START_LABEL: &str = "Mit Johann Sebastian sprechen";
-const CLEANUP_LABEL: &str = "Laufendes Gespr\u{e4}ch beenden";
-const CONNECTING: &str = "Verbinde ...";
-const LISTENING: &str = "h\u{f6}rt zu";
-const UNAVAILABLE: &str = "SpeechCraft l\u{e4}uft nicht. Starten: speechcraft-mcp --serve";
+const CONTEXT_LOST: &str = "Connected again, but he no longer knows what was said before.";
+const START_LABEL: &str = "Talk with Johann Sebastian";
+const CLEANUP_LABEL: &str = "End the running conversation";
+const CONNECTING: &str = "Connecting ...";
+const LISTENING: &str = "is listening";
+const UNAVAILABLE: &str = "SpeechCraft is not running. Start it with: speechcraft-mcp --serve";
 /// Transcript file entries of the spoken conversation carry this provider and model.
 const TRANSCRIPT_PROVIDER: &str = "voice";
 const TRANSCRIPT_MODEL: &str = "gemini-4-live";
@@ -293,11 +292,11 @@ impl Default for VoicePanel {
 fn state_text(state: &str, reason: Option<&str>) -> Option<&'static str> {
     Some(match (state, reason) {
         ("listening", _) => LISTENING,
-        ("speaking", _) => "spricht",
-        ("thinking", _) => "denkt",
-        ("gated", Some("external")) => "wartet (Orgel spielt)",
-        ("gated", _) => "wartet (er spricht)",
-        ("reconnecting", _) => "verbindet neu",
+        ("speaking", _) => "is speaking",
+        ("thinking", _) => "is thinking",
+        ("gated", Some("external")) => "is waiting (the organ plays)",
+        ("gated", _) => "is speaking (microphone closed)",
+        ("reconnecting", _) => "is reconnecting",
         _ => return None,
     })
 }
@@ -308,26 +307,25 @@ fn tool_text(d: &Value) -> String {
         .or_else(|| d["name"].as_str())
         .unwrap_or("?");
     let how = match d["outcome"].as_str().unwrap_or_default() {
-        "done" => "erledigt",
-        "denied" => "in diesem Modus nicht erlaubt",
-        "unknown" => "unbekannt",
-        "app_gone" => "OrganCraft antwortete nicht",
+        "done" => "done",
+        "denied" => "not allowed in this mode",
+        "unknown" => "unknown",
+        "app_gone" => "OrganCraft did not answer",
         other => other,
     };
-    format!("Werkzeug {what}: {how}")
+    format!("Tool {what}: {how}")
 }
 
 /// Why the conversation ended, in German. For a failed start (`mic`, `speaker`, `connect`)
 /// the error SpeechCraft sent says it best.
 fn end_text(reason: &str, last_error: Option<&str>) -> String {
     match reason {
-        "app_gone" => "OrganCraft war nicht erreichbar".to_owned(),
-        "connection_lost" => "Verbindung zu Gemini verloren".to_owned(),
-        "stopped" => "beendet".to_owned(),
-        "no_key" => "Kein Gemini-Schl\u{fc}ssel in SpeechCraft (speechcraft-mcp --set-gemini-key)"
-            .to_owned(),
+        "app_gone" => "OrganCraft could not be reached".to_owned(),
+        "connection_lost" => "the connection to Gemini was lost".to_owned(),
+        "stopped" => "stopped".to_owned(),
+        "no_key" => "SpeechCraft has no Gemini key (speechcraft-mcp --set-gemini-key)".to_owned(),
         "mic" => last_error.map_or_else(
-            || "Mikrofon \u{f6}ffnet nicht. Mikrofon w\u{e4}hlen: SPEECHCRAFT_LIVE_MIC".to_owned(),
+            || "the microphone does not open. Choose one with SPEECHCRAFT_LIVE_MIC".to_owned(),
             str::to_owned,
         ),
         "speaker" | "connect" => last_error.map_or_else(|| reason.to_owned(), str::to_owned),
@@ -479,7 +477,7 @@ impl VoicePanel {
                         Some(true) => r,
                         Some(false) => r.on_disabled_hover_text(UNAVAILABLE),
                         None => {
-                            r.on_disabled_hover_text("Pr\u{fc}fe, ob SpeechCraft l\u{e4}uft ...")
+                            r.on_disabled_hover_text("Checking whether SpeechCraft is running ...")
                         }
                     };
                     self.start_id = Some(r.id);
@@ -524,12 +522,12 @@ impl VoicePanel {
     fn switches(&mut self, ui: &mut egui::Ui, active: bool) {
         ui.horizontal_wrapped(|ui| {
             let mut mode = self.mode;
-            ui.selectable_value(&mut mode, VoiceMode::Gespraech, "Gespr\u{e4}ch");
-            ui.selectable_value(&mut mode, VoiceMode::AmSpieltisch, "Am Spieltisch");
+            ui.selectable_value(&mut mode, VoiceMode::Gespraech, "Talk only");
+            ui.selectable_value(&mut mode, VoiceMode::AmSpieltisch, "At the console");
             ui.separator();
             let mut audio = self.audio;
-            ui.selectable_value(&mut audio, AudioMode::Speaker, "Lautsprecher");
-            ui.selectable_value(&mut audio, AudioMode::Headphones, "Kopfh\u{f6}rer");
+            ui.selectable_value(&mut audio, AudioMode::Speaker, "Loudspeaker");
+            ui.selectable_value(&mut audio, AudioMode::Headphones, "Headphones");
             if mode != self.mode {
                 if active {
                     self.pending.push(Intent::Mode(mode));
@@ -555,7 +553,7 @@ impl VoicePanel {
         }
         ui.horizontal_wrapped(|ui| {
             let state = if self.state.is_empty() {
-                "ist verbunden"
+                "is connected"
             } else {
                 self.state.as_str()
             };
@@ -571,7 +569,7 @@ impl VoicePanel {
         });
         if let Some(mic) = &self.input_device {
             let r = ui.label(
-                RichText::new(format!("Mikrofon: {mic}"))
+                RichText::new(format!("Microphone: {mic}"))
                     .color(skin.muted)
                     .size(12.0),
             );
@@ -602,7 +600,7 @@ impl VoicePanel {
                 for ((role, text), open) in self.lines.iter().zip(&self.open) {
                     let (who, color) = match role {
                         Role::Model => ("Johann Sebastian", skin.accent),
-                        Role::User => ("Sie", skin.muted),
+                        Role::User => ("You", skin.muted),
                     };
                     ui.label(RichText::new(who).color(color).size(12.5));
                     let body = RichText::new(text).color(skin.text).size(14.0);
@@ -624,7 +622,7 @@ impl VoicePanel {
         let r = ui
             .scope_builder(
                 egui::UiBuilder::new().scope_id(egui::Id::unique(STOP_SCOPE)),
-                |ui| ui.button("Beenden"),
+                |ui| ui.button("End conversation"),
             )
             .inner;
         self.stop_id = Some(r.id);
@@ -652,7 +650,7 @@ fn talk_label() -> String {
     let key = actions::info(actions::Action::VoiceTalk)
         .and_then(|i| i.shortcut)
         .map_or_else(String::new, |s| format!(" ({})", s.logical_key.name()));
-    format!("Halten zum Sprechen{key}")
+    format!("Hold to talk{key}")
 }
 
 /// Run what the panel asked for this frame.
@@ -674,7 +672,7 @@ pub(crate) fn run_pending(app: &mut OrganCraftApp, ctx: &egui::Context) {
 fn send(app: &mut OrganCraftApp, cmd: Cmd) {
     if let Some(w) = &app.voice.worker {
         if w.cmd.send(cmd).is_ok() {
-            app.voice.busy = Some("Wechsle ...");
+            app.voice.busy = Some("Switching ...");
         }
     }
 }
@@ -699,9 +697,7 @@ pub(crate) fn start(app: &mut OrganCraftApp, ctx: &egui::Context) {
                     p
                 }
                 Err(e) => {
-                    app.voice.notice = Some(format!(
-                        "Der Steuerport lie\u{df} sich nicht \u{f6}ffnen: {e}"
-                    ));
+                    app.voice.notice = Some(format!("The control port could not be opened: {e}"));
                     return;
                 }
             }
@@ -733,7 +729,7 @@ pub(crate) fn stop(app: &mut OrganCraftApp, why: Option<String>) {
     let v = &mut app.voice;
     if let Some(w) = &v.worker {
         if w.cmd.send(Cmd::Stop).is_ok() {
-            v.busy = Some("Beende ...");
+            v.busy = Some("Ending ...");
         }
     }
     v.started = None;
@@ -773,10 +769,8 @@ pub(crate) fn tick(app: &mut OrganCraftApp, ctx: &egui::Context) {
         v.cleaning = None;
         v.offer_cleanup = false;
         v.notice = Some(match r {
-            Ok(true) => "Das laufende Gespr\u{e4}ch wurde beendet.".to_owned(),
-            Ok(false) => {
-                "SpeechCraft f\u{fc}hrt kein Gespr\u{e4}ch f\u{fc}r OrganCraft.".to_owned()
-            }
+            Ok(true) => "The running conversation was ended.".to_owned(),
+            Ok(false) => "SpeechCraft has no conversation for OrganCraft.".to_owned(),
             Err(e) => e,
         });
     }
@@ -897,7 +891,7 @@ fn receive(app: &mut OrganCraftApp) {
                     LISTENING.clone_into(&mut v.state);
                 }
                 if v.ended.is_none() && v.session_id.is_some() && !ours_running(&status, v) {
-                    v.ended = Some("SpeechCraft hat keine laufende Sitzung mehr".into());
+                    v.ended = Some("SpeechCraft no longer has a running session".into());
                 }
             }
             Reply::Events(Err(e)) => app.voice.poll_error = Some(e),
@@ -911,10 +905,7 @@ fn receive(app: &mut OrganCraftApp) {
         app.voice.worker = None;
         app.voice.busy = None;
         if app.session.voice().is_some() || app.voice.started.is_some() {
-            stop(
-                app,
-                Some("Die Verbindung zu SpeechCraft ist abgerissen.".into()),
-            );
+            stop(app, Some("The connection to SpeechCraft was lost.".into()));
         }
     }
     if let Some(reason) = app.voice.ended.take() {
@@ -923,7 +914,7 @@ fn receive(app: &mut OrganCraftApp) {
             let why = if app.voice.connecting {
                 text
             } else {
-                format!("Gespr\u{e4}ch beendet: {text}")
+                format!("Conversation ended: {text}")
             };
             stop(app, Some(why));
         }
@@ -1066,14 +1057,14 @@ mod tests {
     fn state_events_set_the_state_line() {
         let mut p = VoicePanel::default();
         p.apply(&[json!({ "seq": 2, "kind": "state", "data": { "state": "gated", "reason": "external" } })]);
-        assert_eq!(p.state, "wartet (Orgel spielt)");
+        assert_eq!(p.state, "is waiting (the organ plays)");
         p.apply(&[json!({ "seq": 3, "kind": "state", "data": { "state": "listening" } })]);
-        assert_eq!(p.state, "h\u{f6}rt zu");
+        assert_eq!(p.state, "is listening");
     }
 
     #[test]
     fn state_words_carry_their_umlauts() {
-        assert_eq!(state_text("listening", None), Some("h\u{f6}rt zu"));
+        assert_eq!(state_text("listening", None), Some("is listening"));
         assert!(!state_text("listening", None).unwrap().contains("oe"));
     }
 
@@ -1099,15 +1090,15 @@ mod tests {
     fn end_reasons_read_as_german() {
         assert_eq!(
             end_text("app_gone", None),
-            "OrganCraft war nicht erreichbar"
+            "OrganCraft could not be reached"
         );
         assert_eq!(
             end_text("connection_lost", None),
-            "Verbindung zu Gemini verloren"
+            "the connection to Gemini was lost"
         );
-        assert_eq!(end_text("stopped", None), "beendet");
+        assert_eq!(end_text("stopped", None), "stopped");
         assert!(end_text("no_key", None).contains("--set-gemini-key"));
-        let mic = "Mikrofon X \u{f6}ffnet nicht (von anderer App belegt?).";
+        let mic = "Microphone X does not open (used by another app?).";
         assert_eq!(end_text("mic", Some(mic)), mic);
         assert!(end_text("mic", None).contains("SPEECHCRAFT_LIVE_MIC"));
         assert_eq!(end_text("weird", None), "weird");
@@ -1143,10 +1134,7 @@ mod tests {
         );
         p.apply(&[json!({ "seq": 9, "kind": "session", "data": { "event": "resumed", "reason": "no_handle", "session_id": "s1" } })]);
         let n = p.notice.as_deref().unwrap_or_default();
-        assert!(
-            n.contains("Gespr\u{e4}ch ist ihm nicht mehr bekannt"),
-            "{n}"
-        );
+        assert!(n.contains("no longer knows what was said"), "{n}");
     }
 
     #[test]
@@ -1224,8 +1212,10 @@ mod tests {
         receive(h.state_mut());
         h.run();
         assert!(
-            h.get_by_label("Beenden").accesskit_node().is_focused(),
-            "focus goes to Beenden while connecting"
+            h.get_by_label("End conversation")
+                .accesskit_node()
+                .is_focused(),
+            "focus goes to End while connecting"
         );
         let up = json!({ "seq": 1, "kind": "session", "data": { "event": "started", "session_id": "s1", "input_device": "Mic X" } });
         replies
@@ -1238,11 +1228,13 @@ mod tests {
         receive(h.state_mut());
         h.run();
         assert!(
-            h.get_by_label("Beenden").accesskit_node().is_focused(),
-            "Beenden keeps focus once the session is up"
+            h.get_by_label("End conversation")
+                .accesskit_node()
+                .is_focused(),
+            "End keeps focus once the session is up"
         );
         assert_eq!(
-            h.get_by_label("Mikrofon: Mic X").accesskit_node().live(),
+            h.get_by_label("Microphone: Mic X").accesskit_node().live(),
             Live::Polite
         );
         // The hold button works by keyboard while it has focus.
@@ -1256,15 +1248,15 @@ mod tests {
         h.run();
         assert!(!h.state().voice.button_held);
         // It ends: the end notice is announced and focus returns to the start button.
-        h.get_by_label("Beenden").focus();
+        h.get_by_label("End conversation").focus();
         h.run();
-        stop(h.state_mut(), Some("Gespr\u{e4}ch beendet: beendet".into()));
+        stop(h.state_mut(), Some("Conversation ended: stopped".into()));
         replies.send(Reply::Stopped).unwrap();
         receive(h.state_mut());
         h.run();
         h.run();
         assert_eq!(
-            h.get_by_label("Gespr\u{e4}ch beendet: beendet")
+            h.get_by_label("Conversation ended: stopped")
                 .accesskit_node()
                 .live(),
             Live::Polite
