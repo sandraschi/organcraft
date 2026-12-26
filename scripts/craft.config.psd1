@@ -12,7 +12,7 @@
     CliBin      = 'organcraft-mcp'
     CliSmoke    = @('--help')
     McpArgs     = @('mcp', '--automation-read-root', 'docs', '--automation-write-root', 'target')
-    McpSmoke    = @('mcp')
+    McpSmoke    = @('mcp', '--automation-read-root', 'docs', '--automation-write-root', 'target')
     Installer   = $true
     Mcpb        = $true
     Floor       = $true

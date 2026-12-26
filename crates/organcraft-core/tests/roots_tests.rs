@@ -137,6 +137,32 @@ fn network_and_device_paths_are_refused_before_they_are_touched() {
     let _ = std::fs::remove_dir_all(&f.base);
 }
 
+/// A junction needs no special rights on Windows.
+#[cfg(windows)]
+#[test]
+fn a_junction_that_leads_outside_is_refused() {
+    let f = folders("junction");
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(f.write.join("out"))
+        .arg(&f.outside)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let r = roots(&f);
+    assert!(r
+        .guard("midi.import", &import(f.write.join("out").join("a.mid")))
+        .is_err());
+    assert!(r
+        .guard(
+            "ui.screenshot",
+            &import(f.write.join("out").join("new.png"))
+        )
+        .is_err());
+    std::fs::remove_dir(f.write.join("out")).unwrap();
+    let _ = std::fs::remove_dir_all(&f.base);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_that_leads_outside_is_refused() {
