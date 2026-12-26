@@ -383,7 +383,7 @@ fn sound(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             ui,
             skin,
             &format!(
-                "Sound goes to {} at {} Hz, the Windows default output. To use another device, make it the default in Windows.",
+                "Sound goes to {} at {} Hz. To use another device, choose it under Settings > Audio.",
                 st.audio_device, st.sample_rate
             ),
         ),

@@ -123,7 +123,7 @@ For the live window add `"--connect", "14134"` to the arguments and start the wi
 `--automation-write-root DIR`. Both may be repeated, and every folder must exist.
 
 - Files are read only inside a read or a write folder, and written only inside a write folder.
-  `..` and links are resolved first. Network paths, device names and hidden streams are refused.
+  `..` and links are resolved first, and `capture.slice_take` does not write through a link. Network paths, device names and hidden streams are refused.
 - A relative path is resolved in the first write folder.
 - An organ definition that names samples outside its own folder, directly or through a link, is
   refused. So is a sample-set ledger with takes outside the folders (`sampleset.show`).

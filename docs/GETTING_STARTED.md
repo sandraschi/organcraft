@@ -68,7 +68,7 @@ its maker's page and unpack it, or keep the `.orgue` file, where GrandOrgue keep
 
 | What | Try |
 |---|---|
-| No sound | Check the Windows default output device and the Volume slider; OrganCraft uses the default device. |
+| No sound | Check the output device under Settings > Audio and the Volume slider. If the sound has stopped, the status bar says why. |
 | A MIDI keyboard does nothing | Is it listed on the MIDI page with a blinking light? It must send on channel 1 to 4. |
 | An organ will not load | The status line names the file that failed. Encrypted Hauptwerk sets cannot be loaded, by design. |
 | The assistant says it cannot connect | Start Ollama, or choose a provider and key in LLM & AI (F8). |

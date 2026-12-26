@@ -101,7 +101,7 @@
 
 - [ ] Fresh clone on a machine without the fleet: `cargo xtask ci` passes; the app starts with no organ installed and the welcome leads to Find Organs.
 - [ ] Clean-machine install of the setup exe.
-- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, 287 on Windows on 2026-12-26, workspace).
+- [ ] Re-read the description against the README on the day; update the test count (202 passing on 2026-12-13, 289 on Windows on 2026-12-26, workspace).
 - [ ] Submit the four-field form.
 
 ## Decisions only Sandra can make (2026-12-13)

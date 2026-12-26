@@ -4,14 +4,14 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
-Measured on 2026-12-26: `just ci` passes, 287 tests on Windows, 117 commands.
+Measured on 2026-12-26: `just ci` passes, 289 tests on Windows, 117 commands.
 
 Measured on 2026-12-13: `cargo xtask ci` passes all 7 steps, 203 tests, the MCP stdio server lists one tool per command (104 at the audit, 111 with the `ui.*`, `coupler.set_all` and `tremulant.set_all` commands added the same night).
 
 Measured on 2026-12-03: `cargo test --workspace` = 121 tests, all passing; MCP stdio probe sees
 64 tools. Played end to end on Goliath with two sets by Lars Palo: Burea Gravkapell (11 stops,
-295 pipes) and Piteå School of Music, including its 61-stop Extended organ (3254 pipes, 4.9 GB
-in memory, loads in 8.4 s): MIDI notes arriving on a system MIDI port sound the manual
+295 pipes) and Piteå School of Music, including its 61-stop Extended organ (3254 pipes, then 4.9 GB
+in memory, loaded in 8.4 s): MIDI notes arriving on a system MIDI port sound the manual
 (channel 1) and the pedal (channel 4), and the Windows audio meter for the process shows the same
 level the engine reports.
 
