@@ -335,9 +335,11 @@ impl DualRotorCabinet {
     fn read_delay(buf: &[f32; ROTOR_DELAY_LEN], write_idx: usize, delay_samples: f32) -> f32 {
         let d = delay_samples.clamp(1.0, (ROTOR_DELAY_LEN - 2) as f32);
         let read = (write_idx as f32 - d).rem_euclid(ROTOR_DELAY_LEN as f32);
-        let i0 = read as usize;
+        let whole = read as usize;
+        // Rounding can lift a position just below zero to the full length.
+        let i0 = whole % ROTOR_DELAY_LEN;
         let i1 = (i0 + 1) % ROTOR_DELAY_LEN;
-        let frac = read - i0 as f32;
+        let frac = read - whole as f32;
         buf[i0] + (buf[i1] - buf[i0]) * frac
     }
 
@@ -395,6 +397,19 @@ impl DualRotorCabinet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A read position a hair below zero wraps to the full length in `f32`, one past the end.
+    #[test]
+    fn a_rotor_reads_inside_its_buffer_at_every_position() {
+        let buf = [0.5f32; ROTOR_DELAY_LEN];
+        for write_idx in 0..ROTOR_DELAY_LEN {
+            let at = write_idx as f32;
+            for delay in [at.next_down(), at, at.next_up(), 1.0, 300.0] {
+                let v = DualRotorCabinet::read_delay(&buf, write_idx, delay);
+                assert!((v - 0.5).abs() < 1e-6, "{write_idx} {delay}: {v}");
+            }
+        }
+    }
 
     #[test]
     fn windchest_sags_under_load_and_recovers() {

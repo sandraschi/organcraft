@@ -182,7 +182,8 @@ pub(crate) fn menu_bar(ui: &mut egui::Ui, app: &mut OrganCraftApp, pending: &mut
                     RichText::new("Safe Rust (0 unsafe)")
                         .size(12.5)
                         .color(app.skin().muted),
-                );
+                )
+                .on_hover_text("OrganCraft's own code in this window. The C interface of the DAW plug-in needs unsafe code.");
             });
         });
     });
@@ -360,11 +361,14 @@ pub(crate) fn status_bar(ui: &mut egui::Ui, app: &OrganCraftApp, skin: &Skin) {
             );
             return;
         };
-        ui.label(
-            RichText::new(format!("{} at {} Hz", st.audio_device, st.sample_rate))
-                .color(skin.muted)
-                .size(13.0),
-        );
+        let (sound, color) = match st.sound_problem {
+            Some(why) => (format!("No sound: {why}"), ERROR),
+            None => (
+                format!("{} at {} Hz", st.audio_device, st.sample_rate),
+                skin.muted,
+            ),
+        };
+        ui.label(RichText::new(sound).color(color).size(13.0));
         ui.separator();
         ui.label(RichText::new(format!("{} voices", st.voices)).size(13.0));
         let (bar, _) = ui.allocate_exact_size(Vec2::new(150.0, 10.0), Sense::hover());

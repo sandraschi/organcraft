@@ -21,7 +21,7 @@ use organcraft_odf::{odf, riff, temperament};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -1315,9 +1315,43 @@ pub struct MidiPortStatus {
     pub messages: u64,
 }
 
+/// Whether the sound still comes out. The audio thread only sets flags.
+#[derive(Default)]
+struct SoundHealth {
+    crashed: AtomicBool,
+    lost: AtomicBool,
+}
+
+impl SoundHealth {
+    /// Fill one buffer. A fault in the engine gives silence and is reported, instead of ending
+    /// the audio thread without a word.
+    fn fill(&self, data: &mut [f32], render: impl FnOnce(&mut [f32])) {
+        if !self.crashed.load(Ordering::Relaxed) {
+            let run = std::panic::AssertUnwindSafe(|| render(data));
+            if std::panic::catch_unwind(run).is_ok() {
+                return;
+            }
+            self.crashed.store(true, Ordering::Relaxed);
+        }
+        data.fill(0.0);
+    }
+
+    fn problem(&self) -> Option<&'static str> {
+        if self.crashed.load(Ordering::Relaxed) {
+            Some("the sound engine stopped after an internal error; restart OrganCraft")
+        } else if self.lost.load(Ordering::Relaxed) {
+            Some("the sound device is gone; choose one in Settings or restart OrganCraft")
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineStatus {
     pub audio_device: String,
+    /// Why no sound comes out although the device was opened.
+    pub sound_problem: Option<&'static str>,
     pub sample_rate: u32,
     pub channels: u16,
     pub organ: Option<String>,
@@ -1380,6 +1414,7 @@ pub struct Engine {
     started: Instant,
     device: String,
     channels: u16,
+    health: Arc<SoundHealth>,
     _stream: cpal::Stream,
 }
 
@@ -1506,13 +1541,20 @@ impl Engine {
             crate::midi_map::MidiMap::load_or_default(&crate::midi_map::MidiMap::default_path()),
         );
         let ch = usize::from(channels.max(1));
+        let health = Arc::new(SoundHealth::default());
+        let (filling, failing) = (Arc::clone(&health), Arc::clone(&health));
         let stream = dev
             .build_output_stream(
                 &stream_cfg,
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    renderer.render_interleaved(data, ch);
+                    filling.fill(data, |data| renderer.render_interleaved(data, ch));
                 },
-                |e| eprintln!("audio stream error: {e}"),
+                move |e| {
+                    if matches!(e, cpal::StreamError::DeviceNotAvailable) {
+                        failing.lost.store(true, Ordering::Relaxed);
+                    }
+                    eprintln!("audio stream error: {e}");
+                },
                 None,
             )
             .map_err(|e| CoreError::Audio(e.to_string()))?;
@@ -1529,6 +1571,7 @@ impl Engine {
             started: Instant::now(),
             device,
             channels,
+            health,
             _stream: stream,
         })
     }
@@ -1641,12 +1684,18 @@ impl Engine {
             .collect()
     }
 
+    /// Why no sound comes out although the device was opened, if that is so.
+    pub fn sound_problem(&self) -> Option<&'static str> {
+        self.health.problem()
+    }
+
     /// Measured state. Reading it resets the peak meter.
     pub fn status(&self) -> EngineStatus {
         let mut c = lock(&self.console.control);
         c.drain_trash();
         EngineStatus {
             audio_device: self.device.clone(),
+            sound_problem: self.sound_problem(),
             sample_rate: self.console.sample_rate,
             channels: self.channels,
             organ: c.organ.as_ref().map(|o| o.def.church_name.clone()),
@@ -2687,6 +2736,23 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fault_in_the_engine_is_silence_and_is_reported() {
+        let health = SoundHealth::default();
+        let mut data = [0.5f32; 8];
+        health.fill(&mut data, |d| d.fill(0.25));
+        assert_eq!((data, health.problem()), ([0.25; 8], None));
+        health.fill(&mut data, |d| {
+            d.fill(1.0);
+            panic!("a fault");
+        });
+        assert_eq!(data, [0.0; 8]);
+        assert!(health.problem().is_some());
+        // Its state cannot be trusted any more: it is not asked again.
+        health.fill(&mut data, |d| d.fill(1.0));
+        assert_eq!(data, [0.0; 8]);
+    }
 
     /// Great (channel 1) and Swell (channel 2), one stop each, two keys from middle C.
     fn two_manual_organ(tag: &str) -> PathBuf {

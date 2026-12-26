@@ -35,7 +35,10 @@ fn plural(n: usize, one: &str) -> String {
 fn readiness(app: &OrganCraftApp) -> [Pill; 3] {
     let status = app.status.as_ref();
     let sound = match status {
-        Some(s) => (format!("Sound: {}", s.audio_device), true),
+        Some(s) => match s.sound_problem {
+            Some(_) => ("Sound: stopped, see the status bar".to_owned(), false),
+            None => (format!("Sound: {}", s.audio_device), true),
+        },
         None => ("Sound: no output found".to_owned(), false),
     };
     let open = status.map_or(0, |s| s.midi_ports.iter().filter(|p| p.open).count());

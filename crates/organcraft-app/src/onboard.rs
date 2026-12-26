@@ -443,7 +443,7 @@ fn sound(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         body(
             ui,
             skin,
-            "No MIDI keyboard found. That is fine: click the keys on screen, or play music files. Plug one in and restart OrganCraft to use it.",
+            "No MIDI keyboard found. That is fine: click the keys on screen, or play music files. Plug one in at any time; OrganCraft finds it within a few seconds.",
         );
     } else {
         for p in &ports {
