@@ -1649,6 +1649,8 @@ pub struct Console {
     control: Arc<Mutex<Control>>,
     shared: Arc<Shared>,
     sample_rate: u32,
+    midi_out: Arc<Mutex<crate::midi_out::MidiOutFeedback>>,
+    midi_out_connected: Arc<AtomicBool>,
 }
 
 /// The app's engine: a [`Console`] playing through the system audio device, with MIDI inputs.
@@ -2007,6 +2009,8 @@ impl Console {
                 control,
                 shared,
                 sample_rate,
+                midi_out: Arc::new(Mutex::new(crate::midi_out::MidiOutFeedback::default())),
+                midi_out_connected: Arc::new(AtomicBool::new(false)),
             },
             renderer,
         )
@@ -2181,8 +2185,108 @@ impl Console {
             .collect()
     }
 
+    fn emit_midi_out(&self, bytes: &[u8]) {
+        if !self.midi_out_connected.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(mut out) = self.midi_out.lock() {
+            out.send(bytes);
+        }
+    }
+
+    /// Current MIDI output feedback status: `(connected_port, channel_1_based, sent_count)`.
+    pub fn midi_output_status(&self) -> (Option<String>, u8, u64) {
+        let out = self
+            .midi_out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (
+            out.port_name().map(str::to_owned),
+            out.channel() + 1,
+            out.sent_count(),
+        )
+    }
+
+    /// Connect or disconnect the MIDI output feedback port (`channel_1_based` in `1..=16`).
+    /// When connecting with an organ loaded, immediately syncs the full console state.
+    pub fn set_midi_output(
+        &self,
+        port_name: Option<&str>,
+        channel_1_based: u8,
+    ) -> Result<Option<String>, CoreError> {
+        let ch = channel_1_based.saturating_sub(1).min(15);
+        let mut out = self
+            .midi_out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match port_name.map(str::trim).filter(|s| !s.is_empty()) {
+            None => {
+                out.disconnect();
+                out.set_channel(ch);
+                self.midi_out_connected.store(false, Ordering::Release);
+                Ok(None)
+            }
+            Some(name) => {
+                let resolved = out.connect(name, ch)?;
+                self.midi_out_connected.store(true, Ordering::Release);
+                drop(out);
+                self.sync_midi_output();
+                Ok(Some(resolved))
+            }
+        }
+    }
+
+    /// Push the full current console state (stops, couplers, tremulants, switches, enclosures)
+    /// to the connected MIDI output port.
+    pub fn sync_midi_output(&self) {
+        if !self.midi_out_connected.load(Ordering::Relaxed) {
+            return;
+        }
+        let stops = self.stops();
+        let couplers = self.couplers();
+        let tremulants = self.tremulants();
+        let switches = self.panel_switches();
+        let enclosures = self.enclosures();
+        let mut out = self
+            .midi_out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ch = out.channel();
+        for (i, (_, _, on)) in stops.iter().enumerate() {
+            if let Some(m) = crate::midi_out::encode_stop(ch, i, *on) {
+                out.send(&m);
+            }
+        }
+        for (i, (_, on)) in couplers.iter().enumerate() {
+            if let Some(m) = crate::midi_out::encode_coupler(ch, i, *on) {
+                out.send(&m);
+            }
+        }
+        for (i, (_, on)) in tremulants.iter().enumerate() {
+            if let Some(m) = crate::midi_out::encode_tremulant(ch, i, *on) {
+                out.send(&m);
+            }
+        }
+        for (i, _, on) in switches {
+            if let Some(m) = crate::midi_out::encode_switch(ch, i, on) {
+                out.send(&m);
+            }
+        }
+        for (i, (_, pos)) in enclosures.iter().enumerate() {
+            if let Some(m) = crate::midi_out::encode_enclosure(ch, i, *pos) {
+                out.send(&m);
+            }
+        }
+    }
+
     pub fn set_stop(&self, index: usize, on: bool) {
         lock(&self.control).stop(index, on);
+        if self.midi_out_connected.load(Ordering::Relaxed) {
+            let ch = self.midi_output_status().1.saturating_sub(1);
+            if let Some(m) = crate::midi_out::encode_stop(ch, index, on) {
+                self.emit_midi_out(&m);
+            }
+        }
     }
 
     pub fn set_all_stops(&self, on: bool) {
@@ -2277,10 +2381,22 @@ impl Console {
 
     pub fn set_coupler(&self, index: usize, on: bool) {
         lock(&self.control).coupler(index, on);
+        if self.midi_out_connected.load(Ordering::Relaxed) {
+            let ch = self.midi_output_status().1.saturating_sub(1);
+            if let Some(m) = crate::midi_out::encode_coupler(ch, index, on) {
+                self.emit_midi_out(&m);
+            }
+        }
     }
 
     pub fn set_tremulant(&self, index: usize, on: bool) {
         lock(&self.control).tremulant(index, on);
+        if self.midi_out_connected.load(Ordering::Relaxed) {
+            let ch = self.midi_output_status().1.saturating_sub(1);
+            if let Some(m) = crate::midi_out::encode_tremulant(ch, index, on) {
+                self.emit_midi_out(&m);
+            }
+        }
     }
 
     /// `(name, on)` for every `[SwitchNNN]` console switch of the loaded organ.
@@ -2326,10 +2442,22 @@ impl Console {
     /// Toggle one `[SwitchNNN]` console switch, updating any sounding stops that reference it.
     pub fn set_switch(&self, index: usize, on: bool) {
         lock(&self.control).switch(index, on);
+        if self.midi_out_connected.load(Ordering::Relaxed) {
+            let ch = self.midi_output_status().1.saturating_sub(1);
+            if let Some(m) = crate::midi_out::encode_switch(ch, index, on) {
+                self.emit_midi_out(&m);
+            }
+        }
     }
 
     pub fn set_enclosure(&self, index: usize, position: f32) {
         lock(&self.control).enclosure(index, position);
+        if self.midi_out_connected.load(Ordering::Relaxed) {
+            let ch = self.midi_output_status().1.saturating_sub(1);
+            if let Some(m) = crate::midi_out::encode_enclosure(ch, index, position) {
+                self.emit_midi_out(&m);
+            }
+        }
     }
 
     pub fn key(&self, manual: usize, note: u8, down: bool) {
@@ -2758,6 +2886,11 @@ impl Console {
             switches: Some(Vec::new()),
             ..crate::combinations::Registration::default()
         });
+        if self.midi_out_connected.load(Ordering::Relaxed) {
+            let ch = self.midi_output_status().1.saturating_sub(1);
+            let m = crate::midi_out::encode_general_cancel(ch);
+            self.emit_midi_out(&m);
+        }
     }
 
     /// Return `(index, group, label, voicing)` for every stop of the loaded organ.

@@ -337,7 +337,68 @@ fn midi_body(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         }
     }
     ui.add_space(14.0);
+    midi_output_section(ui, app, skin);
+    ui.add_space(14.0);
     midi_monitor::monitor(ui, app, skin);
+}
+
+fn midi_output_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
+    ui.label(
+        RichText::new("MIDI Output (console feedback)")
+            .color(skin.text)
+            .size(18.0),
+    );
+    note(
+        ui,
+        skin,
+        "Send stop, coupler, tremulant, switch, swell, and General Cancel state to a hardware console or illuminated controller.",
+    );
+    let (connected, channel, sent) = app
+        .session
+        .engine()
+        .map_or((None, 1u8, 0u64), |e| e.midi_output_status());
+    let outputs = organcraft_core::midi_out::list_outputs();
+    ui.horizontal_wrapped(|ui| {
+        let port_lbl = ui.label(RichText::new("Output port").color(skin.muted));
+        let selected = connected.as_deref().unwrap_or("Off");
+        egui::ComboBox::from_id_salt("midi_output_port")
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(connected.is_none(), "Off").clicked() {
+                    app.exec(
+                        "midi.output_set",
+                        &serde_json::json!({ "port": "", "channel": channel }),
+                    );
+                }
+                for name in &outputs {
+                    let is_cur = connected.as_deref() == Some(name.as_str());
+                    if ui.selectable_label(is_cur, name).clicked() {
+                        app.exec(
+                            "midi.output_set",
+                            &serde_json::json!({ "port": name, "channel": channel }),
+                        );
+                    }
+                }
+            })
+            .response
+            .labelled_by(port_lbl.id);
+        let ch_lbl = ui.label(RichText::new("Channel").color(skin.muted));
+        let mut ch = channel;
+        if ui
+            .add(egui::DragValue::new(&mut ch).range(1..=16))
+            .labelled_by(ch_lbl.id)
+            .changed()
+        {
+            app.exec(
+                "midi.output_set",
+                &serde_json::json!({
+                    "port": connected.as_deref().unwrap_or(""),
+                    "channel": ch,
+                }),
+            );
+        }
+        note(ui, skin, &format!("{sent} feedback messages sent"));
+    });
 }
 
 /// Pure view of the MIDI ports, per-input channel routing, and CC bindings sections for tests

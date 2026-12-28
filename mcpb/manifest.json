@@ -192,6 +192,14 @@
       "description": "Every MIDI input with the routing of its 16 channels, and saved routing of inputs not connected."
     },
     {
+      "name": "midi_outputs",
+      "description": "List available OS MIDI output ports and the active console-feedback output port and channel."
+    },
+    {
+      "name": "midi_output_set",
+      "description": "Connect or disconnect a MIDI output port for hardware console feedback (illuminated stops, couplers, tremulants, switches, swell)."
+    },
+    {
       "name": "midi_route",
       "description": "Route a MIDI channel of one input to a manual, to the channel plan, or ignore it. Saved per input name."
     },

@@ -131,6 +131,7 @@ const READ_ONLY: &[&str] = &[
     "midi.map_list",
     "midi.monitor",
     "midi.inputs",
+    "midi.outputs",
     "tonewheel.state",
     "capture.tiers",
     "capture.plan",
@@ -301,6 +302,11 @@ const CATALOG: &[CommandSpec] = &[
         ("since", "integer", false, "Return only messages with a higher seq. Omit for all that are kept."),
     ] },
     CommandSpec { id: "midi.inputs", label: "Every MIDI input with the routing of its 16 channels, and saved routing of inputs not connected.", needs_organ: false, params: &[] },
+    CommandSpec { id: "midi.outputs", label: "List available OS MIDI output ports and the active console-feedback output port and channel.", needs_organ: false, params: &[] },
+    CommandSpec { id: "midi.output_set", label: "Connect or disconnect a MIDI output port for hardware console feedback (illuminated stops, couplers, tremulants, switches, swell).", needs_organ: false, params: &[
+        ("port", "string", false, "MIDI output port name (exact or substring). Omit or pass empty string to disconnect."),
+        ("channel", "integer", false, "MIDI feedback channel 1 to 16 (default 1)."),
+    ] },
     CommandSpec { id: "midi.route", label: "Route a MIDI channel of one input to a manual, to the channel plan, or ignore it. Saved per input name.", needs_organ: false, params: &[
         ("port", "string", true, "Input name as midi.inputs lists it."),
         ("channel", "string", true, "1 to 16, or all."),
@@ -1839,6 +1845,53 @@ impl Session {
             },
             "midi.monitor" => self.midi_monitor(p),
             "midi.inputs" => Ok(self.midi_inputs()),
+            "midi.outputs" => {
+                let ports = crate::midi_out::list_outputs();
+                let (connected, channel, sent) = self
+                    .engine
+                    .as_ref()
+                    .map_or((None, 1, 0), |e| e.midi_output_status());
+                Ok(json!({
+                    "outputs": ports,
+                    "connected": connected,
+                    "channel": channel,
+                    "sent": sent,
+                }))
+            }
+            "midi.output_set" => {
+                let channel = match p.get("channel") {
+                    None | Some(Value::Null) => 1u8,
+                    Some(v) => {
+                        let ch = v
+                            .as_u64()
+                            .ok_or_else(|| bad("'channel' must be an integer (1 to 16)"))?;
+                        if !(1..=16).contains(&ch) {
+                            return Err(bad("'channel' must be between 1 and 16"));
+                        }
+                        ch as u8
+                    }
+                };
+                let port = p
+                    .get("port")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if port.is_none() && self.engine.is_none() {
+                    return Ok(json!({
+                        "connected": Value::Null,
+                        "channel": channel,
+                        "sent": 0,
+                    }));
+                }
+                let e = self.start_engine()?;
+                let resolved = e.set_midi_output(port, channel)?;
+                let (_, ch, sent) = e.midi_output_status();
+                Ok(json!({
+                    "connected": resolved,
+                    "channel": ch,
+                    "sent": sent,
+                }))
+            }
             "midi.route" => self.midi_route(p),
             "audio.devices" => Ok(serde_json::to_value(Engine::audio_devices())?),
             "audio.configure" => {

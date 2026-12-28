@@ -25,6 +25,7 @@ pub mod llm;
 pub mod melodies;
 pub mod midi_input;
 pub mod midi_map;
+pub mod midi_out;
 pub mod midifile;
 pub mod midilib;
 pub mod net;
