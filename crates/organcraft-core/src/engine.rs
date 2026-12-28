@@ -92,23 +92,33 @@ enum Msg {
     MaxVoices(usize),
 }
 
-/// Persisted per-stop voicing overrides (`gain_db`, `tuning_cents`, `pan`).
+/// Persisted per-stop voicing overrides (`gain_db`, `tuning_cents`, `pan`, `brightness_db`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct StopVoicingParams {
     pub gain_db: f32,
     pub tuning_cents: f32,
     pub pan: f32,
+    #[serde(default)]
+    pub brightness_db: f32,
 }
 
 impl StopVoicingParams {
     /// Convert to DSP multipliers (`StopVoicing`).
     pub fn to_dsp(self) -> StopVoicing {
-        StopVoicing::from_params(self.gain_db, self.tuning_cents, self.pan)
+        StopVoicing::from_params_with_eq(
+            self.gain_db,
+            self.tuning_cents,
+            self.pan,
+            self.brightness_db,
+        )
     }
 
-    /// True if all values are neutral (0 dB, 0 cents, center pan).
+    /// True if all values are neutral (0 dB, 0 cents, center pan, 0 dB brightness).
     pub fn is_neutral(self) -> bool {
-        self.gain_db.abs() < 1e-4 && self.tuning_cents.abs() < 1e-4 && self.pan.abs() < 1e-4
+        self.gain_db.abs() < 1e-4
+            && self.tuning_cents.abs() < 1e-4
+            && self.pan.abs() < 1e-4
+            && self.brightness_db.abs() < 1e-4
     }
 }
 
@@ -146,6 +156,7 @@ pub struct LoadReport {
     pub path: PathBuf,
     pub church_name: String,
     pub stops: usize,
+    pub skipped_stops: usize,
     pub pipes_loaded: usize,
     pub pipes_silent: usize,
     pub sample_files: usize,
@@ -161,6 +172,8 @@ pub struct LoadedStop {
     pub group: String,
     pub label: String,
     pub manual: usize,
+    /// False when the stop was excluded via selective rank loading to save RAM.
+    pub loaded: bool,
     /// Pipes to play for each MIDI note on the stop's manual (one per sounding rank/variant).
     by_note: Vec<Vec<Arc<PipeSample>>>,
     /// Wave-tremulant mode for each entry in `by_note` (parallel indices).
@@ -316,22 +329,100 @@ fn load_cancelled() -> CoreError {
     ))
 }
 
+/// Path to the persisted selective-rank-loading exclusion list for `organ_id`.
+pub fn rank_load_path(organ_id: &str) -> PathBuf {
+    let slug: String = organ_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let file = format!("{}.json", if slug.is_empty() { "organ" } else { &slug });
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("organcraft")
+        .join("rank_load")
+        .join(file)
+}
+
+/// Read the persisted set of excluded stop group names (e.g. `Stop003`) for `organ_id`.
+pub fn load_rank_exclusions(organ_id: &str) -> std::collections::BTreeSet<String> {
+    let path = rank_load_path(organ_id);
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Save the set of excluded stop group names for `organ_id` (deletes the file when empty).
+pub fn save_rank_exclusions(
+    organ_id: &str,
+    excluded: &std::collections::BTreeSet<String>,
+) -> std::io::Result<()> {
+    let path = rank_load_path(organ_id);
+    if excluded.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(excluded).map_err(std::io::Error::other)?;
+    std::fs::write(&path, json)
+}
+
 /// [`load_organ`], counting files into `progress` as it goes; stops early (with an
-/// `Interrupted` error) when `progress.cancel` is set.
+/// `Interrupted` error) when `progress.cancel` is set. Honors persisted selective rank
+/// exclusions in `%LOCALAPPDATA%\organcraft\rank_load\<organ>.json`.
 pub fn load_organ_with_progress(
     path: &Path,
     output_rate: u32,
     progress: &LoadProgress,
 ) -> Result<LoadedOrgan, CoreError> {
+    load_organ_excluding(path, output_rate, progress, None)
+}
+
+/// Like [`load_organ_with_progress`], with an explicit optional set of stop group names
+/// (`Stop001`, ...) to skip decoding so their samples consume zero RAM.
+pub fn load_organ_excluding(
+    path: &Path,
+    output_rate: u32,
+    progress: &LoadProgress,
+    explicit_excluded: Option<&std::collections::BTreeSet<String>>,
+) -> Result<LoadedOrgan, CoreError> {
     let started = Instant::now();
     let mut source = crate::source::OrganSource::open(path)?;
     let def = source.definition()?;
+    let organ_id = if def.church_name.is_empty() {
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("organ")
+            .to_owned()
+    } else {
+        def.church_name.clone()
+    };
+    let persisted_excluded;
+    let excluded = match explicit_excluded {
+        Some(set) => set,
+        None => {
+            persisted_excluded = load_rank_exclusions(&organ_id);
+            &persisted_excluded
+        }
+    };
     let mut problems: Vec<String> = Vec::new();
     // Which sample files does this organ use? Each is read once, however many pipes share it.
     let mut wanted: Vec<(String, String)> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for m in &def.manuals {
         for s in &m.stops {
+            if excluded.contains(&s.group) {
+                continue;
+            }
             for note in 0..128u32 {
                 let (pipes, _) = def.resolve_pipes_for_note(m, &s.group, note);
                 for res in pipes {
@@ -416,13 +507,17 @@ pub fn load_organ_with_progress(
             }
         }
     }
-    let (mut loaded, mut silent) = (0usize, 0usize);
+    let (mut loaded, mut silent, mut skipped_stops) = (0usize, 0usize, 0usize);
     let mut stops = Vec::new();
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
             let stop_idx = stops.len().min(u16::MAX as usize) as u16;
             let mut by_note: Vec<Vec<Arc<PipeSample>>> = vec![Vec::new(); 128];
             let mut by_note_trem: Vec<Vec<odf::TremulantMode>> = vec![Vec::new(); 128];
+            let is_excluded = excluded.contains(&s.group);
+            if is_excluded {
+                skipped_stops += 1;
+            }
             let build_variant = |sustain: &SampleBuf,
                                  meta: &riff::SamplerMeta,
                                  alt_sustains: Vec<SampleBuf>,
@@ -485,7 +580,7 @@ pub fn load_organ_with_progress(
                         * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
                 })
             };
-            for note in 0..128u32 {
+            for note in if is_excluded { 0..0u32 } else { 0..128u32 } {
                 let (resolved, missing) = def.resolve_pipes_for_note(m, &s.group, note);
                 silent += missing;
                 for res in resolved {
@@ -610,6 +705,7 @@ pub fn load_organ_with_progress(
                 group: s.group.clone(),
                 label,
                 manual: mi,
+                loaded: !is_excluded,
                 by_note,
                 by_note_trem,
             });
@@ -628,6 +724,7 @@ pub fn load_organ_with_progress(
         path: path.to_owned(),
         church_name: def.church_name.clone(),
         stops: stops.len(),
+        skipped_stops,
         pipes_loaded: loaded,
         pipes_silent: silent,
         sample_files: cache.values().filter(|v| v.is_some()).count(),
@@ -2910,13 +3007,15 @@ impl Console {
     }
 
     /// Set live per-stop voicing (`gain_db` in `-24..=12`, `tuning_cents` in `-100..=100`,
-    /// `pan` in `-1.0..=1.0`). Returns the clamped values, or `None` if `index` is out of range.
+    /// `pan` in `-1.0..=1.0`, `brightness_db` in `-12.0..=12.0`). Returns the clamped values,
+    /// or `None` if `index` is out of range.
     pub fn set_stop_voicing(
         &self,
         index: usize,
         gain_db: Option<f32>,
         tuning_cents: Option<f32>,
         pan: Option<f32>,
+        brightness_db: Option<f32>,
     ) -> Option<StopVoicingParams> {
         let mut c = lock(&self.control);
         let cur = c.stop_voicing.get_mut(index)?;
@@ -2929,12 +3028,44 @@ impl Console {
         if let Some(p) = pan {
             cur.pan = p.clamp(-1.0, 1.0);
         }
+        if let Some(b) = brightness_db {
+            cur.brightness_db = b.clamp(-12.0, 12.0);
+        }
         let updated = *cur;
         c.push(Msg::StopVoicing {
             stop_idx: index,
             voicing: updated.to_dsp(),
         });
         Some(updated)
+    }
+
+    /// `(index, manual_name, group, label, loaded, pipe_count)` for every stop of the loaded organ.
+    pub fn rank_load_status(&self) -> Vec<(usize, String, String, String, bool, usize)> {
+        let c = lock(&self.control);
+        let Some(organ) = c.organ.as_ref() else {
+            return Vec::new();
+        };
+        organ
+            .stops
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let manual_name = organ
+                    .def
+                    .manuals
+                    .get(s.manual)
+                    .map_or_else(String::new, |m| m.name.clone());
+                let pipes: usize = s.by_note.iter().map(Vec::len).sum();
+                (
+                    i,
+                    manual_name,
+                    s.group.clone(),
+                    s.label.clone(),
+                    s.loaded,
+                    pipes,
+                )
+            })
+            .collect()
     }
 
     /// Reset voicing for one stop (`Some(index)`) or all stops (`None`).
@@ -3625,7 +3756,7 @@ NumberOfStops=1\nStop001=001\n\
         assert!((l0 - r0).abs() < 1e-3 && l0 > 0.05, "center: {l0}, {r0}");
 
         // Pan hard left and cut by -6 dB (~half amplitude on left, silent on right).
-        console.set_stop_voicing(0, Some(-6.0), Some(0.0), Some(-1.0));
+        console.set_stop_voicing(0, Some(-6.0), Some(0.0), Some(-1.0), Some(0.0));
         let (l1, r1) = peak_lr(&mut renderer);
         assert!(
             r1 < 1e-4,
@@ -3645,6 +3776,78 @@ NumberOfStops=1\nStop001=001\n\
         assert_eq!(console.set_max_voices(64), 64);
         assert_eq!(console.max_voices(), 64);
         assert_eq!(console.set_max_voices(4), 16);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn selective_rank_loading_skips_excluded_stop_and_saves_ram() {
+        let dir =
+            std::env::temp_dir().join(format!("organcraft-rank-load-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let make_wav = |freq: f32| {
+            let pcm: Vec<i16> = (0..1200)
+                .map(|i| {
+                    ((std::f32::consts::TAU * freq * i as f32 / 48_000.0).sin() * 14_000.0) as i16
+                })
+                .collect();
+            let mut out = Vec::new();
+            let data_bytes = (pcm.len() * 2) as u32;
+            out.extend_from_slice(b"RIFF");
+            out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+            out.extend_from_slice(b"WAVEfmt ");
+            out.extend_from_slice(&16u32.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&48_000u32.to_le_bytes());
+            out.extend_from_slice(&(48_000u32 * 2).to_le_bytes());
+            out.extend_from_slice(&2u16.to_le_bytes());
+            out.extend_from_slice(&16u16.to_le_bytes());
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&data_bytes.to_le_bytes());
+            for s in pcm {
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+            out
+        };
+        std::fs::write(dir.join("p1.wav"), make_wav(440.0)).unwrap();
+        std::fs::write(dir.join("p2.wav"), make_wav(880.0)).unwrap();
+        let odf = "[Organ]\nChurchName=RankLoadTest\nNumberOfManuals=1\n\
+[Manual001]\nName=Great\nFirstAccessibleKeyLogicalKeyNumber=1\nFirstAccessibleKeyMIDINoteNumber=60\n\
+NumberOfAccessibleKeys=1\nNumberOfLogicalKeys=1\nNumberOfStops=2\nStop001=001\nStop002=002\n\
+[Stop001]\nName=Principal 8'\nFirstAccessiblePipeLogicalKeyNumber=1\n\
+FirstAccessiblePipeLogicalPipeNumber=1\nNumberOfAccessiblePipes=1\nNumberOfLogicalPipes=1\n\
+Pipe001=p1.wav\n\
+[Stop002]\nName=Octave 4'\nFirstAccessiblePipeLogicalKeyNumber=1\n\
+FirstAccessiblePipeLogicalPipeNumber=1\nNumberOfAccessiblePipes=1\nNumberOfLogicalPipes=1\n\
+Pipe001=p2.wav\n";
+        let odf_path = dir.join("test.organ");
+        std::fs::write(&odf_path, odf).unwrap();
+
+        let full = load_organ_excluding(
+            &odf_path,
+            48_000,
+            &LoadProgress::default(),
+            Some(&std::collections::BTreeSet::new()),
+        )
+        .unwrap();
+        assert_eq!(full.report.stops, 2);
+        assert_eq!(full.report.skipped_stops, 0);
+        assert_eq!(full.report.pipes_loaded, 2);
+        assert!(full.stops[0].loaded && full.stops[1].loaded);
+
+        let mut excluded = std::collections::BTreeSet::new();
+        excluded.insert("Stop002".to_owned());
+        let partial =
+            load_organ_excluding(&odf_path, 48_000, &LoadProgress::default(), Some(&excluded))
+                .unwrap();
+        assert_eq!(partial.report.stops, 2);
+        assert_eq!(partial.report.skipped_stops, 1);
+        assert_eq!(partial.report.pipes_loaded, 1);
+        assert!(partial.report.sample_megabytes < full.report.sample_megabytes);
+        assert!(partial.stops[0].loaded);
+        assert!(!partial.stops[1].loaded);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

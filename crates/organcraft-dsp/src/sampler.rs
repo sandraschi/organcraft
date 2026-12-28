@@ -214,13 +214,15 @@ pub const GROUPS: usize = 16;
 /// Maximum number of stops with live per-stop voicing overrides (fixed-size, zero allocation).
 pub const MAX_VOICING_STOPS: usize = 256;
 
-/// Live per-stop voicing multipliers (level, fine tuning, stereo balance pan).
+/// Live per-stop voicing multipliers (level, fine tuning, stereo balance pan, high-shelf brightness).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StopVoicing {
     pub gain: f32,
     pub pitch_mult: f64,
     pub pan_l: f32,
     pub pan_r: f32,
+    /// Linear boost/cut applied to the high band above ~1.5 kHz (`0.0` = bypass).
+    pub high_shelf_gain: f32,
 }
 
 impl Default for StopVoicing {
@@ -230,6 +232,7 @@ impl Default for StopVoicing {
             pitch_mult: 1.0,
             pan_l: 1.0,
             pan_r: 1.0,
+            high_shelf_gain: 0.0,
         }
     }
 }
@@ -238,14 +241,31 @@ impl StopVoicing {
     /// Convert user-facing voicing controls (`gain_db` in `-24..=12`, `tuning_cents` in
     /// `-100..=100`, `pan` in `-1.0..=1.0` where `0.0` is center) into linear multipliers.
     pub fn from_params(gain_db: f32, tuning_cents: f32, pan: f32) -> Self {
+        Self::from_params_with_eq(gain_db, tuning_cents, pan, 0.0)
+    }
+
+    /// Convert user-facing voicing controls including high-shelf `brightness_db` (`-12..=12`).
+    pub fn from_params_with_eq(
+        gain_db: f32,
+        tuning_cents: f32,
+        pan: f32,
+        brightness_db: f32,
+    ) -> Self {
         let g = 10f32.powf(gain_db.clamp(-24.0, 12.0) / 20.0);
         let pitch_mult = (f64::from(tuning_cents.clamp(-100.0, 100.0)) / 1200.0).exp2();
         let p = pan.clamp(-1.0, 1.0);
+        let b = brightness_db.clamp(-12.0, 12.0);
+        let high_shelf_gain = if b.abs() < 1e-4 {
+            0.0
+        } else {
+            10f32.powf(b / 20.0) - 1.0
+        };
         Self {
             gain: g,
             pitch_mult,
             pan_l: (1.0 - p).min(1.0),
             pan_r: (1.0 + p).min(1.0),
+            high_shelf_gain,
         }
     }
 }
@@ -288,6 +308,8 @@ struct Voice {
     rel_gain: f32,
     lp_l: f32,
     lp_r: f32,
+    eq_lp_l: f32,
+    eq_lp_r: f32,
 }
 
 /// A fixed pool of voices mixed into an interleaved stereo buffer.
@@ -297,6 +319,7 @@ pub struct Sampler {
     crossfade_step: f32,
     fadeout_step: f32,
     sample_rate: f32,
+    eq_alpha: f32,
     encl_target: [f32; GROUPS],
     encl_now: [f32; GROUPS],
     trem_depth_target: [f32; GROUPS],
@@ -325,6 +348,7 @@ impl Sampler {
             crossfade_step: 1.0 / (0.030 * sample_rate).max(1.0),
             fadeout_step: 1.0 / (0.150 * sample_rate).max(1.0),
             sample_rate: sample_rate.max(1.0),
+            eq_alpha: (1.0 - (-TAU * 1_500.0 / sample_rate.max(1.0)).exp()).clamp(0.01, 1.0),
             encl_target: [1.0; GROUPS],
             encl_now: [1.0; GROUPS],
             trem_depth_target: [0.0; GROUPS],
@@ -536,6 +560,7 @@ impl Sampler {
                     && v.sus_gain > 0.0
                     && sv.pan_l == 1.0
                     && sv.pan_r == 1.0
+                    && sv.high_shelf_gain == 0.0
                 {
                     let held = Held {
                         held_frames: &mut v.held_frames,
@@ -611,6 +636,15 @@ impl Sampler {
                     } else {
                         v.lp_l = l;
                         v.lp_r = r;
+                    }
+                    if sv.high_shelf_gain != 0.0 {
+                        v.eq_lp_l += self.eq_alpha * (l - v.eq_lp_l);
+                        v.eq_lp_r += self.eq_alpha * (r - v.eq_lp_r);
+                        l += (l - v.eq_lp_l) * sv.high_shelf_gain;
+                        r += (r - v.eq_lp_r) * sv.high_shelf_gain;
+                    } else {
+                        v.eq_lp_l = l;
+                        v.eq_lp_r = r;
                     }
                     let level = s.gain * sv.gain * (g0 + slope * i as f32);
                     frame[0] += l * level * sv.pan_l;
@@ -1049,5 +1083,56 @@ mod tests {
         assert_eq!(s.active_voices(), 4);
         s.all_off();
         assert_eq!(run(&mut s, 2_000).1, 0);
+    }
+
+    #[test]
+    fn stop_voicing_brightness_shelf_boosts_and_cuts_high_frequencies() {
+        // 6 kHz stereo sine well above the 1.5 kHz shelf crossover.
+        let sr = 48_000.0f32;
+        let frames = 2_048usize;
+        let mut pcm = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let v = to_i16(0.25 * (TAU * 6_000.0 * i as f32 / sr).sin());
+            pcm.push(v);
+            pcm.push(v);
+        }
+        let sample = Arc::new(PipeSample {
+            sustain: SampleBuf {
+                pcm: Arc::from(pcm),
+                frames,
+            },
+            alt_sustains: Box::new([]),
+            loops: Box::new([(0, frames)]),
+            releases: Box::new([]),
+            gain: 1.0,
+            group: 0,
+            stop_idx: 0,
+            pitch_class: 0,
+            step: 1.0,
+        });
+        let measure = |brightness_db: f32| -> f32 {
+            let mut s = Sampler::new(4, sr);
+            s.set_stop_voicing(
+                0,
+                StopVoicing::from_params_with_eq(0.0, 0.0, 0.0, brightness_db),
+            );
+            s.note_on(1, sample.clone());
+            let mut buf = vec![0.0f32; 1024 * 2];
+            s.process(&mut buf);
+            // Measure RMS over the second half once the 1-pole filter settles.
+            let tail = &buf[1024..];
+            (tail.iter().map(|x| x * x).sum::<f32>() / tail.len() as f32).sqrt()
+        };
+        let rms_flat = measure(0.0);
+        let rms_bright = measure(6.0);
+        let rms_dark = measure(-6.0);
+        assert!(
+            rms_bright > rms_flat * 1.4,
+            "expected +6 dB brightness to boost 6 kHz: bright={rms_bright}, flat={rms_flat}"
+        );
+        assert!(
+            rms_dark < rms_flat * 0.7,
+            "expected -6 dB brightness to attenuate 6 kHz: dark={rms_dark}, flat={rms_flat}"
+        );
     }
 }

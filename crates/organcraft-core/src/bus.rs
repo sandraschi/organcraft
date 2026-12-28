@@ -127,6 +127,7 @@ const READ_ONLY: &[&str] = &[
     "combo.list",
     "combo.odf_list",
     "voicing.list",
+    "ranks.list",
     "audio.devices",
     "midi.map_list",
     "midi.monitor",
@@ -362,15 +363,21 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "engine.polyphony", label: "Get or set the polyphony cap (16 to 2048 active voices before voice stealing).", needs_organ: false, params: &[
         ("max_voices", "integer", false, "Maximum active voices (16 to 2048). Omit to read current cap."),
     ] },
-    CommandSpec { id: "voicing.list", label: "List every stop of the loaded organ with its live per-stop voicing overrides (gain_db, tuning_cents, pan).", needs_organ: true, params: &[] },
-    CommandSpec { id: "voicing.set", label: "Set live per-stop voicing overrides (gain_db -24..12, tuning_cents -100..100, pan -1..1) for one stop.", needs_organ: true, params: &[
+    CommandSpec { id: "voicing.list", label: "List every stop of the loaded organ with its live per-stop voicing overrides (gain_db, tuning_cents, pan, brightness_db).", needs_organ: true, params: &[] },
+    CommandSpec { id: "voicing.set", label: "Set live per-stop voicing overrides (gain_db -24..12, tuning_cents -100..100, pan -1..1, brightness_db -12..12) for one stop.", needs_organ: true, params: &[
         INDEX,
         ("gain_db", "number", false, "Gain offset in dB (-24.0 to +12.0)."),
         ("tuning_cents", "number", false, "Fine tuning offset in cents (-100.0 to +100.0)."),
         ("pan", "number", false, "Stereo balance pan (-1.0 left, 0.0 center, +1.0 right)."),
+        ("brightness_db", "number", false, "High-shelf brightness EQ above 1.5 kHz in dB (-12.0 to +12.0)."),
     ] },
     CommandSpec { id: "voicing.reset", label: "Reset per-stop voicing overrides for one stop (index) or all stops (omit index).", needs_organ: true, params: &[
         ("index", "integer", false, "0-based stop index; omit to reset all stops."),
+    ] },
+    CommandSpec { id: "ranks.list", label: "List every stop of the loaded organ with its current RAM load state and selective-load exclusion flag.", needs_organ: true, params: &[] },
+    CommandSpec { id: "ranks.set", label: "Include or exclude a stop from RAM loading on the next organ load (saves memory on large sample sets).", needs_organ: true, params: &[
+        INDEX,
+        ("load", "boolean", true, "true to load this stop's samples into RAM, false to skip on next load."),
     ] },
     CommandSpec { id: "capture.tiers", label: "Ways to press keys when sampling a real organ, and what is built for each.", needs_organ: false, params: &[] },
     CommandSpec { id: "capture.plan", label: "Timed press and release schedule for sampling one stop across a key range.", needs_organ: false, params: &[
@@ -920,7 +927,13 @@ impl Session {
         };
         for (i, group, _, _) in e.voicing_list() {
             if let Some(v) = saved.get(&group) {
-                e.set_stop_voicing(i, Some(v.gain_db), Some(v.tuning_cents), Some(v.pan));
+                e.set_stop_voicing(
+                    i,
+                    Some(v.gain_db),
+                    Some(v.tuning_cents),
+                    Some(v.pan),
+                    Some(v.brightness_db),
+                );
             }
         }
     }
@@ -2203,6 +2216,7 @@ impl Session {
                             "gain_db": v.gain_db,
                             "tuning_cents": v.tuning_cents,
                             "pan": v.pan,
+                            "brightness_db": v.brightness_db,
                         })
                     })
                     .collect();
@@ -2247,8 +2261,20 @@ impl Session {
                         Some(pv as f32)
                     }
                 };
+                let brightness_db = match p.get("brightness_db") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let bv = v
+                            .as_f64()
+                            .ok_or_else(|| bad("'brightness_db' must be a number (-12 to 12)"))?;
+                        if !(-12.0..=12.0).contains(&bv) {
+                            return Err(bad("'brightness_db' must be between -12.0 and 12.0"));
+                        }
+                        Some(bv as f32)
+                    }
+                };
                 let updated = e
-                    .set_stop_voicing(i, gain_db, tuning_cents, pan)
+                    .set_stop_voicing(i, gain_db, tuning_cents, pan, brightness_db)
                     .ok_or_else(|| bad("stop index out of range"))?;
                 self.save_voicing();
                 Ok(json!({
@@ -2256,6 +2282,7 @@ impl Session {
                     "gain_db": updated.gain_db,
                     "tuning_cents": updated.tuning_cents,
                     "pan": updated.pan,
+                    "brightness_db": updated.brightness_db,
                 }))
             }
             "voicing.reset" => {
@@ -2267,6 +2294,60 @@ impl Session {
                 e.reset_stop_voicing(idx);
                 self.save_voicing();
                 Ok(json!({ "reset": idx.map_or_else(|| json!("all"), |i| json!(i)) }))
+            }
+            "ranks.list" => {
+                let e = self.organ()?;
+                let organ_id = self
+                    .voicing_organ_id
+                    .clone()
+                    .unwrap_or_else(|| "organ".to_owned());
+                let excluded = crate::engine::load_rank_exclusions(&organ_id);
+                let stops: Vec<Value> = e
+                    .rank_load_status()
+                    .into_iter()
+                    .map(|(index, manual, group, label, loaded, pipes)| {
+                        let excluded_next = excluded.contains(&group);
+                        json!({
+                            "index": index,
+                            "manual": manual,
+                            "group": group,
+                            "label": label,
+                            "loaded": loaded,
+                            "pipes": pipes,
+                            "excluded_next_load": excluded_next,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "stops": stops }))
+            }
+            "ranks.set" => {
+                let e = self.organ()?;
+                let list = e.rank_load_status();
+                let i = p_index(p, "index", list.len(), "stop")?;
+                let load = p
+                    .get("load")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| bad("'load' must be a boolean"))?;
+                let (_, _, group, label, loaded_now, _) = &list[i];
+                let organ_id = self
+                    .voicing_organ_id
+                    .clone()
+                    .unwrap_or_else(|| "organ".to_owned());
+                let mut excluded = crate::engine::load_rank_exclusions(&organ_id);
+                if load {
+                    excluded.remove(group);
+                } else {
+                    excluded.insert(group.clone());
+                }
+                crate::engine::save_rank_exclusions(&organ_id, &excluded)?;
+                Ok(json!({
+                    "index": i,
+                    "group": group,
+                    "label": label,
+                    "load": load,
+                    "loaded_now": *loaded_now,
+                    "needs_reload": *loaded_now != load,
+                }))
             }
             "capture.inputs" => Ok(serde_json::to_value(recorder::inputs()?)?),
             "capture.analyze_pipe" => {

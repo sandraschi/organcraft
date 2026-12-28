@@ -365,7 +365,7 @@ fn voicing_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             note(
                 ui,
                 skin,
-                "Live gain (dB), fine tuning (cents), and stereo pan per stop. Saved automatically per organ.",
+                "Live gain (dB), fine tuning (cents), stereo pan, and high-shelf brightness (dB) per stop. Saved automatically per organ.",
             );
             if ui.button("Reset all").clicked() {
                 app.exec("voicing.reset", &serde_json::json!({}));
@@ -376,7 +376,7 @@ fn voicing_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
             .striped(true)
             .spacing([12.0, 4.0])
             .show(ui, |ui| {
-                for h in ["Stop", "Gain (dB)", "Tuning (ct)", "Pan", ""] {
+                for h in ["Stop", "Gain (dB)", "Tuning (ct)", "Pan", "Bright (dB)", ""] {
                     ui.label(RichText::new(h).color(skin.accent));
                 }
                 ui.end_row();
@@ -385,6 +385,7 @@ fn voicing_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                     let mut g = v.gain_db;
                     let mut t = v.tuning_cents;
                     let mut p = v.pan;
+                    let mut b = v.brightness_db;
                     let g_ch = ui
                         .add(
                             egui::DragValue::new(&mut g)
@@ -404,7 +405,15 @@ fn voicing_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                     let p_ch = ui
                         .add(egui::DragValue::new(&mut p).range(-1.0..=1.0).speed(0.02))
                         .changed();
-                    if g_ch || t_ch || p_ch {
+                    let b_ch = ui
+                        .add(
+                            egui::DragValue::new(&mut b)
+                                .range(-12.0..=12.0)
+                                .speed(0.2)
+                                .suffix(" dB"),
+                        )
+                        .changed();
+                    if g_ch || t_ch || p_ch || b_ch {
                         app.exec(
                             "voicing.set",
                             &serde_json::json!({
@@ -412,12 +421,99 @@ fn voicing_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                                 "gain_db": f64::from(g),
                                 "tuning_cents": f64::from(t),
                                 "pan": f64::from(p),
+                                "brightness_db": f64::from(b),
                             }),
                         );
                     }
-                    if ui.add_enabled(!v.is_neutral(), egui::Button::new("Reset")).clicked() {
+                    if ui
+                        .add_enabled(!v.is_neutral(), egui::Button::new("Reset"))
+                        .clicked()
+                    {
                         app.exec("voicing.reset", &serde_json::json!({ "index": idx }));
                     }
+                    ui.end_row();
+                }
+            });
+    });
+
+    rank_load_section(ui, skin, app);
+}
+
+fn rank_load_section(ui: &mut egui::Ui, skin: &Skin, app: &mut OrganCraftApp) {
+    let ranks = app
+        .session
+        .engine()
+        .map(|e| e.rank_load_status())
+        .unwrap_or_default();
+    if ranks.is_empty() {
+        return;
+    }
+    let organ_id = app
+        .report
+        .as_ref()
+        .map(|r| {
+            if r.church_name.is_empty() {
+                r.path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("organ")
+                    .to_owned()
+            } else {
+                r.church_name.clone()
+            }
+        })
+        .unwrap_or_else(|| "organ".to_owned());
+    let excluded = organcraft_core::engine::load_rank_exclusions(&organ_id);
+    let pending = ranks
+        .iter()
+        .any(|(_, _, group, _, loaded, _)| *loaded == excluded.contains(group));
+    ui.add_space(12.0);
+    egui::CollapsingHeader::new(
+        RichText::new("Selective rank loading (RAM)")
+            .size(18.0)
+            .color(skin.accent),
+    )
+    .default_open(false)
+    .show(ui, |ui| {
+        ui.horizontal(|ui| {
+            note(
+                ui,
+                skin,
+                "Uncheck stops to skip decoding their samples on the next load and save RAM.",
+            );
+            if pending {
+                if let Some(path) = app.loaded_path.clone() {
+                    if ui.button("Reload organ now").clicked() {
+                        app.begin_load(&path);
+                    }
+                }
+            }
+        });
+        ui.add_space(6.0);
+        egui::Grid::new("organ-rank-load-grid")
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                for h in ["Load", "Manual", "Stop", "In RAM"] {
+                    ui.label(RichText::new(h).color(skin.accent));
+                }
+                ui.end_row();
+                for (idx, manual, group, label, loaded, pipes) in ranks {
+                    let mut want = !excluded.contains(&group);
+                    if ui.checkbox(&mut want, "").changed() {
+                        app.exec(
+                            "ranks.set",
+                            &serde_json::json!({ "index": idx, "load": want }),
+                        );
+                    }
+                    ui.label(RichText::new(&manual).color(skin.muted));
+                    ui.label(RichText::new(&label).color(skin.text));
+                    let status = if loaded {
+                        format!("{pipes} pipes")
+                    } else {
+                        "skipped".to_owned()
+                    };
+                    ui.label(RichText::new(status).color(skin.muted));
                     ui.end_row();
                 }
             });

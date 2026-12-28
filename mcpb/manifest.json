@@ -546,6 +546,14 @@
     {
       "name": "melody_play",
       "description": "Play one of the built-in Bach themes on the loaded organ, choosing its suggested registration unless preset is given; without an organ, on the built-in tonewheel voice when it is on."
+    },
+    {
+      "name": "ranks_list",
+      "description": "List every stop of the loaded organ with its current RAM load state and selective-load exclusion flag."
+    },
+    {
+      "name": "ranks_set",
+      "description": "Include or exclude a stop from RAM loading on the next organ load (saves memory on large sample sets)."
     }
   ]
 }
