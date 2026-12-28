@@ -5,6 +5,10 @@ in the light skin on 2026-12-13, and the welcome screen and music library on 202
 with private settings and asks it, over its control port, to show each page and photograph
 itself (`ui.page`, `ui.skin`, `ui.screenshot`).
 
+Note: the PNG files under `crates/organcraft-app/tests/snapshots/` and
+`crates/organcraft-clap/tests/snapshots/` are automated `egui_kittest` regression fixtures, not
+README screenshots; README screenshots always come from `scripts/screenshots.py`.
+
 **Welcome** (2026-12-26): what you can do at once, and what was found on the computer.
 
 ![Welcome screen in the light skin](screenshots/welcome-light.png)

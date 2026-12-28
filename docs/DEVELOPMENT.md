@@ -94,7 +94,23 @@ after a dependency change; the app embeds the file at build time.
 `organcraft-app` tests draw the console headlessly with `egui_kittest` from a made-up snapshot,
 find controls by their accessible names and click them. The harness fails any control without
 a name, so hand-painted widgets must call `widget_info` (see `drawknob`) and sliders must be
-`labelled_by` their caption. These are behaviour tests; no PNG is compared.
+`labelled_by` their caption.
+
+PNG parity goldens live under `crates/organcraft-app/tests/snapshots/` (Console with demo organ,
+empty Console with tonewheel, and MIDI ports/routing/bindings, each in dark and light skins) and
+`crates/organcraft-clap/tests/snapshots/` (CLAP editor tonewheel and organ views). They render
+via `egui_kittest` (`wgpu`, `pixels_per_point = 1.0`) and compare pixels on Windows only
+(`#[cfg(windows)]`; non-Windows runs still lay out and draw the views). Every skin also has a
+WCAG AA contrast test (`skins::tests::every_skin_meets_wcag_aa_for_every_text_it_draws`, >= 4.5:1).
+
+To accept intentional UI changes and regenerate the goldens on Windows:
+
+```powershell
+$env:UPDATE_SNAPSHOTS = "1"; cargo test -p organcraft-app png_goldens; cargo test -p organcraft-clap editor_png_goldens
+```
+
+Every golden change in a pull request must be visually inspected before accepting it, never
+blindly overwritten.
 
 The CLI verb `capture` is a script over catalog commands (`capture.plan`,
 `capture.record_start`, `capture.record_stop`), not a command of its own, because it runs for
