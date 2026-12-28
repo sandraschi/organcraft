@@ -4,7 +4,7 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
-Measured on 2026-12-28: `cargo xtask ci` passes (all 7 steps), 123 commands.
+Measured on 2026-12-28: `cargo xtask ci` passes (all 7 steps), 125 commands.
 
 Measured on 2026-12-13: `cargo xtask ci` passes all 7 steps, 203 tests, the MCP stdio server lists one tool per command (104 at the audit, 111 with the `ui.*`, `coupler.set_all` and `tremulant.set_all` commands added the same night).
 
@@ -81,6 +81,7 @@ level the engine reports.
 | Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
 | MIDI learn and per-box expression CC (`midi.learn`, `midi.map_list`, `midi.map_clear`, persisted to `midi_map.json`) | organcraft-core | Implemented |
 | MIDI hot-plug rescan (`midi.rescan`) | organcraft-core | Implemented |
+| MIDI output console feedback (`midi.outputs`, `midi.output_set`, MIDI page Output picker; emits state changes for stops, couplers, tremulants, switches, enclosures, and General Cancel) | organcraft-core, -app | Implemented; not yet tried with physical hardware |
 | Combinations (generals, divisionals, stepper, General Cancel, 16-stage progressive Crescendo pedal, per-organ JSON persistence) and registration Undo/Redo (`combo.*`, console thumb-piston rail + Crescendo slider) | organcraft-core, -app | Implemented |
 
 ## 4. Console and window
@@ -98,7 +99,7 @@ level the engine reports.
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
 | Edit > Undo and Redo of stop changes (Ctrl+Z, Ctrl+Y) | organcraft-app | Implemented |
-| Photographic console from a sample set's own images | organcraft-app | Planned |
+| Photographic console from a sample set's own images (`[ImageNNN]`, `ImageOn`/`ImageOff`, enclosure `BitmapNNN`, optional `"Photo console"` view) | organcraft-odf, -core, -app | Implemented |
 
 ## 5. Music: library, player, demos
 
@@ -158,7 +159,7 @@ Details and examples: [CLI and MCP](CLI_AND_MCP.md).
 
 | Area | Crate | Status |
 |---|---|---|
-| Command catalog: 123 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
+| Command catalog: 125 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | Stateless verbs (`dispatch`: inspect, odf, load report, temperament, presets) | organcraft-core | Implemented (the session catalog is the full bus) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |

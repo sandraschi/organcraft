@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 Photographic ODF console panels (Tier 5). `organcraft-odf` now parses `[Organ]` panel dimensions and drawstop grid (`DispScreenSizeHoriz`/`Vert`, `DispDrawstopCols`/`Rows`, `NumberOfImages`), `[ImageNNN]` background layers, and per-control `PositionX`/`PositionY`, `DispDrawstopCol`/`Row`, `ImageOn`/`ImageOff`, and enclosure `Bitmap001..NNN` across stops, couplers, tremulants, switches, and enclosures. `organcraft-app` adds an optional `"Photo console"` / `"Drawn console"` toggle on the Console page whenever the loaded ODF declares console images or bitmaps, rendering the set's bitmaps with interactive stop/switch toggles and vertical enclosure dragging above the piston rail and keyboards.
+- 2026-12-28 MIDI output console feedback (Tier 5). Added `midi_out.rs` in `organcraft-core` to list and connect to a `midir` MIDI output port and emit feedback messages on stop, coupler, tremulant, switch, enclosure, and General Cancel changes (guarded by an `AtomicBool` for zero audio-thread overhead when disconnected). New catalog commands: `midi.outputs`, `midi.output_set` (125 commands total), plus a MIDI Output section on the MIDI page. Unit-tested; not yet verified on physical hardware.
 - 2026-12-28 Live per-stop voicing and configurable polyphony cap (Tier 5). Added fixed-size zero-allocation `StopVoicing` (`gain_db` -24..+12 dB, `tuning_cents` -100..+100 cents, stereo `pan` -1..+1) in `organcraft-dsp` and `organcraft-core`, plus configurable `max_voices` polyphony cap (16..=2048 voices before voice stealing). New catalog commands: `voicing.list`, `voicing.set`, `voicing.reset`, `engine.polyphony` (123 commands total).
 
 ## 0.7.0 - 2026-12-28

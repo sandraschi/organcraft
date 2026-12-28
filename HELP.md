@@ -306,8 +306,8 @@ OrganCraft is in beta. Built and working is listed under Functions; every featur
 status is in docs/FEATURES.md. Not built yet:
 
 - Per-element `StoreInGeneral`/`StoreInDivisional` ODF flags (ODF combinations, divisional
-  pistons, generals above 10, and recorded wave tremulants are implemented).
-- Photographic consoles from a set's own images.
+  pistons, generals above 10, recorded wave tremulants, and photographic ODF console panels
+  are implemented).
 - Theatre organ extras (second touch, traps), the
   orchestrion.
 - Capture: several microphones aligned at once, the plunger hat on a serial port, a robot arm
