@@ -43,9 +43,10 @@ with `HELP.md` (Planned Extensions) and [gaps.md](gaps.md). Updated 2026-12-28.
 - [x] 2026-12-28 Recorded (wave) tremulants (`TremulantType=Wave`, `IsTremulant` on pipes/attacks/releases, live zero-alloc crossfade under held keys).
 - [x] 2026-12-28 Completed ODF combinations: UI piston buttons for divisionals and generals > 10, CLAP plug-in seeding ODF combinations directly, General Cancel clearing console switches (remaining minor flag: per-element `StoreInGeneral`/`StoreInDivisional`).
 - [x] 2026-12-28 Photographic console rendered from the sample set's own ODF panel bitmaps (`[ImageNNN]`, `ImageOn`/`ImageOff`, enclosure `BitmapNNN`, optional `"Photo console"` view next to Drawn console).
-- [x] 2026-12-28 Live per-stop voicing (`voicing.list`, `voicing.set`, `voicing.reset`, Organ page Voicing UI, saved per organ in `voicing/<organ>.json`) and configurable polyphony cap (`engine.polyphony` + Settings > Audio, 16..=2048 voices, zero-alloc).
+- [x] 2026-12-28 Live per-stop voicing (`voicing.list`, `voicing.set`, `voicing.reset`, Organ page Voicing UI, saved per organ in `voicing/<organ>.json`: gain, tuning, pan, and high-shelf brightness EQ) and configurable polyphony cap (`engine.polyphony` + Settings > Audio, 16..=2048 voices, zero-alloc).
+- [x] 2026-12-28 Selective rank / stop loading (`ranks.list`, `ranks.set`, Organ page Selective rank loading UI, persisted in `rank_load/<organ>.json`) to skip WAV decoding of excluded stops and save RAM.
 - [x] 2026-12-28 MIDI output console feedback (`midi.outputs`, `midi.output_set`, MIDI page Output picker, stop/coupler/tremulant/switch/enclosure/GC feedback).
-- [ ] Per-pipe EQ/brightness, selective rank loading (RAM saving), multi-output audio routing.
+- [ ] Multi-output audio routing.
 - [ ] Detailed windchest pressure model (beyond first-order sag).
 
 ## Tier 6 - Other instruments and surfaces

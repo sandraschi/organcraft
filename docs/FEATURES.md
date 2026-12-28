@@ -4,7 +4,7 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
-Measured on 2026-12-28: `cargo xtask ci` passes (all 7 steps), 125 commands.
+Measured on 2026-12-28: `cargo xtask ci` passes (all 7 steps), 127 commands.
 
 Measured on 2026-12-13: `cargo xtask ci` passes all 7 steps, 203 tests, the MCP stdio server lists one tool per command (104 at the audit, 111 with the `ui.*`, `coupler.set_all` and `tremulant.set_all` commands added the same night).
 
@@ -159,7 +159,7 @@ Details and examples: [CLI and MCP](CLI_AND_MCP.md).
 
 | Area | Crate | Status |
 |---|---|---|
-| Command catalog: 125 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
+| Command catalog: 127 dotted commands with JSON parameters and a read-only flag, one session | organcraft-core | Implemented |
 | Stateless verbs (`dispatch`: inspect, odf, load report, temperament, presets) | organcraft-core | Implemented (the session catalog is the full bus) |
 | CLI: `inspect`, `odf`, `load`, `temperament`, `presets` | organcraft-mcp | Implemented |
 | CLI: `play <organ>` (all stops drawn, plays from MIDI, `--test-note`, `--seconds`) | organcraft-mcp | Implemented |

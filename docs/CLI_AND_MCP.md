@@ -1,6 +1,6 @@
 # CLI and MCP
 
-Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 125
+Everything OrganCraft can do is a **command** in one catalog (`organcraft-core/src/bus.rs`): 127
 dotted names on 2026-12-26 (`organcraft-mcp commands` lists them) such as `organ.load`,
 `stop.set`, `midi.play`, `sheet.export`, `organ.info`, each with JSON parameters and three flags:
 read-only, open-world (reaches beyond this computer) and destructive (can delete or overwrite). The window, the CLI, the MCP server and the chat
