@@ -205,10 +205,50 @@ pub struct PipeSample {
     pub pitch_class: u8,
     /// Windchest group (`0..GROUPS`): enclosure LPF/gain and tremulant act per group.
     pub group: u8,
+    /// Stop index (`0..MAX_VOICING_STOPS`) for live per-stop voicing overrides.
+    pub stop_idx: u16,
 }
 
 /// Number of windchest groups the sampler can modulate separately.
 pub const GROUPS: usize = 16;
+/// Maximum number of stops with live per-stop voicing overrides (fixed-size, zero allocation).
+pub const MAX_VOICING_STOPS: usize = 256;
+
+/// Live per-stop voicing multipliers (level, fine tuning, stereo balance pan).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StopVoicing {
+    pub gain: f32,
+    pub pitch_mult: f64,
+    pub pan_l: f32,
+    pub pan_r: f32,
+}
+
+impl Default for StopVoicing {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            pitch_mult: 1.0,
+            pan_l: 1.0,
+            pan_r: 1.0,
+        }
+    }
+}
+
+impl StopVoicing {
+    /// Convert user-facing voicing controls (`gain_db` in `-24..=12`, `tuning_cents` in
+    /// `-100..=100`, `pan` in `-1.0..=1.0` where `0.0` is center) into linear multipliers.
+    pub fn from_params(gain_db: f32, tuning_cents: f32, pan: f32) -> Self {
+        let g = 10f32.powf(gain_db.clamp(-24.0, 12.0) / 20.0);
+        let pitch_mult = (f64::from(tuning_cents.clamp(-100.0, 100.0)) / 1200.0).exp2();
+        let p = pan.clamp(-1.0, 1.0);
+        Self {
+            gain: g,
+            pitch_mult,
+            pan_l: (1.0 - p).min(1.0),
+            pan_r: (1.0 + p).min(1.0),
+        }
+    }
+}
 
 impl PipeSample {
     fn has_loop(&self) -> bool {
@@ -268,6 +308,8 @@ pub struct Sampler {
     group_pitch: [f64; GROUPS],
     global_pitch_mult: f64,
     pitch_class_mult: [f64; 12],
+    stop_voicing: [StopVoicing; MAX_VOICING_STOPS],
+    max_voices: usize,
     /// Tests only: run the general loop for every voice, to compare with the held-voice path.
     #[cfg(test)]
     general_only: bool,
@@ -276,8 +318,9 @@ pub struct Sampler {
 impl Sampler {
     /// `capacity` voices are allocated here, once.
     pub fn new(capacity: usize, sample_rate: f32) -> Self {
+        let cap = capacity.max(1);
         Self {
-            voices: vec![Voice::default(); capacity.max(1)],
+            voices: vec![Voice::default(); cap],
             counter: 0,
             crossfade_step: 1.0 / (0.030 * sample_rate).max(1.0),
             fadeout_step: 1.0 / (0.150 * sample_rate).max(1.0),
@@ -293,9 +336,28 @@ impl Sampler {
             group_pitch: [1.0; GROUPS],
             global_pitch_mult: 1.0,
             pitch_class_mult: [1.0; 12],
+            stop_voicing: [StopVoicing::default(); MAX_VOICING_STOPS],
+            max_voices: cap,
             #[cfg(test)]
             general_only: false,
         }
+    }
+
+    /// Set live voicing override for `stop_idx` (`0..MAX_VOICING_STOPS`), zero allocation.
+    pub fn set_stop_voicing(&mut self, stop_idx: usize, voicing: StopVoicing) {
+        if let Some(slot) = self.stop_voicing.get_mut(stop_idx) {
+            *slot = voicing;
+        }
+    }
+
+    /// Reset all per-stop voicing overrides back to neutral (`1.0` gain/pitch/pan).
+    pub fn reset_voicing(&mut self) {
+        self.stop_voicing.fill(StopVoicing::default());
+    }
+
+    /// Cap the number of active voices before voice-stealing kicks in (`1..=capacity`).
+    pub fn set_max_voices(&mut self, max_voices: usize) {
+        self.max_voices = max_voices.clamp(1, self.voices.len());
     }
 
     /// Enclosure (swell) opening of a windchest group, `0.0` (closed) to `1.0` (open).
@@ -339,21 +401,19 @@ impl Sampler {
             return Some(sample);
         }
         self.counter += 1;
-        let slot = self
-            .voices
+        let pool = &self.voices[..self.max_voices];
+        let slot = pool
             .iter()
             .position(|v| v.sample.is_none())
             .or_else(|| {
-                self.voices
-                    .iter()
+                pool.iter()
                     .enumerate()
                     .filter(|(_, v)| v.released)
                     .min_by_key(|(_, v)| v.age)
                     .map(|(i, _)| i)
             })
             .or_else(|| {
-                self.voices
-                    .iter()
+                pool.iter()
                     .enumerate()
                     .min_by_key(|(_, v)| v.age)
                     .map(|(i, _)| i)
@@ -456,10 +516,16 @@ impl Sampler {
             if let Some(s) = v.sample.as_deref() {
                 let grp = usize::from(s.group).min(GROUPS - 1);
                 let pc = usize::from(s.pitch_class) % 12;
+                let sv = self
+                    .stop_voicing
+                    .get(usize::from(s.stop_idx))
+                    .copied()
+                    .unwrap_or_default();
                 let step = s.step
                     * self.global_pitch_mult
                     * self.pitch_class_mult[pc]
-                    * self.group_pitch[grp];
+                    * self.group_pitch[grp]
+                    * sv.pitch_mult;
                 let (g0, slope) = (start[grp], (end[grp] - start[grp]) / frames);
                 let lpf_alpha = self.group_lpf_alpha[grp];
                 let looped = s.has_loop();
@@ -468,6 +534,8 @@ impl Sampler {
                     && v.rel_idx.is_none()
                     && lpf_alpha >= 1.0
                     && v.sus_gain > 0.0
+                    && sv.pan_l == 1.0
+                    && sv.pan_r == 1.0
                 {
                     let held = Held {
                         held_frames: &mut v.held_frames,
@@ -478,7 +546,7 @@ impl Sampler {
                         lp_r: &mut v.lp_r,
                         attack_idx: v.attack_idx,
                     };
-                    held_block(held, s, (step, g0, slope, looped), out);
+                    held_block(held, s, (step, g0 * sv.gain, slope * sv.gain, looped), out);
                     if v.sus_gain <= 0.0 {
                         finished = true;
                     } else {
@@ -544,9 +612,9 @@ impl Sampler {
                         v.lp_l = l;
                         v.lp_r = r;
                     }
-                    let level = s.gain * (g0 + slope * i as f32);
-                    frame[0] += l * level;
-                    frame[1] += r * level;
+                    let level = s.gain * sv.gain * (g0 + slope * i as f32);
+                    frame[0] += l * level * sv.pan_l;
+                    frame[1] += r * level * sv.pan_r;
                     if v.sus_gain <= 0.0 && v.rel_idx.is_none() {
                         break;
                     }
@@ -611,6 +679,7 @@ mod tests {
             step: 1.0,
             pitch_class: 0,
             group: 0,
+            stop_idx: 0,
         })
     }
 
@@ -630,6 +699,7 @@ mod tests {
             step: 1.0,
             pitch_class,
             group,
+            stop_idx: 0,
         })
     }
 
@@ -850,6 +920,7 @@ mod tests {
             step: 1.0,
             pitch_class: 0,
             group: 0,
+            stop_idx: 0,
         });
 
         let mut s = Sampler::new(4, sr);

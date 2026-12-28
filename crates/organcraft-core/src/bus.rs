@@ -126,6 +126,7 @@ const READ_ONLY: &[&str] = &[
     "organ.console",
     "combo.list",
     "combo.odf_list",
+    "voicing.list",
     "audio.devices",
     "midi.map_list",
     "midi.monitor",
@@ -351,6 +352,19 @@ const CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "engine.panic", label: "Release every key at once.", needs_organ: false, params: &[] },
     CommandSpec { id: "engine.gain", label: "Set the master gain.", needs_organ: true, params: &[
         ("gain", "number", true, "Linear gain, 0.0 to 4.0."),
+    ] },
+    CommandSpec { id: "engine.polyphony", label: "Get or set the polyphony cap (16 to 2048 active voices before voice stealing).", needs_organ: false, params: &[
+        ("max_voices", "integer", false, "Maximum active voices (16 to 2048). Omit to read current cap."),
+    ] },
+    CommandSpec { id: "voicing.list", label: "List every stop of the loaded organ with its live per-stop voicing overrides (gain_db, tuning_cents, pan).", needs_organ: true, params: &[] },
+    CommandSpec { id: "voicing.set", label: "Set live per-stop voicing overrides (gain_db -24..12, tuning_cents -100..100, pan -1..1) for one stop.", needs_organ: true, params: &[
+        INDEX,
+        ("gain_db", "number", false, "Gain offset in dB (-24.0 to +12.0)."),
+        ("tuning_cents", "number", false, "Fine tuning offset in cents (-100.0 to +100.0)."),
+        ("pan", "number", false, "Stereo balance pan (-1.0 left, 0.0 center, +1.0 right)."),
+    ] },
+    CommandSpec { id: "voicing.reset", label: "Reset per-stop voicing overrides for one stop (index) or all stops (omit index).", needs_organ: true, params: &[
+        ("index", "integer", false, "0-based stop index; omit to reset all stops."),
     ] },
     CommandSpec { id: "capture.tiers", label: "Ways to press keys when sampling a real organ, and what is built for each.", needs_organ: false, params: &[] },
     CommandSpec { id: "capture.plan", label: "Timed press and release schedule for sampling one stop across a key range.", needs_organ: false, params: &[
@@ -2023,6 +2037,102 @@ impl Session {
                 }
                 e.set_master_gain(gain as f32);
                 Ok(json!({ "gain": gain }))
+            }
+            "engine.polyphony" => {
+                if let Some(v) = p.get("max_voices") {
+                    let cap = v
+                        .as_u64()
+                        .ok_or_else(|| bad("'max_voices' must be an integer (16 to 2048)"))?;
+                    if !(16..=2048).contains(&cap) {
+                        return Err(bad("'max_voices' must be between 16 and 2048"));
+                    }
+                    let e = self.start_engine()?;
+                    e.set_max_voices(cap as usize);
+                }
+                let (max_voices, voices) = self
+                    .engine
+                    .as_ref()
+                    .map_or((2048, 0), |e| (e.max_voices(), e.voices()));
+                Ok(json!({
+                    "max_voices": max_voices,
+                    "voices": voices,
+                }))
+            }
+            "voicing.list" => {
+                let e = self.organ()?;
+                let stops: Vec<Value> = e
+                    .voicing_list()
+                    .into_iter()
+                    .map(|(index, group, label, v)| {
+                        json!({
+                            "index": index,
+                            "group": group,
+                            "label": label,
+                            "gain_db": v.gain_db,
+                            "tuning_cents": v.tuning_cents,
+                            "pan": v.pan,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "stops": stops }))
+            }
+            "voicing.set" => {
+                let e = self.organ()?;
+                let i = p_index(p, "index", e.stops().len(), "stop")?;
+                let gain_db = match p.get("gain_db") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let g = v
+                            .as_f64()
+                            .ok_or_else(|| bad("'gain_db' must be a number (-24 to 12)"))?;
+                        if !(-24.0..=12.0).contains(&g) {
+                            return Err(bad("'gain_db' must be between -24.0 and 12.0"));
+                        }
+                        Some(g as f32)
+                    }
+                };
+                let tuning_cents = match p.get("tuning_cents") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let t = v
+                            .as_f64()
+                            .ok_or_else(|| bad("'tuning_cents' must be a number (-100 to 100)"))?;
+                        if !(-100.0..=100.0).contains(&t) {
+                            return Err(bad("'tuning_cents' must be between -100.0 and 100.0"));
+                        }
+                        Some(t as f32)
+                    }
+                };
+                let pan = match p.get("pan") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let pv = v
+                            .as_f64()
+                            .ok_or_else(|| bad("'pan' must be a number (-1.0 to 1.0)"))?;
+                        if !(-1.0..=1.0).contains(&pv) {
+                            return Err(bad("'pan' must be between -1.0 and 1.0"));
+                        }
+                        Some(pv as f32)
+                    }
+                };
+                let updated = e
+                    .set_stop_voicing(i, gain_db, tuning_cents, pan)
+                    .ok_or_else(|| bad("stop index out of range"))?;
+                Ok(json!({
+                    "index": i,
+                    "gain_db": updated.gain_db,
+                    "tuning_cents": updated.tuning_cents,
+                    "pan": updated.pan,
+                }))
+            }
+            "voicing.reset" => {
+                let e = self.organ()?;
+                let idx = match p.get("index") {
+                    None | Some(Value::Null) => None,
+                    Some(_) => Some(p_index(p, "index", e.stops().len(), "stop")?),
+                };
+                e.reset_stop_voicing(idx);
+                Ok(json!({ "reset": idx.map_or_else(|| json!("all"), |i| json!(i)) }))
             }
             "capture.inputs" => Ok(serde_json::to_value(recorder::inputs()?)?),
             "capture.analyze_pipe" => {

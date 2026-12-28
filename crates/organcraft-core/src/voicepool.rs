@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
-use organcraft_dsp::sampler::{PipeSample, Sampler};
+use organcraft_dsp::sampler::{PipeSample, Sampler, StopVoicing};
 
 /// Voices sounding in the last block from which the workers are woken.
 pub(crate) const PARALLEL_FROM: usize = 128;
@@ -203,6 +203,19 @@ impl VoicePool {
         self.each(|s| s.set_tuning(a4_hz, transpose, offsets_cents));
     }
 
+    pub(crate) fn set_stop_voicing(&mut self, stop_idx: usize, voicing: StopVoicing) {
+        self.each(|s| s.set_stop_voicing(stop_idx, voicing));
+    }
+
+    pub(crate) fn reset_voicing(&mut self) {
+        self.each(Sampler::reset_voicing);
+    }
+
+    pub(crate) fn set_max_voices(&mut self, max_voices: usize) {
+        let per = max_voices.div_ceil(self.parts()).max(1);
+        self.each(|s| s.set_max_voices(per));
+    }
+
     /// Mix every voice into `out` (interleaved stereo, added to what is there, at most
     /// `max_frames` frames) and hand finished samples to `retire`. Returns the voices sounding.
     pub(crate) fn mix(
@@ -277,6 +290,7 @@ mod tests {
             step: 1.0 + f64::from(pc) * 0.01,
             pitch_class: pc,
             group: 0,
+            stop_idx: 0,
         })
     }
 

@@ -15,7 +15,7 @@ use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
 use organcraft_dsp::reverb::ChurchReverb;
-use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf};
+use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, StopVoicing};
 pub use organcraft_dsp::Vibrato;
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
 use organcraft_odf::{odf, riff, temperament};
@@ -84,6 +84,32 @@ enum Msg {
         ir: Option<Arc<PreparedIr>>,
         wet: f32,
     },
+    StopVoicing {
+        stop_idx: usize,
+        voicing: StopVoicing,
+    },
+    ResetVoicing,
+    MaxVoices(usize),
+}
+
+/// Persisted per-stop voicing overrides (`gain_db`, `tuning_cents`, `pan`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct StopVoicingParams {
+    pub gain_db: f32,
+    pub tuning_cents: f32,
+    pub pan: f32,
+}
+
+impl StopVoicingParams {
+    /// Convert to DSP multipliers (`StopVoicing`).
+    pub fn to_dsp(self) -> StopVoicing {
+        StopVoicing::from_params(self.gain_db, self.tuning_cents, self.pan)
+    }
+
+    /// True if all values are neutral (0 dB, 0 cents, center pan).
+    pub fn is_neutral(self) -> bool {
+        self.gain_db.abs() < 1e-4 && self.tuning_cents.abs() < 1e-4 && self.pan.abs() < 1e-4
+    }
 }
 
 /// Snapshot of the built-in tonewheel voice and rotary speaker state.
@@ -394,6 +420,7 @@ pub fn load_organ_with_progress(
     let mut stops = Vec::new();
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
+            let stop_idx = stops.len().min(u16::MAX as usize) as u16;
             let mut by_note: Vec<Vec<Arc<PipeSample>>> = vec![Vec::new(); 128];
             let mut by_note_trem: Vec<Vec<odf::TremulantMode>> = vec![Vec::new(); 128];
             let build_variant = |sustain: &SampleBuf,
@@ -452,6 +479,7 @@ pub fn load_organ_with_progress(
                     releases: releases.into_boxed_slice(),
                     gain: res.gain,
                     group: res.windchest_group.min(15) as u8,
+                    stop_idx,
                     pitch_class: (note % 12) as u8,
                     step: f64::from(rate) / f64::from(output_rate.max(1))
                         * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
@@ -702,6 +730,10 @@ struct Control {
     tremulants_on: Vec<bool>,
     /// Per-windchest-group active wave-tremulant state (`0..16`, stack-only so zero allocations).
     wave_trem_on: [bool; 16],
+    /// Per-stop live voicing overrides (indexed by stop index).
+    stop_voicing: Vec<StopVoicingParams>,
+    /// Active polyphony cap (`16..=VOICES`).
+    max_voices: usize,
     switches_on: Vec<bool>,
     /// Enclosure positions, 0.0 closed to 1.0 open.
     enclosure_values: Vec<f32>,
@@ -755,6 +787,8 @@ impl Control {
             couplers_on: Vec::new(),
             tremulants_on: Vec::new(),
             wave_trem_on: [false; 16],
+            stop_voicing: Vec::new(),
+            max_voices: VOICES,
             switches_on: Vec::new(),
             enclosure_values: Vec::new(),
             temperament: temperament::Temperament::Equal,
@@ -798,6 +832,8 @@ impl Control {
         self.couplers_on = vec![false; organ.def.couplers.len()];
         self.tremulants_on = vec![false; organ.def.tremulants.len()];
         self.wave_trem_on = [false; 16];
+        self.stop_voicing = vec![StopVoicingParams::default(); organ.stops.len()];
+        self.push(Msg::ResetVoicing);
         self.switches_on = organ.def.switch_defaults.clone();
         self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
         self.own_switch = own_switches(&organ);
@@ -2724,6 +2760,87 @@ impl Console {
         });
     }
 
+    /// Return `(index, group, label, voicing)` for every stop of the loaded organ.
+    pub fn voicing_list(&self) -> Vec<(usize, String, String, StopVoicingParams)> {
+        let c = lock(&self.control);
+        let Some(org) = &c.organ else {
+            return Vec::new();
+        };
+        org.stops
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let v = c.stop_voicing.get(i).copied().unwrap_or_default();
+                (i, s.group.clone(), s.label.clone(), v)
+            })
+            .collect()
+    }
+
+    /// Set live per-stop voicing (`gain_db` in `-24..=12`, `tuning_cents` in `-100..=100`,
+    /// `pan` in `-1.0..=1.0`). Returns the clamped values, or `None` if `index` is out of range.
+    pub fn set_stop_voicing(
+        &self,
+        index: usize,
+        gain_db: Option<f32>,
+        tuning_cents: Option<f32>,
+        pan: Option<f32>,
+    ) -> Option<StopVoicingParams> {
+        let mut c = lock(&self.control);
+        let cur = c.stop_voicing.get_mut(index)?;
+        if let Some(g) = gain_db {
+            cur.gain_db = g.clamp(-24.0, 12.0);
+        }
+        if let Some(t) = tuning_cents {
+            cur.tuning_cents = t.clamp(-100.0, 100.0);
+        }
+        if let Some(p) = pan {
+            cur.pan = p.clamp(-1.0, 1.0);
+        }
+        let updated = *cur;
+        c.push(Msg::StopVoicing {
+            stop_idx: index,
+            voicing: updated.to_dsp(),
+        });
+        Some(updated)
+    }
+
+    /// Reset voicing for one stop (`Some(index)`) or all stops (`None`).
+    pub fn reset_stop_voicing(&self, index: Option<usize>) -> bool {
+        let mut c = lock(&self.control);
+        match index {
+            Some(i) => {
+                let Some(slot) = c.stop_voicing.get_mut(i) else {
+                    return false;
+                };
+                *slot = StopVoicingParams::default();
+                c.push(Msg::StopVoicing {
+                    stop_idx: i,
+                    voicing: StopVoicing::default(),
+                });
+                true
+            }
+            None => {
+                c.stop_voicing.fill(StopVoicingParams::default());
+                c.push(Msg::ResetVoicing);
+                true
+            }
+        }
+    }
+
+    /// Current polyphony limit (`16..=2048`).
+    pub fn max_voices(&self) -> usize {
+        lock(&self.control).max_voices
+    }
+
+    /// Set the polyphony limit (`16..=2048`, clamped). Takes effect immediately with zero alloc.
+    pub fn set_max_voices(&self, max_voices: usize) -> usize {
+        let capped = max_voices.clamp(16, VOICES);
+        let mut c = lock(&self.control);
+        c.max_voices = capped;
+        c.push(Msg::MaxVoices(capped));
+        capped
+    }
+
     /// How often what a console view shows has changed (lock-free): redraw from a copy until it
     /// moves.
     pub fn changes(&self) -> u64 {
@@ -2860,6 +2977,11 @@ impl Renderer {
                         let _ = self.ir_trash_tx.push(old);
                     }
                 }
+                Msg::StopVoicing { stop_idx, voicing } => {
+                    self.voices.set_stop_voicing(stop_idx, voicing);
+                }
+                Msg::ResetVoicing => self.voices.reset_voicing(),
+                Msg::MaxVoices(cap) => self.voices.set_max_voices(cap),
             }
         }
     }
@@ -3307,6 +3429,82 @@ NumberOfStops=1\nStop001=001\n\
             !console.switches()[0].1,
             "general_cancel must clear free console switches"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn per_stop_voicing_adjusts_gain_pan_and_polyphony_cap_works() {
+        let dir = std::env::temp_dir().join(format!("organcraft-voicing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sr = 44_100u32;
+        let frames = 4_410usize;
+        let mut pcm = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let s = (std::f32::consts::TAU * 440.0 * i as f32 / sr as f32).sin();
+            pcm.extend_from_slice(&((s * 12_000.0) as i16).to_le_bytes());
+        }
+        let mut w = wav(1, 16, &pcm);
+        let mut smpl = Vec::new();
+        for x in [0u32, 0, 0, 60, 0, 0, 0, 1, 0, 0, 0, 441, 3_969, 0, 0] {
+            smpl.extend_from_slice(&x.to_le_bytes());
+        }
+        w.extend_from_slice(b"smpl");
+        w.extend_from_slice(&(smpl.len() as u32).to_le_bytes());
+        w.extend_from_slice(&smpl);
+        let riff_len = (w.len() - 8) as u32;
+        w[4..8].copy_from_slice(&riff_len.to_le_bytes());
+        std::fs::write(dir.join("p.wav"), w).unwrap();
+
+        let odf = "[Organ]\nChurchName=Voicing Test\nNumberOfManuals=1\n\
+[Manual001]\nName=Great\nNumberOfLogicalKeys=1\nFirstAccessibleKeyMIDINoteNumber=60\n\
+NumberOfStops=1\nStop001=001\n\
+[Stop001]\nName=Principal 8\nNumberOfLogicalPipes=1\nPipe001=p.wav\n";
+        let path = dir.join("voicing.organ");
+        std::fs::write(&path, odf).unwrap();
+
+        let (console, mut renderer) = Console::headless(sr);
+        console.load(&path).unwrap();
+        console.set_stop(0, true);
+        console.key(0, 60, true);
+
+        let peak_lr = |r: &mut Renderer| -> (f32, f32) {
+            let mut buf = vec![0.0f32; 1024 * 2];
+            r.render_interleaved(&mut buf, 2);
+            let mut pl = 0.0f32;
+            let mut pr = 0.0f32;
+            for f in buf.as_chunks::<2>().0 {
+                pl = pl.max(f[0].abs());
+                pr = pr.max(f[1].abs());
+            }
+            (pl, pr)
+        };
+
+        let (l0, r0) = peak_lr(&mut renderer);
+        assert!((l0 - r0).abs() < 1e-3 && l0 > 0.05, "center: {l0}, {r0}");
+
+        // Pan hard left and cut by -6 dB (~half amplitude on left, silent on right).
+        console.set_stop_voicing(0, Some(-6.0), Some(0.0), Some(-1.0));
+        let (l1, r1) = peak_lr(&mut renderer);
+        assert!(
+            r1 < 1e-4,
+            "expected silent right channel on hard-left pan, got {r1}"
+        );
+        assert!(
+            l1 < l0 * 0.65 && l1 > l0 * 0.35,
+            "expected ~-6 dB on left: before={l0}, after={l1}"
+        );
+
+        // Reset restores centered full level.
+        assert!(console.reset_stop_voicing(Some(0)));
+        let (l2, r2) = peak_lr(&mut renderer);
+        assert!((l2 - r2).abs() < 1e-3 && (l2 - l0).abs() < 0.02);
+
+        // Polyphony cap clamps and stores cleanly.
+        assert_eq!(console.set_max_voices(64), 64);
+        assert_eq!(console.max_voices(), 64);
+        assert_eq!(console.set_max_voices(4), 16);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

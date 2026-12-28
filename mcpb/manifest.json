@@ -272,6 +272,22 @@
       "description": "Set the master gain."
     },
     {
+      "name": "engine_polyphony",
+      "description": "Get or set the polyphony cap (16 to 2048 active voices before voice stealing)."
+    },
+    {
+      "name": "voicing_list",
+      "description": "List every stop of the loaded organ with its live per-stop voicing overrides (gain_db, tuning_cents, pan)."
+    },
+    {
+      "name": "voicing_set",
+      "description": "Set live per-stop voicing overrides (gain_db -24..12, tuning_cents -100..100, pan -1..1) for one stop."
+    },
+    {
+      "name": "voicing_reset",
+      "description": "Reset per-stop voicing overrides for one stop (index) or all stops (omit index)."
+    },
+    {
       "name": "capture_tiers",
       "description": "Ways to press keys when sampling a real organ, and what is built for each."
     },
