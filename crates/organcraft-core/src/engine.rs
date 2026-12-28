@@ -135,8 +135,10 @@ pub struct LoadedStop {
     pub group: String,
     pub label: String,
     pub manual: usize,
-    /// Pipes to play for each MIDI note on the stop's manual (one per sounding rank).
+    /// Pipes to play for each MIDI note on the stop's manual (one per sounding rank/variant).
     by_note: Vec<Vec<Arc<PipeSample>>>,
+    /// Wave-tremulant mode for each entry in `by_note` (parallel indices).
+    by_note_trem: Vec<Vec<odf::TremulantMode>>,
 }
 
 /// The manual a MIDI channel (0-based) plays under the zero-config plan: channels 1 to 3 the
@@ -308,7 +310,7 @@ pub fn load_organ_with_progress(
                 let (pipes, _) = def.resolve_pipes_for_note(m, &s.group, note);
                 for res in pipes {
                     for path in std::iter::once(&res.path)
-                        .chain(res.alt_attacks.iter())
+                        .chain(res.alt_attacks.iter().map(|a| &a.path))
                         .chain(res.releases.iter().map(|r| &r.path))
                     {
                         let rel = path.replace('\\', "/");
@@ -393,6 +395,68 @@ pub fn load_organ_with_progress(
     for (mi, m) in def.manuals.iter().enumerate() {
         for s in &m.stops {
             let mut by_note: Vec<Vec<Arc<PipeSample>>> = vec![Vec::new(); 128];
+            let mut by_note_trem: Vec<Vec<odf::TremulantMode>> = vec![Vec::new(); 128];
+            let build_variant = |sustain: &SampleBuf,
+                                 meta: &riff::SamplerMeta,
+                                 alt_sustains: Vec<SampleBuf>,
+                                 releases_in: &[&odf::ReleaseDef],
+                                 res: &odf::ResolvedPipe,
+                                 note: u32|
+             -> Arc<PipeSample> {
+                let frames = sustain.frames;
+                let rate = meta.format.as_ref().map_or(output_rate, |f| f.sample_rate);
+                let loops: Vec<(usize, usize)> = meta
+                    .loops
+                    .iter()
+                    .map(|l| {
+                        (
+                            l.start_frame as usize,
+                            (l.end_frame as usize + 1).min(frames),
+                        )
+                    })
+                    .filter(|(a, b)| b > a)
+                    .collect();
+                let max_loop_end = loops.iter().map(|&(_, b)| b).max().unwrap_or(0);
+                let mut releases: Vec<ReleaseSample> = releases_in
+                    .iter()
+                    .filter_map(|r| {
+                        let k = r.path.replace('\\', "/").to_ascii_lowercase();
+                        let Some(Some((tail, _))) = cache.get(&k) else {
+                            return None;
+                        };
+                        Some(ReleaseSample {
+                            buf: tail.clone(),
+                            start_frame: 0,
+                            max_key_press_ms: r.max_key_press_ms,
+                        })
+                    })
+                    .collect();
+                if releases.is_empty() {
+                    if let Some(cue) = meta
+                        .cue_frames
+                        .first()
+                        .map(|c| *c as usize)
+                        .filter(|c| *c >= max_loop_end && *c + 1 < frames)
+                    {
+                        releases.push(ReleaseSample {
+                            buf: sustain.clone(),
+                            start_frame: cue,
+                            max_key_press_ms: None,
+                        });
+                    }
+                }
+                Arc::new(PipeSample {
+                    sustain: sustain.clone(),
+                    alt_sustains: alt_sustains.into_boxed_slice(),
+                    loops: loops.into_boxed_slice(),
+                    releases: releases.into_boxed_slice(),
+                    gain: res.gain,
+                    group: res.windchest_group.min(15) as u8,
+                    pitch_class: (note % 12) as u8,
+                    step: f64::from(rate) / f64::from(output_rate.max(1))
+                        * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
+                })
+            };
             for note in 0..128u32 {
                 let (resolved, missing) = def.resolve_pipes_for_note(m, &s.group, note);
                 silent += missing;
@@ -402,71 +466,96 @@ pub fn load_organ_with_progress(
                         silent += 1;
                         continue;
                     };
-                    let frames = sustain.frames;
-                    let rate = meta.format.as_ref().map_or(output_rate, |f| f.sample_rate);
-                    let loops: Vec<(usize, usize)> = meta
-                        .loops
-                        .iter()
-                        .map(|l| {
-                            (
-                                l.start_frame as usize,
-                                (l.end_frame as usize + 1).min(frames),
-                            )
-                        })
-                        .filter(|(a, b)| b > a)
-                        .collect();
-                    let max_loop_end = loops.iter().map(|&(_, b)| b).max().unwrap_or(0);
-                    let mut releases: Vec<ReleaseSample> = res
-                        .releases
-                        .iter()
-                        .filter_map(|r| {
-                            let k = r.path.replace('\\', "/").to_ascii_lowercase();
-                            let Some(Some((tail, _))) = cache.get(&k) else {
-                                return None;
-                            };
-                            Some(ReleaseSample {
-                                buf: tail.clone(),
-                                start_frame: 0,
-                                max_key_press_ms: r.max_key_press_ms,
-                            })
-                        })
-                        .collect();
-                    if releases.is_empty() {
-                        if let Some(cue) = meta
-                            .cue_frames
-                            .first()
-                            .map(|c| *c as usize)
-                            .filter(|c| *c >= max_loop_end && *c + 1 < frames)
-                        {
-                            releases.push(ReleaseSample {
-                                buf: sustain.clone(),
-                                start_frame: cue,
-                                max_key_press_ms: None,
-                            });
-                        }
-                    }
-                    let alt_sustains: Vec<SampleBuf> = res
+                    let has_trem_alt = res
                         .alt_attacks
                         .iter()
-                        .filter_map(|p| {
-                            let k = p.replace('\\', "/").to_ascii_lowercase();
-                            match cache.get(&k) {
-                                Some(Some((alt, _))) => Some(alt.clone()),
-                                _ => None,
-                            }
-                        })
-                        .collect();
-                    by_note[note as usize].push(Arc::new(PipeSample {
-                        sustain: sustain.clone(),
-                        alt_sustains: alt_sustains.into_boxed_slice(),
-                        loops: loops.into_boxed_slice(),
-                        releases: releases.into_boxed_slice(),
-                        gain: res.gain,
-                        group: res.windchest_group.min(15) as u8,
-                        pitch_class: (note % 12) as u8,
-                        step: f64::from(rate) / f64::from(output_rate.max(1))
-                            * (f64::from(res.pitch_correction_cents) / 1200.0).exp2(),
-                    }));
+                        .any(|a| a.tremulant == odf::TremulantMode::Tremulant);
+                    let has_nontrem_alt = res
+                        .alt_attacks
+                        .iter()
+                        .any(|a| a.tremulant == odf::TremulantMode::NonTremulant);
+                    let split_wave = (res.tremulant != odf::TremulantMode::Tremulant
+                        && has_trem_alt)
+                        || (res.tremulant == odf::TremulantMode::Tremulant && has_nontrem_alt);
+                    if split_wave {
+                        let collect_alts =
+                            |want_trem: bool| -> Vec<(&SampleBuf, &riff::SamplerMeta)> {
+                                res.alt_attacks
+                                    .iter()
+                                    .filter(|a| a.tremulant.matches_wave(want_trem))
+                                    .filter_map(|a| {
+                                        let k = a.path.replace('\\', "/").to_ascii_lowercase();
+                                        match cache.get(&k) {
+                                            Some(Some((buf, m))) => Some((buf, m)),
+                                            _ => None,
+                                        }
+                                    })
+                                    .collect()
+                            };
+                        let collect_rels = |want_trem: bool| -> Vec<&odf::ReleaseDef> {
+                            res.releases
+                                .iter()
+                                .filter(|r| r.tremulant.matches_wave(want_trem))
+                                .collect()
+                        };
+                        let primary_is_trem = res.tremulant == odf::TremulantMode::Tremulant;
+                        // Non-tremulant variant.
+                        let non_alts = collect_alts(false);
+                        let non_rels = collect_rels(false);
+                        if !primary_is_trem {
+                            let alts = non_alts.iter().map(|(b, _)| (*b).clone()).collect();
+                            by_note[note as usize]
+                                .push(build_variant(sustain, meta, alts, &non_rels, &res, note));
+                            by_note_trem[note as usize].push(odf::TremulantMode::NonTremulant);
+                        } else if let Some((first_buf, first_meta)) = non_alts.first() {
+                            let alts = non_alts.iter().skip(1).map(|(b, _)| (*b).clone()).collect();
+                            by_note[note as usize].push(build_variant(
+                                first_buf, first_meta, alts, &non_rels, &res, note,
+                            ));
+                            by_note_trem[note as usize].push(odf::TremulantMode::NonTremulant);
+                        }
+                        // Tremulant variant.
+                        let trem_alts = collect_alts(true);
+                        let trem_rels = collect_rels(true);
+                        if primary_is_trem {
+                            let alts = trem_alts.iter().map(|(b, _)| (*b).clone()).collect();
+                            by_note[note as usize]
+                                .push(build_variant(sustain, meta, alts, &trem_rels, &res, note));
+                            by_note_trem[note as usize].push(odf::TremulantMode::Tremulant);
+                        } else if let Some((first_buf, first_meta)) = trem_alts.first() {
+                            let alts = trem_alts
+                                .iter()
+                                .skip(1)
+                                .map(|(b, _)| (*b).clone())
+                                .collect();
+                            by_note[note as usize].push(build_variant(
+                                first_buf, first_meta, alts, &trem_rels, &res, note,
+                            ));
+                            by_note_trem[note as usize].push(odf::TremulantMode::Tremulant);
+                        }
+                    } else {
+                        let alt_sustains: Vec<SampleBuf> = res
+                            .alt_attacks
+                            .iter()
+                            .filter_map(|a| {
+                                let k = a.path.replace('\\', "/").to_ascii_lowercase();
+                                match cache.get(&k) {
+                                    Some(Some((alt, _))) => Some(alt.clone()),
+                                    _ => None,
+                                }
+                            })
+                            .collect();
+                        let rels: Vec<&odf::ReleaseDef> = res.releases.iter().collect();
+                        by_note[note as usize].push(build_variant(
+                            sustain,
+                            meta,
+                            alt_sustains,
+                            &rels,
+                            &res,
+                            note,
+                        ));
+                        by_note_trem[note as usize].push(res.tremulant);
+                    }
                     loaded += 1;
                 }
             }
@@ -494,15 +583,18 @@ pub fn load_organ_with_progress(
                 label,
                 manual: mi,
                 by_note,
+                by_note_trem,
             });
         }
     }
     let mut not_applied = Vec::new();
-    if !def.tremulants.is_empty() {
-        not_applied.push(
-            "tremulants are synthesised (level and pitch), not the organ's recorded tremulant"
-                .to_owned(),
-        );
+    let has_synth_trem = def
+        .tremulant_params
+        .iter()
+        .any(|t| t.kind == odf::TremulantType::Synth);
+    if has_synth_trem {
+        not_applied
+            .push("synthesised tremulants use OrganCraft's level-and-pitch LFO model".to_owned());
     }
     let report = LoadReport {
         path: path.to_owned(),
@@ -608,6 +700,8 @@ struct Control {
     sounding: Vec<[u8; 128]>,
     couplers_on: Vec<bool>,
     tremulants_on: Vec<bool>,
+    /// Per-windchest-group active wave-tremulant state (`0..16`, stack-only so zero allocations).
+    wave_trem_on: [bool; 16],
     switches_on: Vec<bool>,
     /// Enclosure positions, 0.0 closed to 1.0 open.
     enclosure_values: Vec<f32>,
@@ -660,6 +754,7 @@ impl Control {
             sounding: Vec::new(),
             couplers_on: Vec::new(),
             tremulants_on: Vec::new(),
+            wave_trem_on: [false; 16],
             switches_on: Vec::new(),
             enclosure_values: Vec::new(),
             temperament: temperament::Temperament::Equal,
@@ -702,6 +797,7 @@ impl Control {
         self.sounding = vec![[0; 128]; organ.def.manuals.len()];
         self.couplers_on = vec![false; organ.def.couplers.len()];
         self.tremulants_on = vec![false; organ.def.tremulants.len()];
+        self.wave_trem_on = [false; 16];
         self.switches_on = organ.def.switch_defaults.clone();
         self.enclosure_values = vec![1.0; organ.def.enclosures.len()];
         self.own_switch = own_switches(&organ);
@@ -808,6 +904,20 @@ impl Control {
                 continue;
             }
             for (ri, p) in s.by_note[note].iter().enumerate() {
+                let mode = s
+                    .by_note_trem
+                    .get(note)
+                    .and_then(|v| v.get(ri))
+                    .copied()
+                    .unwrap_or(odf::TremulantMode::Any);
+                let wave_on = self
+                    .wave_trem_on
+                    .get(usize::from(p.group))
+                    .copied()
+                    .unwrap_or(false);
+                if on && !mode.matches_wave(wave_on) {
+                    continue;
+                }
                 let id = Self::voice_id(i, ri, note);
                 self.push(if on {
                     Msg::On {
@@ -1007,9 +1117,57 @@ impl Control {
 
     fn tremulant(&mut self, index: usize, on: bool) {
         self.shared.changes.fetch_add(1, Ordering::Relaxed);
-        if let Some(t) = self.tremulants_on.get_mut(index) {
-            *t = on;
-            self.refresh_groups();
+        let Some(cur) = self.tremulants_on.get(index).copied() else {
+            return;
+        };
+        if cur == on {
+            return;
+        }
+        let was_wave = self.wave_trem_on;
+        self.tremulants_on[index] = on;
+        self.refresh_groups();
+        if self.wave_trem_on != was_wave {
+            // Reconcile held notes on windchests whose wave-tremulant state changed (zero alloc).
+            let Some(org) = self.organ.take() else {
+                return;
+            };
+            for (i, s) in org.stops.iter().enumerate() {
+                if !stop_effective_in(&org, &self.drawn, &self.switches_on, i) {
+                    continue;
+                }
+                for n in 0..128 {
+                    if !self.sounding.get(s.manual).is_some_and(|c| c[n] > 0) {
+                        continue;
+                    }
+                    for (ri, p) in s.by_note[n].iter().enumerate() {
+                        let g = usize::from(p.group);
+                        if g >= 16 || was_wave[g] == self.wave_trem_on[g] {
+                            continue;
+                        }
+                        let mode = s
+                            .by_note_trem
+                            .get(n)
+                            .and_then(|v| v.get(ri))
+                            .copied()
+                            .unwrap_or(odf::TremulantMode::Any);
+                        let was_match = mode.matches_wave(was_wave[g]);
+                        let now_match = mode.matches_wave(self.wave_trem_on[g]);
+                        if was_match == now_match {
+                            continue;
+                        }
+                        let id = Self::voice_id(i, ri, n);
+                        self.push(if now_match {
+                            Msg::On {
+                                id,
+                                sample: p.clone(),
+                            }
+                        } else {
+                            Msg::Off { id }
+                        });
+                    }
+                }
+            }
+            self.organ = Some(org);
         }
     }
 
@@ -1030,39 +1188,56 @@ impl Control {
         self.push(Msg::TwExpression(v));
     }
 
-    /// Send every windchest group its enclosure gain and tremulant state.
+    /// Send every windchest group its enclosure gain and tremulant state (zero allocations).
     fn refresh_groups(&mut self) {
-        let mut out = Vec::new();
-        if let Some(org) = &self.organ {
-            for (number, wc) in &org.def.windchests {
-                let gain: f32 = wc
-                    .enclosures
-                    .iter()
-                    .map(|e| {
-                        let i = (*e as usize).saturating_sub(1);
-                        let min =
-                            org.def.enclosure_min_percent.get(i).copied().unwrap_or(0.0) / 100.0;
-                        min + (1.0 - min) * self.enclosure_values.get(i).copied().unwrap_or(1.0)
-                    })
-                    .product();
-                let trem = wc
-                    .tremulants
-                    .iter()
-                    .map(|t| (*t as usize).saturating_sub(1))
-                    .find(|i| self.tremulants_on.get(*i).copied().unwrap_or(false))
-                    .and_then(|i| org.def.tremulant_params.get(i));
-                out.push(Msg::Group {
-                    group: *number as usize,
-                    gain,
-                    tremulant: trem.is_some(),
-                    period_s: trem.map_or(0.175, |t| t.period_ms / 1000.0),
-                    depth: trem.map_or(0.0, |t| t.amp_mod_depth_percent / 100.0),
-                });
+        self.wave_trem_on = [false; 16];
+        let Some(org) = self.organ.take() else {
+            return;
+        };
+        for (number, wc) in &org.def.windchests {
+            let gain: f32 = wc
+                .enclosures
+                .iter()
+                .map(|e| {
+                    let i = (*e as usize).saturating_sub(1);
+                    let min = org.def.enclosure_min_percent.get(i).copied().unwrap_or(0.0) / 100.0;
+                    min + (1.0 - min) * self.enclosure_values.get(i).copied().unwrap_or(1.0)
+                })
+                .product();
+            let wave_on = wc.tremulants.iter().any(|t| {
+                let i = (*t as usize).saturating_sub(1);
+                self.tremulants_on.get(i).copied().unwrap_or(false)
+                    && org
+                        .def
+                        .tremulant_params
+                        .get(i)
+                        .is_some_and(|p| p.kind == odf::TremulantType::Wave)
+            });
+            if let Some(slot) = self.wave_trem_on.get_mut(*number as usize) {
+                *slot = wave_on;
             }
+            let synth_trem = wc
+                .tremulants
+                .iter()
+                .map(|t| (*t as usize).saturating_sub(1))
+                .find(|i| {
+                    self.tremulants_on.get(*i).copied().unwrap_or(false)
+                        && org
+                            .def
+                            .tremulant_params
+                            .get(*i)
+                            .is_some_and(|p| p.kind == odf::TremulantType::Synth)
+                })
+                .and_then(|i| org.def.tremulant_params.get(i));
+            self.push(Msg::Group {
+                group: *number as usize,
+                gain,
+                tremulant: synth_trem.is_some(),
+                period_s: synth_trem.map_or(0.175, |t| t.period_ms / 1000.0),
+                depth: synth_trem.map_or(0.0, |t| t.amp_mod_depth_percent / 100.0),
+            });
         }
-        for m in out {
-            self.push(m);
-        }
+        self.organ = Some(org);
     }
 
     /// Zero-config MIDI plan: channels 1 to 3 play the keyboards in order, channel 4 the pedal.
@@ -3005,5 +3180,104 @@ mod tests {
     #[test]
     fn loading_a_missing_organ_is_an_error() {
         assert!(load_organ(Path::new("no/such/organ.organ"), 48_000).is_err());
+    }
+
+    #[test]
+    fn wave_tremulant_switches_between_recorded_untremmed_and_tremmed_samples() {
+        let dir = std::env::temp_dir().join(format!("organcraft-wavetrem-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Build two distinct 16-bit mono WAVs with smpl loops: 440 Hz (untremmed) and 880 Hz (tremmed).
+        let make_sine_wav = |hz: f32| -> Vec<u8> {
+            let sr = 44_100u32;
+            let frames = 4_410usize; // 100 ms
+            let mut pcm = Vec::with_capacity(frames * 2);
+            for i in 0..frames {
+                let s = (std::f32::consts::TAU * hz * i as f32 / sr as f32).sin();
+                pcm.extend_from_slice(&((s * 16_000.0) as i16).to_le_bytes());
+            }
+            let base = wav(1, 16, &pcm);
+            let mut smpl = Vec::new();
+            // 9 header u32 fields (loops = 1 at index 7) + 6 loop u32 fields (start=441, end=3969).
+            let hdr: [u32; 9] = [0, 0, 0, 60, 0, 0, 0, 1, 0];
+            for w in hdr {
+                smpl.extend_from_slice(&w.to_le_bytes());
+            }
+            let lp: [u32; 6] = [0, 0, 441, 3_969, 0, 0];
+            for w in lp {
+                smpl.extend_from_slice(&w.to_le_bytes());
+            }
+            let mut out = base;
+            out.extend_from_slice(b"smpl");
+            out.extend_from_slice(&(smpl.len() as u32).to_le_bytes());
+            out.extend_from_slice(&smpl);
+            let riff_len = (out.len() - 8) as u32;
+            out[4..8].copy_from_slice(&riff_len.to_le_bytes());
+            out
+        };
+
+        std::fs::write(dir.join("dry.wav"), make_sine_wav(440.0)).unwrap();
+        std::fs::write(dir.join("trem.wav"), make_sine_wav(880.0)).unwrap();
+        let odf = "[Organ]\nChurchName=Wave Trem Test\nNumberOfManuals=1\n\
+NumberOfWindchestGroups=1\nNumberOfTremulants=1\n\
+[Manual001]\nName=Great\nNumberOfLogicalKeys=1\nFirstAccessibleKeyMIDINoteNumber=60\n\
+NumberOfStops=1\nStop001=001\nNumberOfTremulants=1\nTremulant001=001\n\
+[WindchestGroup001]\nNumberOfTremulants=1\nTremulant001=001\n\
+[Tremulant001]\nName=Wave Trem\nTremulantType=Wave\n\
+[Stop001]\nName=Flute 8\nWindchestGroup=001\nNumberOfLogicalPipes=1\n\
+Pipe001=dry.wav\nPipe001IsTremulant=0\n\
+Pipe001AttackCount=1\nPipe001Attack001=trem.wav\nPipe001Attack001IsTremulant=1\n";
+        let organ_path = dir.join("wave.organ");
+        std::fs::write(&organ_path, odf).unwrap();
+
+        let (console, mut renderer) = Console::headless(44_100);
+        let report = console.load(&organ_path).unwrap();
+        assert!(
+            report.not_applied.is_empty(),
+            "wave-only organ should have no synth-tremulant warning: {:?}",
+            report.not_applied
+        );
+        console.set_stop(0, true);
+        console.key(0, 60, true);
+
+        let measure_hz = |r: &mut Renderer| -> f32 {
+            // Settle past 30 ms crossfade (2,205 frames).
+            let mut settle = vec![0.0f32; 4_410 * 2];
+            r.render_interleaved(&mut settle, 2);
+            let mut buf = vec![0.0f32; 4_410 * 2];
+            r.render_interleaved(&mut buf, 2);
+            let mut up = 0usize;
+            for i in 1..4_410 {
+                if buf[(i - 1) * 2] <= 0.0 && buf[i * 2] > 0.0 {
+                    up += 1;
+                }
+            }
+            up as f32 / 0.1
+        };
+
+        let f_dry = measure_hz(&mut renderer);
+        assert!(
+            (f_dry - 440.0).abs() < 30.0,
+            "expected ~440 Hz untremmed, got {f_dry}"
+        );
+
+        // Toggle wave tremulant ON mid-note: crossfades to 880 Hz recorded tremulant sample.
+        console.set_tremulant(0, true);
+        let f_trem = measure_hz(&mut renderer);
+        assert!(
+            (f_trem - 880.0).abs() < 40.0,
+            "expected ~880 Hz recorded wave tremulant, got {f_trem}"
+        );
+
+        // Toggle wave tremulant OFF mid-note: crossfades back to 440 Hz untremmed sample.
+        console.set_tremulant(0, false);
+        let f_back = measure_hz(&mut renderer);
+        assert!(
+            (f_back - 440.0).abs() < 30.0,
+            "expected ~440 Hz after turning wave tremulant off, got {f_back}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

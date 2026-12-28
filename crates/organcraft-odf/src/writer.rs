@@ -298,10 +298,12 @@ mod tests {
                 ReleaseDef {
                     path: "Subbas/rel150/036-C.wav".into(),
                     max_key_press_ms: Some(150),
+                    tremulant: crate::odf::TremulantMode::Any,
                 },
                 ReleaseDef {
                     path: "Subbas/rel/036-C.wav".into(),
                     max_key_press_ms: None,
+                    tremulant: crate::odf::TremulantMode::Any,
                 },
             ]
         );

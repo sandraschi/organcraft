@@ -115,13 +115,56 @@ pub enum PipeSource {
     Dummy,
 }
 
-/// One separate release sample for a pipe, chosen by how long the key was held.
+/// Whether a sample (pipe, attack, or release) belongs to a wave-tremulant state (`IsTremulant`).
+///
+/// Matches the published GrandOrgue ODF specification:
+/// - `-1` (or omitted): [`Self::Any`] (plays regardless of wave tremulant state)
+/// - `0`: [`Self::NonTremulant`] (plays only when the windchest's wave tremulant is off)
+/// - `1`: [`Self::Tremulant`] (plays only when the windchest's wave tremulant is on)
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TremulantMode {
+    #[default]
+    Any,
+    NonTremulant,
+    Tremulant,
+}
+
+impl TremulantMode {
+    /// Parse an ODF `*IsTremulant` integer value (`0`, `1`, or `-1`/omitted).
+    pub fn from_odf(raw: Option<&str>) -> Self {
+        match raw.and_then(|s| s.trim().parse::<i32>().ok()) {
+            Some(0) => Self::NonTremulant,
+            Some(1) => Self::Tremulant,
+            _ => Self::Any,
+        }
+    }
+
+    /// True if this sample should play when `wave_on` is the windchest's wave-tremulant state.
+    pub const fn matches_wave(self, wave_on: bool) -> bool {
+        match self {
+            Self::Any => true,
+            Self::NonTremulant => !wave_on,
+            Self::Tremulant => wave_on,
+        }
+    }
+}
+
+/// One alternative attack sample for a pipe (`PipeNNNAttackMMM`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AttackDef {
+    pub path: String,
+    pub tremulant: TremulantMode,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReleaseDef {
     pub path: String,
     /// Maximum key hold time in milliseconds (`PipeNNNReleaseMMMMaxKeyPressTime`).
     /// `None` (or negative in ODF) means the default / long-press release.
     pub max_key_press_ms: Option<u32>,
+    /// Wave-tremulant applicability (`PipeNNNReleaseMMMIsTremulant`).
+    pub tremulant: TremulantMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,8 +175,10 @@ pub struct PipeDef {
     pub gain_db: f32,
     /// `PipeNNNPitchTuning` plus `PipeNNNPitchCorrection`, in cents.
     pub pitch_cents: f32,
-    /// Alternative attack sample paths (`PipeNNNAttackCount` / `PipeNNNAttackMMM`).
-    pub alt_attacks: Vec<String>,
+    /// Wave-tremulant applicability of the primary pipe sample (`PipeNNNIsTremulant`).
+    pub tremulant: TremulantMode,
+    /// Alternative attack samples (`PipeNNNAttackCount` / `PipeNNNAttackMMM`).
+    pub alt_attacks: Vec<AttackDef>,
     /// Separate release samples sorted by `max_key_press_ms` ascending (`None` last).
     pub releases: Vec<ReleaseDef>,
 }
@@ -229,7 +274,8 @@ pub struct ResolvedPipe {
     pub gain: f32,
     pub pitch_correction_cents: f32,
     pub windchest_group: u32,
-    pub alt_attacks: Vec<String>,
+    pub tremulant: TremulantMode,
+    pub alt_attacks: Vec<AttackDef>,
     pub releases: Vec<ReleaseDef>,
 }
 
@@ -240,8 +286,29 @@ pub struct Windchest {
     pub tremulants: Vec<u32>,
 }
 
+/// Whether a `[TremulantNNN]` uses synthesised LFO modulation (`Synth`) or recorded samples (`Wave`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TremulantType {
+    #[default]
+    Synth,
+    Wave,
+}
+
+impl TremulantType {
+    /// Parse an ODF `TremulantType=...` value (`Wave` or `Synth`, case-insensitive; default `Synth`).
+    pub fn parse(s: &str) -> Self {
+        if s.trim().eq_ignore_ascii_case("wave") {
+            Self::Wave
+        } else {
+            Self::Synth
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TremulantParams {
+    pub kind: TremulantType,
     pub period_ms: f32,
     pub amp_mod_depth_percent: f32,
 }
@@ -575,6 +642,7 @@ impl OrganDef {
                         gain,
                         pitch_correction_cents: r.pitch_correction_cents + p.pitch_cents,
                         windchest_group: r.windchest_group,
+                        tremulant: p.tremulant,
                         alt_attacks: p.alt_attacks.clone(),
                         releases: p.releases.clone(),
                     });
@@ -652,10 +720,19 @@ fn section_pipes(ini: &Ini, group: &str) -> Vec<PipeDef> {
         .map(|i| {
             let pipe = format!("Pipe{i:03}");
             let attack_count = ini.int(group, &format!("{pipe}AttackCount"));
-            let alt_attacks: Vec<String> = (1..=attack_count)
+            let alt_attacks: Vec<AttackDef> = (1..=attack_count)
                 .filter_map(|a| {
                     let path = ini.get(group, &format!("{pipe}Attack{a:03}"))?.trim();
-                    (!path.is_empty()).then(|| path.to_owned())
+                    if path.is_empty() {
+                        return None;
+                    }
+                    let tremulant = TremulantMode::from_odf(
+                        ini.get(group, &format!("{pipe}Attack{a:03}IsTremulant")),
+                    );
+                    Some(AttackDef {
+                        path: path.to_owned(),
+                        tremulant,
+                    })
                 })
                 .collect();
             let release_count = ini.int(group, &format!("{pipe}ReleaseCount"));
@@ -669,9 +746,13 @@ fn section_pipes(ini: &Ini, group: &str) -> Vec<PipeDef> {
                         .get(group, &format!("{pipe}Release{r:03}MaxKeyPressTime"))
                         .and_then(|v| v.trim().parse::<i64>().ok())
                         .and_then(|v| (v >= 0).then_some(v as u32));
+                    let tremulant = TremulantMode::from_odf(
+                        ini.get(group, &format!("{pipe}Release{r:03}IsTremulant")),
+                    );
                     Some(ReleaseDef {
                         path: path.to_owned(),
                         max_key_press_ms: max_ms,
+                        tremulant,
                     })
                 })
                 .collect();
@@ -685,6 +766,7 @@ fn section_pipes(ini: &Ini, group: &str) -> Vec<PipeDef> {
                 gain_db: ini.float(group, &format!("{pipe}Gain"), 0.0),
                 pitch_cents: ini.float(group, &format!("{pipe}PitchTuning"), 0.0)
                     + ini.float(group, &format!("{pipe}PitchCorrection"), 0.0),
+                tremulant: TremulantMode::from_odf(ini.get(group, &format!("{pipe}IsTremulant"))),
                 alt_attacks,
                 releases,
             }
@@ -883,6 +965,7 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
         .map(|i| {
             let g = format!("Tremulant{i:03}");
             TremulantParams {
+                kind: TremulantType::parse(&ini.text(&g, "TremulantType", "Synth")),
                 period_ms: ini.float(&g, "Period", 160.0),
                 amp_mod_depth_percent: ini.float(&g, "AmpModDepth", 15.0),
             }
@@ -975,10 +1058,12 @@ Pipe002=Sub\\025-C#.wav\nPipe003=Sub\\026-D.wav\n\
                 ReleaseDef {
                     path: "Sub\\rel00150\\024-C.wav".into(),
                     max_key_press_ms: Some(150),
+                    tremulant: TremulantMode::Any,
                 },
                 ReleaseDef {
                     path: "Sub\\rel99999\\024-C.wav".into(),
                     max_key_press_ms: None,
+                    tremulant: TremulantMode::Any,
                 },
             ]
         );
@@ -1076,6 +1161,7 @@ Pipe002=Sub\\025-C#.wav\nPipe003=Sub\\026-D.wav\n\
         assert_eq!(
             org.tremulant_params,
             vec![TremulantParams {
+                kind: TremulantType::Synth,
                 period_ms: 175.0,
                 amp_mod_depth_percent: 20.0
             }]
@@ -1208,5 +1294,31 @@ NumberOfTremulants=1\nTremulant001=001\nNumberOfCouplers=1\nCoupler001=001\n";
     fn decodes_bom_utf8_and_single_byte_text() {
         assert_eq!(decode(&[0xEF, 0xBB, 0xBF, b'a']), "a");
         assert_eq!(decode(&[b'B', b'u', b'r', b'e', 0xE5]), "Bure\u{e5}");
+    }
+
+    #[test]
+    fn reads_wave_tremulant_type_and_pipe_is_tremulant_flags() {
+        let odf = "[Organ]\nNumberOfManuals=1\nNumberOfWindchestGroups=1\nNumberOfTremulants=2\n\
+[Manual001]\nName=Great\nNumberOfStops=1\nStop001=001\n\
+[WindchestGroup001]\nNumberOfTremulants=2\nTremulant001=001\nTremulant002=002\n\
+[Tremulant001]\nName=Wave Trem\nTremulantType=Wave\n\
+[Tremulant002]\nName=Synth Trem\nPeriod=180\nAmpModDepth=18\n\
+[Stop001]\nName=Flute 8'\nWindchestGroup=001\nNumberOfLogicalPipes=1\n\
+Pipe001=flute_dry.wav\nPipe001IsTremulant=0\n\
+Pipe001AttackCount=1\nPipe001Attack001=flute_trem.wav\nPipe001Attack001IsTremulant=1\n\
+Pipe001ReleaseCount=2\n\
+Pipe001Release001=rel_dry.wav\nPipe001Release001IsTremulant=0\n\
+Pipe001Release002=rel_trem.wav\nPipe001Release002IsTremulant=1\n";
+        let org = parse_odf_text(odf).unwrap();
+        assert_eq!(org.tremulant_params[0].kind, TremulantType::Wave);
+        assert_eq!(org.tremulant_params[1].kind, TremulantType::Synth);
+        let pipe = org.resolve_pipe("Stop001", 1).unwrap();
+        assert_eq!(pipe.tremulant, TremulantMode::NonTremulant);
+        assert_eq!(pipe.alt_attacks.len(), 1);
+        assert_eq!(pipe.alt_attacks[0].path, "flute_trem.wav");
+        assert_eq!(pipe.alt_attacks[0].tremulant, TremulantMode::Tremulant);
+        assert_eq!(pipe.releases.len(), 2);
+        assert_eq!(pipe.releases[0].tremulant, TremulantMode::NonTremulant);
+        assert_eq!(pipe.releases[1].tremulant, TremulantMode::Tremulant);
     }
 }
