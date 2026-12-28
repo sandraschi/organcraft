@@ -34,9 +34,9 @@ Milan Digital Audio LLC; OrganCraft is not affiliated with either project.
 | Gap | GrandOrgue | Hauptwerk | OrganCraft today |
 |---|---|---|---|
 | Audio routing to several outputs (ranks or divisions to their own speakers), surround | Audio groups: ranks assigned to outputs | Advanced edition: mixer buses, up to 1024 channels, surround/3D | One stereo output |
-| Per-rank and per-pipe voicing (level, tuning, brightness, panning) | Organ settings per rank and pipe (amplitude, tuning, delay) | Advanced edition: per-pipe volume, brightness, tuning, expression, tremulant, wind, panning, EQ | Organ-wide tuning, temperament and gain; the set's own rank levels |
+| Per-rank and per-pipe voicing (level, tuning, brightness, panning) | Organ settings per rank and pipe (amplitude, tuning, delay) | Advanced edition: per-pipe volume, brightness, tuning, expression, tremulant, wind, panning, EQ | Live per-stop voicing (`voicing.list`, `voicing.set`, `voicing.reset`: gain -24..+12 dB, tuning -100..+100 cents, stereo pan -1..+1), plus organ-wide tuning/temperament and set rank levels; per-pipe EQ/brightness and persistence Planned |
 | Loading only some ranks to save memory; memory compression | Ranks or audio groups can be left out | Per-rank memory options, lossless compression | Every pipe is decoded to 16-bit stereo in memory |
-| Polyphony limit you set | Through latency and buffer settings | Polyphony management | A fixed pool of 2048 voices |
+| Polyphony limit you set | Through latency and buffer settings | Polyphony management | Configurable cap (`engine.polyphony`, 16 to 2048 voices, zero-alloc voice stealing) |
 | MIDI output (drive lights, other instruments) | MIDI send events | MIDI output | None |
 | The set's own console panels and images | Panels from the organ definition | The set's console screens, several monitors | Drawn console; a photographic console is Planned (Tier 5) |
 | Combinations stored in the organ definition | Read from the ODF | The set's combination system | Generals and divisionals read from ODF into OrganCraft's bank (both standalone app and CLAP plug-in), with UI pistons for generals (including >10) and divisionals, and General Cancel clearing console switches |

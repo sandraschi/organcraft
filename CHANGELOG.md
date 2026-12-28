@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 2026-12-28 Live per-stop voicing and configurable polyphony cap (Tier 5). Added fixed-size zero-allocation `StopVoicing` (`gain_db` -24..+12 dB, `tuning_cents` -100..+100 cents, stereo `pan` -1..+1) in `organcraft-dsp` and `organcraft-core`, plus configurable `max_voices` polyphony cap (16..=2048 voices before voice stealing). New catalog commands: `voicing.list`, `voicing.set`, `voicing.reset`, `engine.polyphony` (123 commands total).
+
 ## 0.7.0 - 2026-12-28
 
 - 2026-12-28 ODF combinations polish and Craft README stack. General Cancel now clears free console switches; `OrganCraft.clap` seeds its combination bank directly from the ODF when no saved bank exists yet; the Console piston rail shows populated generals above 10 (`G11*`..`G64*`) and per-manual divisional pistons (`<Manual> D1*`..). Added `docs/PRD.md`, `docs/TIERED_PLAN.md`, `docs/TOOLS.md`, `INSTALL.md`, `docs/CONFIGURATION.md`, `docs/TROUBLESHOOTING.md`, and `llms.txt`, and restructured `README.md` to the Craft App README Stack Standard.

@@ -43,7 +43,8 @@ with `HELP.md` (Planned Extensions) and [gaps.md](gaps.md). Updated 2026-12-28.
 - [x] 2026-12-28 Recorded (wave) tremulants (`TremulantType=Wave`, `IsTremulant` on pipes/attacks/releases, live zero-alloc crossfade under held keys).
 - [x] 2026-12-28 Completed ODF combinations: UI piston buttons for divisionals and generals > 10, CLAP plug-in seeding ODF combinations directly, General Cancel clearing console switches (remaining minor flag: per-element `StoreInGeneral`/`StoreInDivisional`).
 - [ ] Photographic console rendered from the sample set's own ODF panel bitmaps.
-- [ ] Per-rank/per-pipe voicing (level, tuning, panning), selective rank loading, configurable polyphony limit, multi-output audio routing, MIDI output.
+- [x] 2026-12-28 Live per-stop voicing (`voicing.list`, `voicing.set`, `voicing.reset`: gain_db, tuning_cents, stereo pan) and configurable polyphony cap (`engine.polyphony`, 16..=2048 voices, zero-alloc).
+- [ ] Per-pipe voicing persistence/UI, selective rank loading (RAM saving), multi-output audio routing, MIDI output.
 - [ ] Detailed windchest pressure model (beyond first-order sag).
 
 ## Tier 6 - Other instruments and surfaces
