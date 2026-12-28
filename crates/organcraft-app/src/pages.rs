@@ -340,6 +340,82 @@ fn midi_body(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     midi_monitor::monitor(ui, app, skin);
 }
 
+/// Pure view of the MIDI ports, per-input channel routing, and CC bindings sections for tests
+/// and golden snapshots (same widgets as [`midi`], without requiring a live audio engine).
+#[cfg(test)]
+pub(crate) fn midi_ports_and_bindings_view(
+    ui: &mut egui::Ui,
+    skin: &Skin,
+    port_names: &[String],
+    routes: &organcraft_core::midi_input::InputRoutes,
+    manuals: &[String],
+    boxes: &[String],
+    bindings: &[organcraft_core::midi_map::MidiBinding],
+) {
+    heading(ui, skin, "MIDI");
+    note(
+        ui,
+        skin,
+        "Every MIDI input is opened at start, and a device plugged in or out is noticed within a few seconds.",
+    );
+    ui.add_space(8.0);
+    egui::Grid::new("midi-ports-view")
+        .striped(true)
+        .spacing([18.0, 6.0])
+        .show(ui, |ui| {
+            for h in ["", "Input", "State", "Messages"] {
+                ui.label(RichText::new(h).color(skin.accent));
+            }
+            ui.end_row();
+            for name in port_names {
+                let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                ui.painter().circle_filled(
+                    dot.center(),
+                    5.5,
+                    skin.bed.lerp_to_gamma(skin.accent, 0.25),
+                );
+                ui.label(name);
+                ui.label("open");
+                ui.label("0");
+                ui.end_row();
+            }
+        });
+    ui.add_space(14.0);
+    let mut adding = None;
+    let _ = midi_monitor::routing(ui, skin, port_names, routes, manuals, &mut adding);
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new("MIDI Learn and CC bindings")
+            .color(skin.text)
+            .size(18.0),
+    );
+    let target_name = |t: &organcraft_core::midi_map::MidiTarget| -> String {
+        use organcraft_core::midi_map::MidiTarget as T;
+        match t {
+            T::Enclosure { index } => boxes.get(*index).map_or_else(
+                || format!("swell box {}", index + 1),
+                |n| format!("swell box {n}"),
+            ),
+            T::Stop { index } => format!("stop {}", index + 1),
+            T::Coupler { index } => format!("coupler {}", index + 1),
+            T::Tremulant { index } => format!("tremulant {}", index + 1),
+            T::ReverbWet => "the reverb".to_owned(),
+            T::GeneralCancel => "General Cancel".to_owned(),
+        }
+    };
+    for b in bindings {
+        let ch = b.channel.map_or_else(
+            || "any channel".to_owned(),
+            |c| format!("channel {}", c + 1),
+        );
+        note(
+            ui,
+            skin,
+            &format!("CC {} on {ch} moves {}", b.cc, target_name(&b.target)),
+        );
+    }
+}
+
 pub(crate) const SECTIONS: [&str; 7] = [
     "Appearance",
     "Audio",

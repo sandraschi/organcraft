@@ -579,3 +579,166 @@ fn the_status_bar_says_which_midi_input_came_or_went() {
     h.run();
     h.get_by_label(&text);
 }
+
+#[cfg(windows)]
+fn golden_wgpu_setup() -> eframe::egui_wgpu::WgpuSetup {
+    use eframe::egui_wgpu::{wgpu, WgpuSetup, WgpuSetupCreateNew};
+    use std::sync::Arc;
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup
+        .instance_descriptor
+        .backends
+        .remove(wgpu::Backends::BROWSER_WEBGPU);
+    setup.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
+        let mut list: Vec<_> = adapters.iter().collect();
+        list.sort_by_key(|a| {
+            let info = a.get_info();
+            let dev = match info.device_type {
+                wgpu::DeviceType::DiscreteGpu => 0,
+                wgpu::DeviceType::IntegratedGpu => 1,
+                wgpu::DeviceType::Cpu => 2,
+                _ => 3,
+            };
+            let backend = match info.backend {
+                wgpu::Backend::Vulkan => 0,
+                wgpu::Backend::Metal => 1,
+                wgpu::Backend::Dx12 => 2,
+                _ => 3,
+            };
+            (dev, backend)
+        });
+        list.first()
+            .map(|a| (*a).clone())
+            .ok_or_else(|| "No wgpu adapter found".to_owned())
+    }));
+    WgpuSetup::CreateNew(setup)
+}
+
+fn skin_golden_harness(
+    size: Vec2,
+    skin_idx: usize,
+    draw: impl FnMut(&mut egui::Ui, &skins::Skin) + 'static,
+) -> Harness<'static, ()> {
+    let mut draw = draw;
+    let skin = &SKINS[skin_idx];
+    let builder = Harness::builder()
+        .with_size(size)
+        .with_pixels_per_point(1.0);
+    #[cfg(windows)]
+    let builder = builder.wgpu_setup(golden_wgpu_setup());
+    builder.build_ui(move |ui| {
+        ui.ctx().set_visuals(skins::visuals(skin));
+        egui::Frame::NONE
+            .fill(skin.bg)
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                draw(ui, skin);
+            });
+    })
+}
+
+/// PNG parity goldens: Console with a loaded organ (`demo()`), dark and light skins.
+/// Pixels are compared on Windows only (GPU drivers and font rasterisers differ across OSes).
+#[test]
+fn console_demo_png_goldens() {
+    #[cfg(windows)]
+    let mut results = egui_kittest::SnapshotResults::new();
+    let skins = [("dark", 0usize), ("light", skins::first_light())];
+    for (tag, idx) in skins {
+        let snap = demo();
+        let mut h = skin_golden_harness(Vec2::new(1500.0, 900.0), idx, move |ui, skin| {
+            let mut acts = Vec::new();
+            console(ui, skin, &snap, &mut acts);
+        });
+        h.run();
+        #[cfg(windows)]
+        results.add(h.try_snapshot(format!("console_demo_{tag}")));
+        #[cfg(not(windows))]
+        let _ = tag;
+    }
+    #[cfg(windows)]
+    assert_eq!(
+        results.into_result().map_err(|e| e.to_string()),
+        Ok(()),
+        "console_demo PNG golden mismatch"
+    );
+}
+
+/// PNG parity goldens: Empty Console (no organ loaded, tonewheel voice active), dark and light.
+#[test]
+fn console_empty_png_goldens() {
+    #[cfg(windows)]
+    let mut results = egui_kittest::SnapshotResults::new();
+    let skins = [("dark", 0usize), ("light", skins::first_light())];
+    for (tag, idx) in skins {
+        let snap = Snapshot {
+            tw_enabled: true,
+            tw_drawbars: [8, 8, 8, 0, 0, 0, 0, 0, 0],
+            tw_vibrato: "c3".into(),
+            ..Snapshot::default()
+        };
+        let mut h = skin_golden_harness(Vec2::new(1280.0, 620.0), idx, move |ui, skin| {
+            let mut acts = Vec::new();
+            let _ = empty_console(ui, skin, &snap, &mut acts, Some(60));
+        });
+        h.run();
+        #[cfg(windows)]
+        results.add(h.try_snapshot(format!("console_empty_{tag}")));
+        #[cfg(not(windows))]
+        let _ = tag;
+    }
+    #[cfg(windows)]
+    assert_eq!(
+        results.into_result().map_err(|e| e.to_string()),
+        Ok(()),
+        "console_empty PNG golden mismatch"
+    );
+}
+
+/// PNG parity goldens: MIDI ports, per-input channel routing, and CC bindings, dark and light.
+#[test]
+fn midi_bindings_png_goldens() {
+    use organcraft_core::midi_input::{InputRoutes, Route};
+    use organcraft_core::midi_map::{MidiBinding, MidiTarget};
+
+    #[cfg(windows)]
+    let mut results = egui_kittest::SnapshotResults::new();
+    let skins = [("dark", 0usize), ("light", skins::first_light())];
+    for (tag, idx) in skins {
+        let ports = vec!["Keystation 61".to_owned(), "Pedalboard USB".to_owned()];
+        let mut routes = InputRoutes::default();
+        routes.set("Keystation 61", Some(0), Route::Manual("Great".into()));
+        routes.set("Pedalboard USB", Some(3), Route::Manual("Pedal".into()));
+        let manuals = vec!["Great".to_owned(), "Swell".to_owned(), "Pedal".to_owned()];
+        let boxes = vec!["Swell".to_owned()];
+        let bindings = vec![
+            MidiBinding {
+                channel: None,
+                cc: 11,
+                target: MidiTarget::Enclosure { index: 0 },
+            },
+            MidiBinding {
+                channel: Some(0),
+                cc: 7,
+                target: MidiTarget::ReverbWet,
+            },
+        ];
+        let mut h = skin_golden_harness(Vec2::new(960.0, 680.0), idx, move |ui, skin| {
+            pages::midi_ports_and_bindings_view(
+                ui, skin, &ports, &routes, &manuals, &boxes, &bindings,
+            );
+        });
+        h.run();
+        #[cfg(windows)]
+        results.add(h.try_snapshot(format!("midi_bindings_{tag}")));
+        #[cfg(not(windows))]
+        let _ = tag;
+    }
+    #[cfg(windows)]
+    assert_eq!(
+        results.into_result().map_err(|e| e.to_string()),
+        Ok(()),
+        "midi_bindings PNG golden mismatch"
+    );
+}

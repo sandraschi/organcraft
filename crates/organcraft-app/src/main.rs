@@ -1304,50 +1304,18 @@ impl OrganCraftApp {
             ui.colored_label(shell::ERROR, err);
         }
         let Some(r) = self.report.clone() else {
-            ui.add_space(24.0);
-            ui.label(
-                egui::RichText::new("No organ is loaded.")
-                    .color(skin.text)
-                    .size(22.0),
-            );
-            ui.add_space(8.0);
-            if ui.button("Open the Library (F3)").clicked() {
+            let (open_lib, pressed) = empty_console(ui, skin, snap, acts, self.tw_mouse_key);
+            if open_lib {
                 self.page = Page::Library;
             }
-            // The built-in tonewheel voice plays without an organ: its drawbars and a keyboard
-            // to click, so the first minute already makes music.
-            ui.add_space(16.0);
-            if snap.tw_enabled {
-                ui.label(
-                    egui::RichText::new(
-                        "Meanwhile the built-in tonewheel organ plays: press keys on your MIDI keyboard or click them below.",
-                    )
-                    .color(skin.text)
-                    .size(16.0),
-                );
-            } else {
-                ui.label(
-                    egui::RichText::new(
-                        "Switch on the tonewheel organ to play without a pipe organ.",
-                    )
-                    .color(skin.muted)
-                    .size(15.0),
-                );
-            }
-            console::tuning_and_tonewheel_bar(ui, skin, snap, acts);
-            if snap.tw_enabled {
-                ui.add_space(10.0);
-                let held: Vec<u8> = self.tw_mouse_key.into_iter().collect();
-                let pressed = console::keyboard(ui, skin, 36, 49, false, &held);
-                if pressed != self.tw_mouse_key {
-                    if let Some(n) = self.tw_mouse_key {
-                        self.exec("tonewheel.key", &json!({ "note": n, "on": false }));
-                    }
-                    if let Some(n) = pressed {
-                        self.exec("tonewheel.key", &json!({ "note": n, "on": true }));
-                    }
-                    self.tw_mouse_key = pressed;
+            if snap.tw_enabled && pressed != self.tw_mouse_key {
+                if let Some(n) = self.tw_mouse_key {
+                    self.exec("tonewheel.key", &json!({ "note": n, "on": false }));
                 }
+                if let Some(n) = pressed {
+                    self.exec("tonewheel.key", &json!({ "note": n, "on": true }));
+                }
+                self.tw_mouse_key = pressed;
             }
             return None;
         };
@@ -1595,6 +1563,52 @@ fn screenshot_target(p: &Value) -> Result<PathBuf, String> {
         }
     }
     Ok(path)
+}
+
+/// Empty Console state (no pipe organ loaded): Library button, tonewheel bar and 49-key keyboard.
+/// Returns `(open_library_clicked, pressed_tonewheel_key)`.
+pub(crate) fn empty_console(
+    ui: &mut egui::Ui,
+    skin: &skins::Skin,
+    snap: &Snapshot,
+    acts: &mut Vec<Act>,
+    held_key: Option<u8>,
+) -> (bool, Option<u8>) {
+    ui.add_space(24.0);
+    ui.label(
+        egui::RichText::new("No organ is loaded.")
+            .color(skin.text)
+            .size(22.0),
+    );
+    ui.add_space(8.0);
+    let open_library = ui.button("Open the Library (F3)").clicked();
+    // The built-in tonewheel voice plays without an organ: its drawbars and a keyboard
+    // to click, so the first minute already makes music.
+    ui.add_space(16.0);
+    if snap.tw_enabled {
+        ui.label(
+            egui::RichText::new(
+                "Meanwhile the built-in tonewheel organ plays: press keys on your MIDI keyboard or click them below.",
+            )
+            .color(skin.text)
+            .size(16.0),
+        );
+    } else {
+        ui.label(
+            egui::RichText::new("Switch on the tonewheel organ to play without a pipe organ.")
+                .color(skin.muted)
+                .size(15.0),
+        );
+    }
+    console::tuning_and_tonewheel_bar(ui, skin, snap, acts);
+    let pressed = if snap.tw_enabled {
+        ui.add_space(10.0);
+        let held: Vec<u8> = held_key.into_iter().collect();
+        console::keyboard(ui, skin, 36, 49, false, &held)
+    } else {
+        None
+    };
+    (open_library, pressed)
 }
 
 /// Write an egui frame as a PNG.
