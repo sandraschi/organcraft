@@ -14,7 +14,7 @@ and drive the whole console from a CLI or MCP server on one shared command bus.
 
 ## Status
 
-**Beta (`v0.6.0` released; `0.6.0+` on `main`, 2026-12-28).** Tested on Windows (desktop window,
+**Beta (`v0.7.0`, 2026-12-28).** Tested on Windows (desktop window,
 CLI, MCP server, and CLAP plug-in in REAPER 7.86 and SoundCraft 0.21). Linux x64 and macOS
 Apple-silicon packages are built by CI; the Linux CLI was checked in Ubuntu 22.04, while the Linux
 window and macOS remain untested on hardware. Photographic ODF panels, theatre organ traps/second
@@ -72,16 +72,16 @@ Light skin, and the first start with no organ installed: the built-in tonewheel 
 
 ## Download and install
 
-From [Releases](https://github.com/sandraschi/organcraft/releases/latest) (`v0.6.0`):
+From [Releases](https://github.com/sandraschi/organcraft/releases/latest) (`v0.7.0`):
 
-- **Windows x64 (tested)**: `organcraft-0.6.0-setup.exe` (per-user installer, no admin rights,
+- **Windows x64 (tested)**: `organcraft-0.7.0-setup.exe` (per-user installer, no admin rights,
   includes `OrganCraft.clap`), or the plain `organcraft.exe` (window), `organcraft-mcp.exe` (CLI
-  and MCP server) and `OrganCraft.clap`, or `organcraft-v0.6.0.mcpb` for Claude Desktop.
-  `organcraft-0.6.0-windows-x64-portable.zip` is provided as an extra.
-- **Linux x64**: `organcraft-0.6.0-linux-x64.tar.gz` (`bin/` and `share/`) and
-  `organcraft-0.6.0-linux-x86_64.AppImage`.
-- **macOS Apple Silicon**: `organcraft-0.6.0-macos-arm64.tar.gz` and unsigned
-  `organcraft-0.6.0-macos-arm64.dmg` (open with right-click > Open on first launch).
+  and MCP server) and `OrganCraft.clap`, or `organcraft-v0.7.0.mcpb` for Claude Desktop.
+  `organcraft-0.7.0-windows-x64-portable.zip` is provided as an extra.
+- **Linux x64**: `organcraft-0.7.0-linux-x64.tar.gz` (`bin/` and `share/`) and
+  `organcraft-0.7.0-linux-x86_64.AppImage`.
+- **macOS Apple Silicon**: `organcraft-0.7.0-macos-arm64.tar.gz` and unsigned
+  `organcraft-0.7.0-macos-arm64.dmg` (open with right-click > Open on first launch).
 - **Checksums**: one `SHA256SUMS.txt` covers every release asset.
 
 Sample sets are not included: install a free starter organ from Setup or the Library, or find

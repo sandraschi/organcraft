@@ -1,11 +1,14 @@
 # Changelog
 
-## 0.6.0 - not released yet
+## 0.7.0 - 2026-12-28
 
 - 2026-12-28 ODF combinations polish and Craft README stack. General Cancel now clears free console switches; `OrganCraft.clap` seeds its combination bank directly from the ODF when no saved bank exists yet; the Console piston rail shows populated generals above 10 (`G11*`..`G64*`) and per-manual divisional pistons (`<Manual> D1*`..). Added `docs/PRD.md`, `docs/TIERED_PLAN.md`, `docs/TOOLS.md`, `INSTALL.md`, `docs/CONFIGURATION.md`, `docs/TROUBLESHOOTING.md`, and `llms.txt`, and restructured `README.md` to the Craft App README Stack Standard.
 - 2026-12-28 Recorded (wave) tremulants. The ODF reader now parses `TremulantType=Wave` vs `Synth` and `IsTremulant` (`-1`/`0`/`1`) on pipes, alternative attacks, and releases. The engine splits mixed pipes into untremmed and tremmed variants (and supports dedicated tremulant ranks), skips the synthesised LFO for `Wave` tremulants, and crossfades held notes allocation-free when a wave tremulant is toggled on or off. Tested with synthetic ODF/WAV unit tests; not yet tried by ear on a real wave-tremulant sample set.
 - 2026-12-28 PNG parity goldens (S4). Added `egui_kittest` (`wgpu`, `pixels_per_point = 1.0`, default threshold 0.6) PNG golden snapshots under `crates/organcraft-app/tests/snapshots/` (`console_demo`, `console_empty`, `midi_bindings` in dark and light skins) and `crates/organcraft-clap/tests/snapshots/` (`editor_tonewheel_dark`, `editor_organ_dark`), compared on Windows (`#[cfg(windows)]`) and verified to catch text-colour regressions (2,706 failing pixels on a dark-skin text-colour tweak). Documented golden update workflow in `docs/DEVELOPMENT.md` and fixture separation in `docs/SCREENSHOTS.md`.
 - 2026-12-26 Tonewheel scanner vibrato/chorus and demo programme (S3). Added `Vibrato` (`Off`, `V1`-`V3`, `C1`-`C3`) to `TonewheelEngine` using a fixed-size 512-sample fractional delay line (6.875 Hz scanner LFO, +/-12/20/28 cents, 50/50 dry+wet chorus mix, ~10 ms click-free mode ramp, sample-for-sample identical bypass when Off, zero heap allocation). New catalog commands `tonewheel.vibrato` and `tonewheel.demo` (`ballad`, `full`, `jazz`, `gospel`; 119 commands total), Console "Vibrato" combo box, Demo page "Tonewheel" section, CLAP stepped parameter `PARAM_VIBRATO` (`0x2008`, 17 parameters total) with editor tablets, control-port support, and backward-compatible project state. Tested with unit tests, counting-allocator test, and `clap-validator`, not by ear.
+
+## 0.6.0 - 2026-12-26
+
 - Welcome screen: three ways to begin, and whether sound, MIDI and organs were found. It opens at start until you clear its checkbox. The step-by-step setup is now Help > Setup.
 - Save as WAV on every piece of the Music page.
 - Without a pipe organ, pieces play on the built-in tonewheel organ (`midi.play`, `demo.play`, `melody.play` and the Music and Demo pages). Before, they refused.
