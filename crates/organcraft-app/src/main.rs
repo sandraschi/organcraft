@@ -28,6 +28,7 @@ mod music;
 mod onboard;
 mod organ_page;
 mod pages;
+mod photo_console;
 mod sampleset_page;
 mod score;
 mod shell;
@@ -241,6 +242,8 @@ pub(crate) struct OrganCraftApp {
     pub llm: llm_page::LlmState,
     pub chat: chat_dock::ChatDock,
     pub voice: voice_panel::VoicePanel,
+    pub photo_console: photo_console::PhotoConsoleState,
+    pub show_photo_console: bool,
 }
 
 impl OrganCraftApp {
@@ -301,6 +304,8 @@ impl OrganCraftApp {
             llm: llm_page::LlmState::default(),
             chat: chat_dock::ChatDock::default(),
             voice: voice_panel::VoicePanel::default(),
+            photo_console: photo_console::PhotoConsoleState::default(),
+            show_photo_console: false,
         }
     }
 
@@ -644,6 +649,7 @@ impl OrganCraftApp {
                 manuals: e.manuals(),
                 couplers: e.couplers(),
                 tremulants: e.tremulants(),
+                switches: e.switches(),
                 enclosures: e.enclosures(),
                 keys_down: e.keys_down(),
                 setter_active,
@@ -1184,6 +1190,9 @@ impl OrganCraftApp {
                 Act::Tremulant(i, on) => {
                     self.exec("tremulant.set", &json!({ "index": i, "on": on }));
                 }
+                Act::Switch(i, on) => {
+                    self.exec("switch.set", &json!({ "index": i, "on": on }));
+                }
                 Act::Enclosure(i, v) => {
                     self.exec(
                         "enclosure.set",
@@ -1334,11 +1343,36 @@ impl OrganCraftApp {
             }
             return None;
         };
-        ui.label(
-            egui::RichText::new(&r.church_name)
-                .color(skin.text)
-                .size(30.0),
-        );
+        let panel = self.session.engine().and_then(|e| e.odf_panel());
+        let has_photo = panel.is_some() && self.loaded_path.is_some();
+        if !has_photo {
+            self.show_photo_console = false;
+        }
+        if has_photo {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(&r.church_name)
+                        .color(skin.text)
+                        .size(30.0),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if self.show_photo_console {
+                        "Drawn console"
+                    } else {
+                        "Photo console"
+                    };
+                    if ui.button(label).clicked() {
+                        self.show_photo_console = !self.show_photo_console;
+                    }
+                });
+            });
+        } else {
+            ui.label(
+                egui::RichText::new(&r.church_name)
+                    .color(skin.text)
+                    .size(30.0),
+            );
+        }
         ui.label(
             egui::RichText::new(format!(
                 "{} stops  -  {} pipes  -  {:.0} MB of samples in memory  -  loaded in {:.1} s",
@@ -1374,9 +1408,33 @@ impl OrganCraftApp {
         }
         ui.add_space(8.0);
         let mut pressed = None;
+        let organ_path = self.loaded_path.clone();
         egui::ScrollArea::vertical()
             .id_salt("console")
-            .show(ui, |ui| pressed = console::console(ui, skin, snap, acts));
+            .show(ui, |ui| {
+                let mut showed_photo = false;
+                if self.show_photo_console {
+                    if let (Some(p), Some(path)) = (&panel, &organ_path) {
+                        let ctx = ui.ctx().clone();
+                        photo_console::show(
+                            ui,
+                            &ctx,
+                            skin,
+                            p,
+                            path,
+                            &mut self.photo_console,
+                            snap,
+                            acts,
+                        );
+                        ui.add_space(10.0);
+                        pressed = console::console_lower(ui, skin, snap, acts);
+                        showed_photo = true;
+                    }
+                }
+                if !showed_photo {
+                    pressed = console::console(ui, skin, snap, acts);
+                }
+            });
         pressed
     }
 }

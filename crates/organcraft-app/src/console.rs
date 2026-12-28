@@ -12,6 +12,7 @@ pub(crate) struct Snapshot {
     pub manuals: Vec<(String, bool, u8, u8)>,
     pub couplers: Vec<(String, bool)>,
     pub tremulants: Vec<(String, bool)>,
+    pub switches: Vec<(String, bool)>,
     pub enclosures: Vec<(String, f32)>,
     pub keys_down: Vec<Vec<u8>>,
     pub setter_active: bool,
@@ -43,6 +44,7 @@ pub(crate) enum Act {
     Stop(usize, bool),
     Coupler(usize, bool),
     Tremulant(usize, bool),
+    Switch(usize, bool),
     Enclosure(usize, f32),
     ReverbWet(f32),
     ReverbPreset(&'static str),
@@ -411,7 +413,6 @@ pub(crate) fn console(
     snap: &Snapshot,
     acts: &mut Vec<Act>,
 ) -> Option<(usize, u8)> {
-    let mut pressed = None;
     // Divisions are packed into rows by their real width, so a large organ wraps onto a new row
     // instead of hiding a division off to the side or squeezing one into a narrow column.
     const KNOB: f32 = 98.0;
@@ -468,6 +469,17 @@ pub(crate) fn console(
         });
         ui.add_space(10.0);
     }
+    console_lower(ui, skin, snap, acts)
+}
+
+/// Pistons, tuning/tonewheel strip, and playable keyboards/pedalboard below the stop jamb.
+pub(crate) fn console_lower(
+    ui: &mut egui::Ui,
+    skin: &Skin,
+    snap: &Snapshot,
+    acts: &mut Vec<Act>,
+) -> Option<(usize, u8)> {
+    let mut pressed = None;
     piston_rail(ui, skin, snap, acts);
     ui.add_space(6.0);
     tuning_and_tonewheel_bar(ui, skin, snap, acts);

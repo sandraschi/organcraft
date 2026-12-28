@@ -2974,6 +2974,14 @@ impl Console {
         capped
     }
 
+    /// Photographic console panel metadata from the loaded organ's ODF, if any.
+    pub fn odf_panel(&self) -> Option<odf::ConsolePanel> {
+        lock(&self.control)
+            .organ
+            .as_ref()
+            .and_then(|o| o.def.panel.clone())
+    }
+
     /// How often what a console view shows has changed (lock-free): redraw from a copy until it
     /// moves.
     pub fn changes(&self) -> u64 {

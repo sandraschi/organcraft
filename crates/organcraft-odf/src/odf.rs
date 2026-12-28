@@ -373,6 +373,58 @@ pub struct OdfCombination {
     pub switches: Vec<(String, bool)>,
 }
 
+/// One background or decorative image layer in a GrandOrgue photographic console (`[ImageNNN]`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PanelImage {
+    pub path: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// Which kind of console element a [`PanelControl`] represents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelControlKind {
+    Stop,
+    Coupler,
+    Tremulant,
+    Switch,
+    Enclosure,
+}
+
+/// One interactive control positioned on an ODF photographic console panel.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PanelControl {
+    pub kind: PanelControlKind,
+    /// Index into the corresponding engine list (`stops`, `couplers`, `tremulants`, `switches`, `enclosures`).
+    pub index: usize,
+    pub label: String,
+    /// Absolute pixel coordinates when `PositionX`/`PositionY` are present in the ODF.
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    /// Drawstop jamb grid column/row (1-based; >= 100 for right jamb) when `DispDrawstopCol`/`Row` are present.
+    pub col: Option<u32>,
+    pub row: Option<u32>,
+    /// On/off bitmaps for stops, couplers, tremulants, switches (`ImageOn`, `ImageOff`).
+    pub image_on: Option<String>,
+    pub image_off: Option<String>,
+    /// Stepped frames for enclosures (`Bitmap001..BitmapNNN`).
+    pub bitmaps: Vec<String>,
+}
+
+/// Photographic console layout read from `[Organ]`, `[ImageNNN]`, and control sections.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConsolePanel {
+    pub width: u32,
+    pub height: u32,
+    pub drawstop_cols: u32,
+    pub drawstop_rows: u32,
+    pub images: Vec<PanelImage>,
+    pub controls: Vec<PanelControl>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OrganDef {
     pub church_name: String,
@@ -406,6 +458,8 @@ pub struct OrganDef {
     pub odf_divisionals: BTreeMap<usize, Vec<OdfCombination>>,
     /// Combination entries that could not be resolved and were left out.
     pub odf_warnings: Vec<String>,
+    /// Photographic console layout, present when the ODF declares console images or control bitmaps.
+    pub panel: Option<ConsolePanel>,
 }
 
 /// Upper bound for any count in a combination, so a broken definition cannot stall a load.
@@ -994,10 +1048,21 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
     let odf_generals = combinations.generals();
     let odf_divisionals = combinations.divisionals();
     let odf_warnings = combinations.warnings;
+    let tremulants = numbered(&ini, "NumberOfTremulants", "Tremulant");
+    let enclosures = numbered(&ini, "NumberOfEnclosures", "Enclosure");
+    let panel = parse_console_panel(
+        &ini,
+        &manuals,
+        &couplers,
+        &tremulants,
+        &switches,
+        &enclosures,
+    );
     Ok(OrganDef {
         odf_generals,
         odf_divisionals,
         odf_warnings,
+        panel,
         stop_details,
         windchests,
         enclosure_min_percent,
@@ -1007,8 +1072,8 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
         church_address: ini.text("Organ", "ChurchAddress", ""),
         builder: ini.text("Organ", "OrganBuilder", ""),
         manuals,
-        tremulants: numbered(&ini, "NumberOfTremulants", "Tremulant"),
-        enclosures: numbered(&ini, "NumberOfEnclosures", "Enclosure"),
+        tremulants,
+        enclosures,
         switches,
         switch_defaults,
         rank_sections,
@@ -1016,6 +1081,142 @@ pub fn parse_odf_text(text: &str) -> Result<OrganDef, OdfError> {
         amplitude_percent: ini.float("Organ", "AmplitudeLevel", 100.0),
         gain_db: ini.float("Organ", "Gain", 0.0),
         switch_sections,
+    })
+}
+
+fn opt_i32(ini: &Ini, section: &str, key: &str) -> Option<i32> {
+    ini.get(section, key)?.trim().parse().ok()
+}
+
+fn opt_u32_pos(ini: &Ini, section: &str, key: &str) -> Option<u32> {
+    ini.get(section, key)?
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|&v| v > 0)
+}
+
+fn opt_nonempty(ini: &Ini, section: &str, key: &str) -> Option<String> {
+    let v = ini.get(section, key)?.trim();
+    (!v.is_empty()).then(|| v.to_owned())
+}
+
+fn parse_panel_control(
+    ini: &Ini,
+    section: &str,
+    kind: PanelControlKind,
+    index: usize,
+    label: &str,
+) -> Option<PanelControl> {
+    if ini
+        .get(section, "Displayed")
+        .is_some_and(|v| v.trim().to_ascii_uppercase().starts_with('N'))
+    {
+        return None;
+    }
+    let x = opt_i32(ini, section, "PositionX");
+    let y = opt_i32(ini, section, "PositionY");
+    let col = opt_u32_pos(ini, section, "DispDrawstopCol");
+    let row = opt_u32_pos(ini, section, "DispDrawstopRow");
+    let image_on = opt_nonempty(ini, section, "ImageOn");
+    let image_off = opt_nonempty(ini, section, "ImageOff");
+    let mut bitmaps = Vec::new();
+    if kind == PanelControlKind::Enclosure {
+        let count = ini.int(section, "BitmapCount").min(128);
+        for i in 1..=count {
+            if let Some(p) = opt_nonempty(ini, section, &format!("Bitmap{i:03}")) {
+                bitmaps.push(p);
+            }
+        }
+    }
+    let has_pos = x.is_some() && y.is_some();
+    let has_grid = col.is_some() && row.is_some();
+    let has_art = image_on.is_some() || image_off.is_some() || !bitmaps.is_empty();
+    if !has_pos && !has_grid && !has_art {
+        return None;
+    }
+    Some(PanelControl {
+        kind,
+        index,
+        label: label.to_owned(),
+        x,
+        y,
+        col,
+        row,
+        image_on,
+        image_off,
+        bitmaps,
+    })
+}
+
+fn parse_console_panel(
+    ini: &Ini,
+    manuals: &[Manual],
+    couplers: &[CouplerDef],
+    tremulants: &[Control],
+    switches: &[Control],
+    enclosures: &[Control],
+) -> Option<ConsolePanel> {
+    let width = opt_u32_pos(ini, "Organ", "DispScreenSizeHoriz").unwrap_or(1000);
+    let height = opt_u32_pos(ini, "Organ", "DispScreenSizeVert").unwrap_or(660);
+    let drawstop_cols = opt_u32_pos(ini, "Organ", "DispDrawstopCols").unwrap_or(4);
+    let drawstop_rows = opt_u32_pos(ini, "Organ", "DispDrawstopRows").unwrap_or(6);
+    let mut images = Vec::new();
+    let image_count = ini.int("Organ", "NumberOfImages").min(256);
+    for i in 1..=image_count {
+        let sec = format!("Image{i:03}");
+        if let Some(path) = opt_nonempty(ini, &sec, "Image") {
+            images.push(PanelImage {
+                path,
+                x: opt_i32(ini, &sec, "PositionX").unwrap_or(0),
+                y: opt_i32(ini, &sec, "PositionY").unwrap_or(0),
+                width: opt_u32_pos(ini, &sec, "Width"),
+                height: opt_u32_pos(ini, &sec, "Height"),
+            });
+        }
+    }
+    let mut controls = Vec::new();
+    for (i, s) in manuals.iter().flat_map(|m| m.stops.iter()).enumerate() {
+        if let Some(c) = parse_panel_control(ini, &s.group, PanelControlKind::Stop, i, &s.name) {
+            controls.push(c);
+        }
+    }
+    for (i, cp) in couplers.iter().enumerate() {
+        if let Some(c) = parse_panel_control(ini, &cp.group, PanelControlKind::Coupler, i, &cp.name)
+        {
+            controls.push(c);
+        }
+    }
+    for (i, t) in tremulants.iter().enumerate() {
+        if let Some(c) = parse_panel_control(ini, &t.group, PanelControlKind::Tremulant, i, &t.name)
+        {
+            controls.push(c);
+        }
+    }
+    for (i, sw) in switches.iter().enumerate() {
+        if let Some(c) = parse_panel_control(ini, &sw.group, PanelControlKind::Switch, i, &sw.name)
+        {
+            controls.push(c);
+        }
+    }
+    for (i, enc) in enclosures.iter().enumerate() {
+        if let Some(c) =
+            parse_panel_control(ini, &enc.group, PanelControlKind::Enclosure, i, &enc.name)
+        {
+            controls.push(c);
+        }
+    }
+    let has_visuals = !images.is_empty()
+        || controls
+            .iter()
+            .any(|c| c.image_on.is_some() || c.image_off.is_some() || !c.bitmaps.is_empty());
+    has_visuals.then_some(ConsolePanel {
+        width,
+        height,
+        drawstop_cols,
+        drawstop_rows,
+        images,
+        controls,
     })
 }
 
@@ -1320,5 +1521,34 @@ Pipe001Release002=rel_trem.wav\nPipe001Release002IsTremulant=1\n";
         assert_eq!(pipe.releases.len(), 2);
         assert_eq!(pipe.releases[0].tremulant, TremulantMode::NonTremulant);
         assert_eq!(pipe.releases[1].tremulant, TremulantMode::Tremulant);
+    }
+
+    #[test]
+    fn reads_photographic_console_panel_and_bitmaps() {
+        let odf = "[Organ]\nChurchName=Burea\nNumberOfManuals=1\nNumberOfEnclosures=1\n\
+DispScreenSizeHoriz=960\nDispScreenSizeVert=580\nDispDrawstopCols=4\nDispDrawstopRows=6\n\
+NumberOfImages=1\n\
+[Image001]\nImage=.\\ConsoleImages\\Background.png\nPositionX=0\nPositionY=0\nWidth=960\nHeight=580\n\
+[Manual001]\nName=Great\nNumberOfStops=2\nStop001=001\nStop002=002\n\
+[Stop001]\nName=Principal 8'\nPositionX=120\nPositionY=80\n\
+ImageOn=.\\ConsoleImages\\StopOn.png\nImageOff=.\\ConsoleImages\\StopOff.png\n\
+[Stop002]\nName=Hidden\nDisplayed=N\nPositionX=200\nPositionY=80\n\
+[Enclosure001]\nName=Swell\nPositionX=525\nPositionY=429\nBitmapCount=2\n\
+Bitmap001=./ConsoleImages/Swell-0.png\nBitmap002=./ConsoleImages/Swell-1.png\n";
+        let org = parse_odf_text(odf).unwrap();
+        let panel = org.panel.expect("expected photographic console panel");
+        assert_eq!(panel.width, 960);
+        assert_eq!(panel.height, 580);
+        assert_eq!(panel.images.len(), 1);
+        assert_eq!(panel.images[0].path, ".\\ConsoleImages\\Background.png");
+        assert_eq!(panel.controls.len(), 2);
+        assert_eq!(panel.controls[0].kind, PanelControlKind::Stop);
+        assert_eq!(panel.controls[0].x, Some(120));
+        assert_eq!(
+            panel.controls[0].image_on.as_deref(),
+            Some(".\\ConsoleImages\\StopOn.png")
+        );
+        assert_eq!(panel.controls[1].kind, PanelControlKind::Enclosure);
+        assert_eq!(panel.controls[1].bitmaps.len(), 2);
     }
 }
