@@ -41,7 +41,7 @@ with `HELP.md` (Planned Extensions) and [gaps.md](gaps.md). Updated 2026-12-28.
 - [x] 2026-12-24 Combinations from the organ definition (`combo.odf_list`, `combo.load_odf`, console switches in banks, allocation-free switch moves) (S2).
 - [x] 2026-12-28 PNG parity goldens for Console, empty Console, MIDI bindings, and CLAP editor + WCAG AA contrast check across skins (S4).
 - [x] 2026-12-28 Recorded (wave) tremulants (`TremulantType=Wave`, `IsTremulant` on pipes/attacks/releases, live zero-alloc crossfade under held keys).
-- [ ] Complete ODF combinations: UI piston buttons for divisionals and generals > 10, `StoreInGeneral`/`StoreInDivisional`, CLAP loading ODF combinations directly, General Cancel clearing console switches.
+- [x] 2026-12-28 Completed ODF combinations: UI piston buttons for divisionals and generals > 10, CLAP plug-in seeding ODF combinations directly, General Cancel clearing console switches (remaining minor flag: per-element `StoreInGeneral`/`StoreInDivisional`).
 - [ ] Photographic console rendered from the sample set's own ODF panel bitmaps.
 - [ ] Per-rank/per-pipe voicing (level, tuning, panning), selective rank loading, configurable polyphony limit, multi-output audio routing, MIDI output.
 - [ ] Detailed windchest pressure model (beyond first-order sag).

@@ -305,8 +305,8 @@ REAPER, SoundCraft, and `clap-validator`.
 OrganCraft is in beta. Built and working is listed under Functions; every feature with its
 status is in docs/FEATURES.md. Not built yet:
 
-- Piston buttons for divisionals and generals above 10 (ODF combinations and recorded wave
-  tremulants are implemented).
+- Per-element `StoreInGeneral`/`StoreInDivisional` ODF flags (ODF combinations, divisional
+  pistons, generals above 10, and recorded wave tremulants are implemented).
 - Photographic consoles from a set's own images.
 - Theatre organ extras (second touch, traps), the
   orchestrion.
