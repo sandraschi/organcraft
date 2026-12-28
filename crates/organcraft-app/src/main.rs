@@ -649,6 +649,7 @@ impl OrganCraftApp {
                 setter_active,
                 generals_set,
                 general_names: self.session.odf_general_names(),
+                divisionals_set: self.session.divisional_slots(),
                 stepper_index,
                 stepper_count,
                 can_undo,
@@ -1249,6 +1250,20 @@ impl OrganCraftApp {
                         self.setter_active = false;
                     } else {
                         self.exec("combo.recall", &json!({ "kind": "general", "slot": slot }));
+                    }
+                }
+                Act::DivisionalPiston(manual, slot) => {
+                    if self.setter_active {
+                        self.exec(
+                            "combo.store",
+                            &json!({ "kind": "divisional", "manual": manual, "slot": slot }),
+                        );
+                        self.setter_active = false;
+                    } else {
+                        self.exec(
+                            "combo.recall",
+                            &json!({ "kind": "divisional", "manual": manual, "slot": slot }),
+                        );
                     }
                 }
                 Act::GeneralCancel => {

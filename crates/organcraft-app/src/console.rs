@@ -18,6 +18,8 @@ pub(crate) struct Snapshot {
     pub generals_set: Vec<usize>,
     /// Slots still holding a general of the organ definition, with its name there.
     pub general_names: std::collections::BTreeMap<usize, String>,
+    /// Filled divisional piston slots (0-based) per manual index.
+    pub divisionals_set: std::collections::BTreeMap<usize, Vec<usize>>,
     pub stepper_index: usize,
     pub stepper_count: usize,
     pub can_undo: bool,
@@ -58,6 +60,7 @@ pub(crate) enum Act {
     Load(PathBuf),
     ToggleSetter,
     GeneralPiston(usize),
+    DivisionalPiston(usize, usize),
     GeneralCancel,
     StepperPrev,
     StepperNext,
@@ -648,7 +651,14 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
             acts.push(Act::GeneralCancel);
         }
         ui.separator();
-        for slot in 0..10usize {
+        let general_count = snap
+            .generals_set
+            .iter()
+            .copied()
+            .max()
+            .map_or(10, |m| (m + 1).max(10))
+            .min(64);
+        for slot in 0..general_count {
             let filled = snap.generals_set.contains(&slot);
             let label = if filled {
                 format!("G{}*", slot + 1)
@@ -714,6 +724,34 @@ fn piston_rail(ui: &mut egui::Ui, skin: &Skin, snap: &Snapshot, acts: &mut Vec<A
             acts.push(Act::Redo);
         }
     });
+    if !snap.divisionals_set.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                egui::RichText::new("DIVISIONALS")
+                    .color(skin.accent)
+                    .size(12.0)
+                    .strong(),
+            );
+            for (&manual, slots) in &snap.divisionals_set {
+                let mname = snap.manuals.get(manual).map_or("Manual", |m| m.0.as_str());
+                ui.label(egui::RichText::new(mname).color(skin.muted).size(12.0));
+                for &slot in slots {
+                    let label = format!("{mname} D{}*", slot + 1);
+                    if ui
+                        .button(label)
+                        .on_hover_text(if snap.setter_active {
+                            format!("Store {mname} registration in Divisional {}", slot + 1)
+                        } else {
+                            format!("Recall {mname} Divisional {}", slot + 1)
+                        })
+                        .clicked()
+                    {
+                        acts.push(Act::DivisionalPiston(manual, slot));
+                    }
+                }
+            }
+        });
+    }
 }
 
 /// Compact Tuning, Church Reverb preset, and Tonewheel (drawbars + rotary speaker) bar.

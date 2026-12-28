@@ -2716,9 +2716,12 @@ impl Console {
         }
     }
 
-    /// Clear every stop, coupler, and tremulant (General Cancel).
+    /// Clear every stop, coupler, tremulant, and free console switch (General Cancel).
     pub fn general_cancel(&self) {
-        self.apply_registration(&crate::combinations::Registration::default());
+        self.apply_registration(&crate::combinations::Registration {
+            switches: Some(Vec::new()),
+            ..crate::combinations::Registration::default()
+        });
     }
 
     /// How often what a console view shows has changed (lock-free): redraw from a copy until it
@@ -3278,6 +3281,32 @@ Pipe001AttackCount=1\nPipe001Attack001=trem.wav\nPipe001Attack001IsTremulant=1\n
             "expected ~440 Hz after turning wave tremulant off, got {f_back}"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn general_cancel_clears_free_console_switches() {
+        let dir = std::env::temp_dir().join(format!("organcraft-gc-sw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let odf = "[Organ]\nChurchName=GC Switch Test\nNumberOfManuals=1\nNumberOfSwitches=1\n\
+[Manual001]\nName=Great\nNumberOfLogicalKeys=1\nFirstAccessibleKeyMIDINoteNumber=60\n\
+NumberOfStops=1\nStop001=001\n\
+[Stop001]\nName=Principal 8\nNumberOfLogicalPipes=1\nPipe001=DUMMY\n\
+[Switch001]\nName=Free Switch\nDefaultToEngaged=N\n";
+        let path = dir.join("gc.organ");
+        std::fs::write(&path, odf).unwrap();
+        let (console, _r) = Console::headless(44_100);
+        console.load(&path).unwrap();
+        console.set_stop(0, true);
+        console.set_switch(0, true);
+        assert!(console.switches()[0].1);
+        console.general_cancel();
+        assert!(!console.stops()[0].2);
+        assert!(
+            !console.switches()[0].1,
+            "general_cancel must clear free console switches"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

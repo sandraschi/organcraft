@@ -899,6 +899,24 @@ impl Session {
             .collect()
     }
 
+    /// Filled divisional slots (0-based) per manual index.
+    pub fn divisional_slots(&self) -> std::collections::BTreeMap<usize, Vec<usize>> {
+        let Some(bank) = &self.combos else {
+            return Default::default();
+        };
+        bank.divisionals
+            .iter()
+            .filter_map(|(&manual, slots)| {
+                let filled: Vec<usize> = slots
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, s)| s.is_some().then_some(i))
+                    .collect();
+                (!filled.is_empty()).then_some((manual, filled))
+            })
+            .collect()
+    }
+
     /// Whether the loaded organ's definition ships a general or divisional that turns
     /// something on.
     pub fn has_odf_combinations(&self) -> bool {

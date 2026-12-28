@@ -224,10 +224,15 @@ impl ClapOrganEngine {
                 self.console.set_stop(i, true);
             }
         }
-        self.combos = Some(CombinationBank::load_or_new(
-            &CombinationBank::default_path(&name),
-            &name,
-        ));
+        let bank_path = CombinationBank::default_path(&name);
+        let mut bank = CombinationBank::load_or_new(&bank_path, &name);
+        if !bank_path.try_exists().unwrap_or(true) {
+            let odf = self.console.odf_bank();
+            if !odf.is_empty() {
+                bank.replace_from_odf(&odf);
+            }
+        }
+        self.combos = Some(bank);
         self.capture_registration();
         self.apply_state();
     }

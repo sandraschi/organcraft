@@ -101,6 +101,30 @@ fn a_general_from_the_organ_definition_says_its_name_on_hover() {
 }
 
 #[test]
+fn generals_above_ten_and_divisional_pistons_emit_actions() {
+    let mut snap = demo();
+    snap.generals_set = vec![0, 11];
+    snap.divisionals_set.insert(1, vec![0, 2]);
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1500.0, 900.0))
+        .build_ui_state(
+            move |ui, acts: &mut Vec<Act>| {
+                console(ui, &SKINS[0], &snap, acts);
+            },
+            Vec::new(),
+        );
+    h.run();
+    h.get_by_label("G12*").click();
+    h.run();
+    h.get_by_label("Great D1*").click();
+    h.run();
+    assert_eq!(
+        h.state(),
+        &vec![Act::GeneralPiston(11), Act::DivisionalPiston(1, 0)]
+    );
+}
+
+#[test]
 fn restoring_the_organs_combinations_asks_first() {
     let mut h = app_harness();
     h.state_mut().dialog = Some(Dialog::RestoreCombinations);
