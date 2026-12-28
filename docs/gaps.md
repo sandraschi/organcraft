@@ -40,7 +40,7 @@ Milan Digital Audio LLC; OrganCraft is not affiliated with either project.
 | MIDI output (drive lights, other instruments) | MIDI send events | MIDI output | None |
 | The set's own console panels and images | Panels from the organ definition | The set's console screens, several monitors | Drawn console; a photographic console is Planned (Tier 5) |
 | Combinations stored in the organ definition | Read from the ODF | The set's combination system | Generals and divisionals are read from the ODF into OrganCraft's bank (2026-12-24); divisionals have no buttons in the window, and the plug-in uses them only once the app or CLI has made the bank |
-| Recorded (wave) tremulants | Wave tremulants | Yes | Synthesised tremulant; wave tremulants Planned (Tier 5) |
+| Recorded (wave) tremulants | Wave tremulants | Yes | Implemented (2026-12-28): `TremulantType=Wave`, `IsTremulant` on pipes/attacks/releases, live crossfade under held keys; `Synth` tremulants use OrganCraft's LFO |
 | Wind model | Basic | Detailed wind supply model | First order (Partial) |
 | ASIO, JACK | JACK on Linux; WDM/KS and WASAPI on Windows | ASIO | The system's default shared device (cpal) |
 | Packaged for Linux and macOS | AppImage, Debian packages, macOS builds | Windows and macOS installers | Windows tested; macOS and Linux binaries from 0.4.0, packaging in progress (beta checklist) |
@@ -64,7 +64,7 @@ what the window can do that the catalog cannot, and for wrong MCP annotations.
 
 | Gap | Status in FEATURES |
 |---|---|
-| Recorded wave tremulants | Planned (synthesised tremulant is Partial) |
+| Recorded wave tremulants | Done 2026-12-28: ODF parses `TremulantType=Wave` vs `Synth` and `IsTremulant` (`-1`/`0`/`1`) on pipes, alternative attacks, and releases; `organcraft-core` loads untremmed and tremmed variants, skips the synthesised LFO for `Wave` tremulants, and crossfades held notes allocation-free when a wave tremulant is toggled. Tested with synthetic WAV/ODF tests, not yet on a real commercial/free wave-tremulant sample set by ear. |
 | Combinations defined in the ODF | Partly done 2026-12-24. An organ without a bank file gets one filled from the definition's generals and divisionals; `combo.load_odf` (Registration menu, after a question and a backup) restores them; `combo.odf_list` lists them. A recall sets what the combination lists and leaves the rest. Not done: piston buttons for divisionals and for generals above 10; the plug-in does not read them itself; `StoreInGeneral` / `StoreInDivisional` are not read; General Cancel does not clear console switches. Tested with test definitions and a headless console, and the parser once on the Bureå set, whose ten generals are all placeholders that turn nothing on. Not tried: a real set with a drawn general, or by ear. |
 | Photographic console from the set's images | Planned |
 | One expression pedal per swell box | Done 2026-12-14: the MIDI page has a Learn button for every swell box of the loaded organ, named as in the set (the engine had per-box bindings already; the page offered only two fixed buttons). |
