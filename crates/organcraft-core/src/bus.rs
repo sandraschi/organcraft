@@ -777,6 +777,10 @@ pub struct Session {
     odf_combos: crate::combinations::OdfBank,
     /// Folder of the bank files (tests); None: `CombinationBank::default_path`.
     combos_dir: Option<PathBuf>,
+    /// Folder of per-organ voicing JSON files (tests); None: `%LOCALAPPDATA%\organcraft\voicing`.
+    voicing_dir: Option<PathBuf>,
+    /// Organ id of the currently loaded organ (for saving per-organ voicing).
+    voicing_organ_id: Option<String>,
     /// Registration undo/redo history for the loaded organ.
     undo: crate::combinations::UndoStack,
 }
@@ -863,6 +867,79 @@ impl Session {
     pub fn with_combinations_dir(mut self, dir: PathBuf) -> Self {
         self.combos_dir = Some(dir);
         self
+    }
+
+    /// Keep per-organ voicing files in `dir` (tests).
+    pub fn with_voicing_dir(mut self, dir: PathBuf) -> Self {
+        self.voicing_dir = Some(dir);
+        self
+    }
+
+    fn voicing_path(&self, organ_id: &str) -> PathBuf {
+        let slug: String = organ_id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let file = format!("{}.json", if slug.is_empty() { "organ" } else { &slug });
+        match &self.voicing_dir {
+            Some(dir) => dir.join(file),
+            None => std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("organcraft")
+                .join("voicing")
+                .join(file),
+        }
+    }
+
+    fn load_voicing(&mut self, organ_id: &str) {
+        self.voicing_organ_id = Some(organ_id.to_owned());
+        let path = self.voicing_path(organ_id);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return;
+        };
+        let Ok(saved) = serde_json::from_str::<
+            std::collections::BTreeMap<String, crate::engine::StopVoicingParams>,
+        >(&text) else {
+            return;
+        };
+        let Some(e) = &self.engine else {
+            return;
+        };
+        for (i, group, _, _) in e.voicing_list() {
+            if let Some(v) = saved.get(&group) {
+                e.set_stop_voicing(i, Some(v.gain_db), Some(v.tuning_cents), Some(v.pan));
+            }
+        }
+    }
+
+    fn save_voicing(&self) {
+        let (Some(organ_id), Some(e)) = (&self.voicing_organ_id, &self.engine) else {
+            return;
+        };
+        let map: std::collections::BTreeMap<String, crate::engine::StopVoicingParams> = e
+            .voicing_list()
+            .into_iter()
+            .filter(|(_, _, _, v)| !v.is_neutral())
+            .map(|(_, group, _, v)| (group, v))
+            .collect();
+        let path = self.voicing_path(organ_id);
+        if map.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&map) {
+            let _ = std::fs::write(&path, json);
+        }
     }
 
     fn combos_path(&self, organ_id: &str) -> PathBuf {
@@ -1327,6 +1404,7 @@ impl Session {
         report
             .problems
             .extend(self.load_combinations(&organ_id, odf));
+        self.load_voicing(&organ_id);
         self.last_load = Some((path, report.clone()));
         Ok(report)
     }
@@ -1435,6 +1513,7 @@ impl Session {
                 report
                     .problems
                     .extend(self.load_combinations(&organ_id, odf));
+                self.load_voicing(&organ_id);
                 let e = self.organ()?;
                 let out = json!({ "loaded": &report, "console": console(e), "status": e.status() });
                 self.last_load = Some((path, report));
@@ -2118,6 +2197,7 @@ impl Session {
                 let updated = e
                     .set_stop_voicing(i, gain_db, tuning_cents, pan)
                     .ok_or_else(|| bad("stop index out of range"))?;
+                self.save_voicing();
                 Ok(json!({
                     "index": i,
                     "gain_db": updated.gain_db,
@@ -2132,6 +2212,7 @@ impl Session {
                     Some(_) => Some(p_index(p, "index", e.stops().len(), "stop")?),
                 };
                 e.reset_stop_voicing(idx);
+                self.save_voicing();
                 Ok(json!({ "reset": idx.map_or_else(|| json!("all"), |i| json!(i)) }))
             }
             "capture.inputs" => Ok(serde_json::to_value(recorder::inputs()?)?),

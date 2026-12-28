@@ -338,9 +338,90 @@ pub(crate) fn organ_page(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin
                     ui.add_space(4.0);
                 }
             }
+            voicing_section(ui, app, skin);
             ui.add_space(Vec2::splat(12.0).y);
         });
     app.organ_page.selected = selected;
+}
+
+fn voicing_section(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
+    let list = app
+        .session
+        .engine()
+        .map(|e| e.voicing_list())
+        .unwrap_or_default();
+    if list.is_empty() {
+        return;
+    }
+    ui.add_space(12.0);
+    egui::CollapsingHeader::new(
+        RichText::new("Voicing (per stop)")
+            .size(18.0)
+            .color(skin.accent),
+    )
+    .default_open(false)
+    .show(ui, |ui| {
+        ui.horizontal(|ui| {
+            note(
+                ui,
+                skin,
+                "Live gain (dB), fine tuning (cents), and stereo pan per stop. Saved automatically per organ.",
+            );
+            if ui.button("Reset all").clicked() {
+                app.exec("voicing.reset", &serde_json::json!({}));
+            }
+        });
+        ui.add_space(6.0);
+        egui::Grid::new("organ-voicing-grid")
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                for h in ["Stop", "Gain (dB)", "Tuning (ct)", "Pan", ""] {
+                    ui.label(RichText::new(h).color(skin.accent));
+                }
+                ui.end_row();
+                for (idx, _group, label, v) in list {
+                    ui.label(RichText::new(&label).color(skin.text));
+                    let mut g = v.gain_db;
+                    let mut t = v.tuning_cents;
+                    let mut p = v.pan;
+                    let g_ch = ui
+                        .add(
+                            egui::DragValue::new(&mut g)
+                                .range(-24.0..=12.0)
+                                .speed(0.2)
+                                .suffix(" dB"),
+                        )
+                        .changed();
+                    let t_ch = ui
+                        .add(
+                            egui::DragValue::new(&mut t)
+                                .range(-100.0..=100.0)
+                                .speed(0.5)
+                                .suffix(" ct"),
+                        )
+                        .changed();
+                    let p_ch = ui
+                        .add(egui::DragValue::new(&mut p).range(-1.0..=1.0).speed(0.02))
+                        .changed();
+                    if g_ch || t_ch || p_ch {
+                        app.exec(
+                            "voicing.set",
+                            &serde_json::json!({
+                                "index": idx,
+                                "gain_db": f64::from(g),
+                                "tuning_cents": f64::from(t),
+                                "pan": f64::from(p),
+                            }),
+                        );
+                    }
+                    if ui.add_enabled(!v.is_neutral(), egui::Button::new("Reset")).clicked() {
+                        app.exec("voicing.reset", &serde_json::json!({ "index": idx }));
+                    }
+                    ui.end_row();
+                }
+            });
+    });
 }
 
 #[cfg(test)]

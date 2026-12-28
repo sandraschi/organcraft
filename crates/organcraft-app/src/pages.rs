@@ -581,6 +581,22 @@ fn audio(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         }
     });
     ui.add_space(4.0);
+    let current_cap = app.session.engine().map_or(2048, |e| e.max_voices());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Polyphony cap").color(skin.muted));
+        for cap in [128usize, 256, 512, 1024, 2048] {
+            if ui
+                .selectable_label(current_cap == cap, format!("{cap} voices"))
+                .clicked()
+            {
+                app.exec(
+                    "engine.polyphony",
+                    &serde_json::json!({ "max_voices": cap }),
+                );
+            }
+        }
+    });
+    ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Output device").color(skin.muted));
         for dev in organcraft_core::engine::Engine::audio_devices() {

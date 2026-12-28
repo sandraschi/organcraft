@@ -9,6 +9,7 @@ OS user data directory on Linux/macOS) and honours a small set of environment va
 |---|---|
 | `%LOCALAPPDATA%\organcraft\ui.json` | Window preferences: skin, font zoom, last organ, extra library folders, onboarding/welcome flags, audio device choice. Every field has a default so older files load cleanly. |
 | `%LOCALAPPDATA%\organcraft\combinations\<organ>.json` | Saved general, divisional, and stepper combination banks per organ (including console switches). |
+| `%LOCALAPPDATA%\organcraft\voicing\<organ>.json` | Saved per-stop live voicing overrides (`gain_db`, `tuning_cents`, `pan`) per organ. |
 | `%LOCALAPPDATA%\organcraft\midi_map.json` | Learned MIDI CC bindings (per swell box, reverb, stops, couplers, tremulants, General Cancel). |
 | `%LOCALAPPDATA%\organcraft\midi_inputs.json` | Per-input MIDI channel routing saved by device name. |
 | `%LOCALAPPDATA%\organcraft\midi\index.json` | Imported MIDI library index and licence notes. |
