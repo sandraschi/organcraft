@@ -731,4 +731,88 @@ mod tests {
             organcraft_core::arrange::Preset::ALL.len() + 1
         );
     }
+
+    #[cfg(windows)]
+    fn golden_wgpu_setup() -> egui_wgpu::WgpuSetup {
+        use egui_wgpu::{wgpu, WgpuSetup, WgpuSetupCreateNew};
+        use std::sync::Arc;
+        let mut setup = WgpuSetupCreateNew::without_display_handle();
+        setup
+            .instance_descriptor
+            .backends
+            .remove(wgpu::Backends::BROWSER_WEBGPU);
+        setup.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
+            let mut list: Vec<_> = adapters.iter().collect();
+            list.sort_by_key(|a| {
+                let info = a.get_info();
+                let dev = match info.device_type {
+                    wgpu::DeviceType::DiscreteGpu => 0,
+                    wgpu::DeviceType::IntegratedGpu => 1,
+                    wgpu::DeviceType::Cpu => 2,
+                    _ => 3,
+                };
+                let backend = match info.backend {
+                    wgpu::Backend::Vulkan => 0,
+                    wgpu::Backend::Metal => 1,
+                    wgpu::Backend::Dx12 => 2,
+                    _ => 3,
+                };
+                (dev, backend)
+            });
+            list.first()
+                .map(|a| (*a).clone())
+                .ok_or_else(|| "No wgpu adapter found".to_owned())
+        }));
+        WgpuSetup::CreateNew(setup)
+    }
+
+    /// PNG golden snapshots of the plug-in editor (tonewheel view and synthetic organ view).
+    /// Pixels are compared on Windows only (GPU/OS font rendering differs across platforms).
+    #[test]
+    fn editor_png_goldens() {
+        #[cfg(windows)]
+        let mut results = egui_kittest::SnapshotResults::new();
+        let cases: [(&str, View); 2] = [
+            ("editor_tonewheel_dark", View::defaults()),
+            (
+                "editor_organ_dark",
+                View {
+                    organ_name: Some("Test Chapel".into()),
+                    manuals: vec![
+                        ("Pedal".into(), true, 36, 30),
+                        ("Great".into(), false, 36, 56),
+                    ],
+                    stops: vec![
+                        ("Subbas 16'".into(), 0, false),
+                        ("Principal 8'".into(), 1, true),
+                    ],
+                    couplers: vec![("Great to Pedal".into(), false)],
+                    tremulants: vec![("Tremulant".into(), false)],
+                    ..View::defaults()
+                },
+            ),
+        ];
+        for (name, view) in cases {
+            let mut st = EditorUi::default();
+            let builder = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(1040.0, 680.0))
+                .with_pixels_per_point(1.0);
+            #[cfg(windows)]
+            let builder = builder.wgpu_setup(golden_wgpu_setup());
+            let mut h = builder.build_ui(move |ui| {
+                let _ = show(ui, &view, &mut st);
+            });
+            h.run();
+            #[cfg(windows)]
+            results.add(h.try_snapshot(name));
+            #[cfg(not(windows))]
+            let _ = name;
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            results.into_result().map_err(|e| e.to_string()),
+            Ok(()),
+            "editor PNG golden mismatch"
+        );
+    }
 }
