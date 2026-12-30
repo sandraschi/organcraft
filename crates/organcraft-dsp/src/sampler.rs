@@ -215,7 +215,7 @@ pub const GROUPS: usize = 16;
 /// Maximum number of stereo output channel pairs for multi-output routing (up to 8 channels).
 pub const MAX_OUTPUT_PAIRS: usize = 4;
 /// Maximum number of stops with live per-stop voicing overrides (fixed-size, zero allocation).
-pub const MAX_VOICING_STOPS: usize = 256;
+pub const MAX_VOICING_STOPS: usize = 1024;
 
 /// Live per-stop voicing multipliers (level, fine tuning, stereo balance pan, high-shelf brightness).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -337,6 +337,8 @@ pub struct Sampler {
     wind_vel: [f32; GROUPS],
     /// Wind supply flexibility (`0.0` = steady modern blower / off, `1.0` = lively Baroque bellows).
     wind_depth: f32,
+    /// Held pipes per group that other samplers play from the same wind supply.
+    wind_elsewhere: [f32; GROUPS],
     /// Stereo output pair (`0..MAX_OUTPUT_PAIRS`) assigned to each windchest group.
     group_bus: [u8; GROUPS],
     global_pitch_mult: f64,
@@ -371,6 +373,7 @@ impl Sampler {
             wind_pressure: [1.0; GROUPS],
             wind_vel: [0.0; GROUPS],
             wind_depth: 0.0,
+            wind_elsewhere: [0.0; GROUPS],
             group_bus: [0; GROUPS],
             global_pitch_mult: 1.0,
             pitch_class_mult: [1.0; 12],
@@ -405,6 +408,30 @@ impl Sampler {
             self.wind_pressure = [1.0; GROUPS];
             self.wind_vel = [0.0; GROUPS];
         }
+    }
+
+    /// Held pipes per windchest group: what this sampler draws from the wind supply.
+    pub fn wind_load(&self) -> [f32; GROUPS] {
+        let mut load = [0.0f32; GROUPS];
+        for v in &self.voices {
+            if let Some(s) = v.sample.as_deref() {
+                if !v.released {
+                    load[usize::from(s.group).min(GROUPS - 1)] += 1.0;
+                }
+            }
+        }
+        load
+    }
+
+    /// Current wind supply flexibility (see [`Sampler::set_wind_depth`]).
+    pub const fn wind_depth(&self) -> f32 {
+        self.wind_depth
+    }
+
+    /// Held pipes per group that other samplers play from the same wind supply. Samplers that
+    /// share the voices of one organ need this before each block, or each sags for itself.
+    pub fn set_wind_elsewhere(&mut self, load: [f32; GROUPS]) {
+        self.wind_elsewhere = load;
     }
 
     /// Assign a windchest group (`0..GROUPS`) to a stereo output pair (`0..MAX_OUTPUT_PAIRS`).
@@ -555,17 +582,11 @@ impl Sampler {
         let frames = (buses[0].len() / 2).max(1) as f32;
         let block_s = frames / self.sample_rate;
         let (encl_coef, trem_coef) = (1.0 - (-block_s / 0.03).exp(), 1.0 - (-block_s / 0.25).exp());
-        let mut wind_demand = [0.0f32; GROUPS];
-        if self.wind_depth > 0.0 {
-            for v in &self.voices {
-                if let Some(s) = v.sample.as_deref() {
-                    if !v.released {
-                        let grp = usize::from(s.group).min(GROUPS - 1);
-                        wind_demand[grp] += 1.0;
-                    }
-                }
-            }
-        }
+        let wind_demand = if self.wind_depth > 0.0 {
+            self.wind_load()
+        } else {
+            [0.0; GROUPS]
+        };
         let start = self.group_gain;
         for g in 0..GROUPS {
             self.encl_now[g] += (self.encl_target[g] - self.encl_now[g]) * encl_coef;
@@ -579,7 +600,11 @@ impl Sampler {
                 + f64::from(self.trem_depth_now[g]) * 0.012 * f64::from(self.trem_phase[g].sin());
             if self.wind_depth > 0.0 {
                 // 2nd-order damped bellows + regulator spring-mass model (~1.8 Hz natural bounce).
-                let target = (1.0 - wind_demand[g] * 0.010 * self.wind_depth).max(0.75);
+                // The first pipes cost 1 % each at full depth; a tutti levels off at 25 % (half
+                // of that at half depth) instead of every registration ending at the same limit.
+                let pipes = wind_demand[g] + self.wind_elsewhere[g];
+                let sag = 0.010 * pipes / (1.0 + (pipes / 25.0).powi(4)).sqrt().sqrt();
+                let target = 1.0 - sag * self.wind_depth;
                 let dt = block_s.min(0.02);
                 let accel = 140.0 * (target - self.wind_pressure[g]) - 14.0 * self.wind_vel[g];
                 self.wind_vel[g] += accel * dt;

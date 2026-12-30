@@ -336,8 +336,54 @@ fn load_cancelled() -> CoreError {
     ))
 }
 
-/// Path to the persisted selective-rank-loading exclusion list for `organ_id`.
-pub fn rank_load_path(organ_id: &str) -> PathBuf {
+/// Voicing overrides by stop group name (`Stop003`); neutral stops are left out.
+pub type VoicingMap = std::collections::BTreeMap<String, StopVoicingParams>;
+
+/// The sound system. Use this instead of cpal's own `default_host`.
+///
+/// On Windows cpal keeps one device list for the whole program, made by the first thread that
+/// asks. Windows takes it away when that thread ends and no other one uses the sound system: the
+/// next question then ends the program. So the first question comes from a thread that stays.
+pub fn sound_host() -> cpal::Host {
+    static KEEPER: std::sync::Once = std::sync::Once::new();
+    KEEPER.call_once(|| {
+        let (ready, wait) = std::sync::mpsc::channel();
+        let keeper = std::thread::Builder::new()
+            .name("sound-system".into())
+            .spawn(move || {
+                let _ = cpal::default_host().default_output_device();
+                let _ = ready.send(());
+                loop {
+                    std::thread::park();
+                }
+            });
+        if keeper.is_ok() {
+            let _ = wait.recv();
+        }
+    });
+    cpal::default_host()
+}
+
+/// The name an organ's saved files go by: its church name, or its path when it has none.
+pub fn organ_id(path: &Path, church_name: &str) -> String {
+    if church_name.is_empty() {
+        path.display().to_string()
+    } else {
+        church_name.to_owned()
+    }
+}
+
+/// `%LOCALAPPDATA%\organcraft\<name>`.
+pub(crate) fn data_folder(name: &str) -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("organcraft")
+        .join(name)
+}
+
+/// The file in `dir` that belongs to the organ `organ_id`.
+pub(crate) fn per_organ_file(dir: &Path, organ_id: &str) -> PathBuf {
     let slug: String = organ_id
         .chars()
         .map(|c| {
@@ -348,13 +394,47 @@ pub fn rank_load_path(organ_id: &str) -> PathBuf {
             }
         })
         .collect();
-    let file = format!("{}.json", if slug.is_empty() { "organ" } else { &slug });
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("organcraft")
-        .join("rank_load")
-        .join(file)
+    dir.join(format!(
+        "{}.json",
+        if slug.is_empty() { "organ" } else { &slug }
+    ))
+}
+
+/// The voicing saved in `file`; empty when there is no such file.
+pub(crate) fn read_voicing(file: &Path) -> Result<VoicingMap, CoreError> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(VoicingMap::new()),
+        Err(e) => return Err(e.into()),
+    };
+    serde_json::from_str(&text).map_err(|e| {
+        CoreError::BadParams(format!(
+            "the saved voicing in {} cannot be read ({e}); the stops sound as recorded",
+            file.display()
+        ))
+    })
+}
+
+/// Save `voicing` to `file`; without any the file goes away.
+pub(crate) fn write_voicing(file: &Path, voicing: &VoicingMap) -> std::io::Result<()> {
+    if voicing.is_empty() {
+        return match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(
+        file,
+        serde_json::to_string_pretty(voicing).map_err(std::io::Error::other)?,
+    )
+}
+
+/// Path to the persisted selective-rank-loading exclusion list for `organ_id`.
+pub fn rank_load_path(organ_id: &str) -> PathBuf {
+    per_organ_file(&data_folder("rank_load"), organ_id)
 }
 
 /// Read the persisted set of excluded stop group names (e.g. `Stop003`) for `organ_id`.
@@ -405,14 +485,7 @@ pub fn load_organ_excluding(
     let started = Instant::now();
     let mut source = crate::source::OrganSource::open(path)?;
     let def = source.definition()?;
-    let organ_id = if def.church_name.is_empty() {
-        path.file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("organ")
-            .to_owned()
-    } else {
-        def.church_name.clone()
-    };
+    let organ_id = organ_id(path, &def.church_name);
     let persisted_excluded;
     let excluded = match explicit_excluded {
         Some(set) => set,
@@ -1760,7 +1833,6 @@ pub struct Console {
     shared: Arc<Shared>,
     sample_rate: u32,
     midi_out: Arc<Mutex<crate::midi_out::MidiOutFeedback>>,
-    midi_out_connected: Arc<AtomicBool>,
 }
 
 /// The app's engine: a [`Console`] playing through the system audio device, with MIDI inputs.
@@ -1785,6 +1857,42 @@ impl std::ops::Deref for Engine {
 
 fn lock(c: &Mutex<Control>) -> std::sync::MutexGuard<'_, Control> {
     c.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_out(
+    out: &Mutex<crate::midi_out::MidiOutFeedback>,
+) -> std::sync::MutexGuard<'_, crate::midi_out::MidiOutFeedback> {
+    out.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What a console with lamps should show: one message per stop, coupler, tremulant, free switch
+/// and swell box that has a number in the MIDI plan.
+fn lamps(control: &Mutex<Control>, ch: u8) -> Vec<[u8; 3]> {
+    use crate::midi_out as m;
+    let c = lock(control);
+    let Some(org) = &c.organ else {
+        return Vec::new();
+    };
+    let on = |list: &[bool], i: usize| list.get(i).copied().unwrap_or(false);
+    let mut all: Vec<Option<[u8; 3]>> = Vec::new();
+    all.extend((0..org.stops.len()).map(|i| m::encode_stop(ch, i, c.stop_drawn(i))));
+    all.extend((0..c.couplers_on.len()).map(|i| m::encode_coupler(ch, i, on(&c.couplers_on, i))));
+    all.extend(
+        (0..c.tremulants_on.len()).map(|i| m::encode_tremulant(ch, i, on(&c.tremulants_on, i))),
+    );
+    all.extend(
+        (0..c.switches_on.len())
+            .filter(|i| !c.own_switch.contains(&Some(*i)))
+            .map(|i| m::encode_switch(ch, i, on(&c.switches_on, i))),
+    );
+    all.extend(
+        c.enclosure_values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| m::encode_enclosure(ch, i, *v)),
+    );
+    all.into_iter().flatten().collect()
 }
 
 fn panic_control(control: &Mutex<Control>) {
@@ -1837,7 +1945,7 @@ pub struct AudioDeviceInfo {
 impl Engine {
     /// List all available system audio output devices.
     pub fn audio_devices() -> Vec<AudioDeviceInfo> {
-        let host = cpal::default_host();
+        let host = sound_host();
         let default_name = host.default_output_device().and_then(|d| d.name().ok());
         let Ok(devices) = host.output_devices() else {
             return Vec::new();
@@ -1867,7 +1975,7 @@ impl Engine {
         device_name: Option<&str>,
         buffer_frames: Option<u32>,
     ) -> Result<Self, CoreError> {
-        let host = cpal::default_host();
+        let host = sound_host();
         let dev = match device_name {
             Some(want) if !want.trim().is_empty() => host
                 .output_devices()
@@ -2120,7 +2228,6 @@ impl Console {
                 shared,
                 sample_rate,
                 midi_out: Arc::new(Mutex::new(crate::midi_out::MidiOutFeedback::default())),
-                midi_out_connected: Arc::new(AtomicBool::new(false)),
             },
             renderer,
         )
@@ -2295,21 +2402,9 @@ impl Console {
             .collect()
     }
 
-    fn emit_midi_out(&self, bytes: &[u8]) {
-        if !self.midi_out_connected.load(Ordering::Relaxed) {
-            return;
-        }
-        if let Ok(mut out) = self.midi_out.lock() {
-            out.send(bytes);
-        }
-    }
-
     /// Current MIDI output feedback status: `(connected_port, channel_1_based, sent_count)`.
     pub fn midi_output_status(&self) -> (Option<String>, u8, u64) {
-        let out = self
-            .midi_out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let out = lock_out(&self.midi_out);
         (
             out.port_name().map(str::to_owned),
             out.channel() + 1,
@@ -2318,85 +2413,59 @@ impl Console {
     }
 
     /// Connect or disconnect the MIDI output feedback port (`channel_1_based` in `1..=16`).
-    /// When connecting with an organ loaded, immediately syncs the full console state.
+    /// The connected console shows the full state at once and then follows every change,
+    /// whether it comes from the window, a piston, a combination, an agent or a MIDI input.
     pub fn set_midi_output(
         &self,
         port_name: Option<&str>,
         channel_1_based: u8,
     ) -> Result<Option<String>, CoreError> {
         let ch = channel_1_based.saturating_sub(1).min(15);
-        let mut out = self
-            .midi_out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out = lock_out(&self.midi_out);
         match port_name.map(str::trim).filter(|s| !s.is_empty()) {
             None => {
                 out.disconnect();
                 out.set_channel(ch);
-                self.midi_out_connected.store(false, Ordering::Release);
                 Ok(None)
             }
             Some(name) => {
                 let resolved = out.connect(name, ch)?;
-                self.midi_out_connected.store(true, Ordering::Release);
                 drop(out);
-                self.sync_midi_output();
+                self.follow_with_lamps();
                 Ok(Some(resolved))
             }
         }
     }
 
-    /// Push the full current console state (stops, couplers, tremulants, switches, enclosures)
-    /// to the connected MIDI output port.
-    pub fn sync_midi_output(&self) {
-        if !self.midi_out_connected.load(Ordering::Relaxed) {
-            return;
-        }
-        let stops = self.stops();
-        let couplers = self.couplers();
-        let tremulants = self.tremulants();
-        let switches = self.panel_switches();
-        let enclosures = self.enclosures();
-        let mut out = self
-            .midi_out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let ch = out.channel();
-        for (i, (_, _, on)) in stops.iter().enumerate() {
-            if let Some(m) = crate::midi_out::encode_stop(ch, i, *on) {
-                out.send(&m);
-            }
-        }
-        for (i, (_, on)) in couplers.iter().enumerate() {
-            if let Some(m) = crate::midi_out::encode_coupler(ch, i, *on) {
-                out.send(&m);
-            }
-        }
-        for (i, (_, on)) in tremulants.iter().enumerate() {
-            if let Some(m) = crate::midi_out::encode_tremulant(ch, i, *on) {
-                out.send(&m);
-            }
-        }
-        for (i, _, on) in switches {
-            if let Some(m) = crate::midi_out::encode_switch(ch, i, on) {
-                out.send(&m);
-            }
-        }
-        for (i, (_, pos)) in enclosures.iter().enumerate() {
-            if let Some(m) = crate::midi_out::encode_enclosure(ch, i, *pos) {
-                out.send(&m);
-            }
-        }
+    /// Show the state on the connected console now, and keep it up to date from a thread of
+    /// its own until that port is disconnected: no change waits for MIDI, and none is missed.
+    pub(crate) fn follow_with_lamps(&self) {
+        let session = {
+            let mut out = lock_out(&self.midi_out);
+            let ch = out.channel();
+            out.show(&lamps(&self.control, ch));
+            out.session()
+        };
+        let control = Arc::downgrade(&self.control);
+        let out = Arc::downgrade(&self.midi_out);
+        let _ = std::thread::Builder::new()
+            .name("organcraft-lamps".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                let (Some(control), Some(out)) = (control.upgrade(), out.upgrade()) else {
+                    return;
+                };
+                let mut out = lock_out(&out);
+                if out.session() != session {
+                    return;
+                }
+                let ch = out.channel();
+                out.show(&lamps(&control, ch));
+            });
     }
 
     pub fn set_stop(&self, index: usize, on: bool) {
         lock(&self.control).stop(index, on);
-        if self.midi_out_connected.load(Ordering::Relaxed) {
-            let ch = self.midi_output_status().1.saturating_sub(1);
-            if let Some(m) = crate::midi_out::encode_stop(ch, index, on) {
-                self.emit_midi_out(&m);
-            }
-        }
     }
 
     pub fn set_all_stops(&self, on: bool) {
@@ -2491,22 +2560,10 @@ impl Console {
 
     pub fn set_coupler(&self, index: usize, on: bool) {
         lock(&self.control).coupler(index, on);
-        if self.midi_out_connected.load(Ordering::Relaxed) {
-            let ch = self.midi_output_status().1.saturating_sub(1);
-            if let Some(m) = crate::midi_out::encode_coupler(ch, index, on) {
-                self.emit_midi_out(&m);
-            }
-        }
     }
 
     pub fn set_tremulant(&self, index: usize, on: bool) {
         lock(&self.control).tremulant(index, on);
-        if self.midi_out_connected.load(Ordering::Relaxed) {
-            let ch = self.midi_output_status().1.saturating_sub(1);
-            if let Some(m) = crate::midi_out::encode_tremulant(ch, index, on) {
-                self.emit_midi_out(&m);
-            }
-        }
     }
 
     /// `(name, on)` for every `[SwitchNNN]` console switch of the loaded organ.
@@ -2552,22 +2609,10 @@ impl Console {
     /// Toggle one `[SwitchNNN]` console switch, updating any sounding stops that reference it.
     pub fn set_switch(&self, index: usize, on: bool) {
         lock(&self.control).switch(index, on);
-        if self.midi_out_connected.load(Ordering::Relaxed) {
-            let ch = self.midi_output_status().1.saturating_sub(1);
-            if let Some(m) = crate::midi_out::encode_switch(ch, index, on) {
-                self.emit_midi_out(&m);
-            }
-        }
     }
 
     pub fn set_enclosure(&self, index: usize, position: f32) {
         lock(&self.control).enclosure(index, position);
-        if self.midi_out_connected.load(Ordering::Relaxed) {
-            let ch = self.midi_output_status().1.saturating_sub(1);
-            if let Some(m) = crate::midi_out::encode_enclosure(ch, index, position) {
-                self.emit_midi_out(&m);
-            }
-        }
     }
 
     pub fn key(&self, manual: usize, note: u8, down: bool) {
@@ -2996,11 +3041,9 @@ impl Console {
             switches: Some(Vec::new()),
             ..crate::combinations::Registration::default()
         });
-        if self.midi_out_connected.load(Ordering::Relaxed) {
-            let ch = self.midi_output_status().1.saturating_sub(1);
-            let m = crate::midi_out::encode_general_cancel(ch);
-            self.emit_midi_out(&m);
-        }
+        let mut out = lock_out(&self.midi_out);
+        let ch = out.channel();
+        out.send(&crate::midi_out::encode_general_cancel(ch));
     }
 
     /// Return `(index, group, label, voicing)` for every stop of the loaded organ.
@@ -3050,6 +3093,40 @@ impl Console {
             voicing: updated.to_dsp(),
         });
         Some(updated)
+    }
+
+    /// The voicing that is not neutral, by stop group name.
+    pub fn voicing(&self) -> VoicingMap {
+        self.voicing_list()
+            .into_iter()
+            .filter(|(_, _, _, v)| !v.is_neutral())
+            .map(|(_, group, _, v)| (group, v))
+            .collect()
+    }
+
+    /// Apply saved voicing to the stops it names.
+    pub fn apply_voicing(&self, saved: &VoicingMap) {
+        for (i, group, _, _) in self.voicing_list() {
+            if let Some(v) = saved.get(&group) {
+                self.set_stop_voicing(
+                    i,
+                    Some(v.gain_db),
+                    Some(v.tuning_cents),
+                    Some(v.pan),
+                    Some(v.brightness_db),
+                );
+            }
+        }
+    }
+
+    /// Take over polyphony, wind and output routing from the engine this one replaces.
+    pub(crate) fn sound_like(&self, old: &Console) {
+        self.set_max_voices(old.max_voices());
+        self.set_wind_depth(old.wind_depth());
+        let routes = lock(&old.control).group_bus;
+        for (group, pair) in routes.into_iter().enumerate() {
+            self.set_audio_route(group, pair);
+        }
     }
 
     /// `(index, manual_name, group, label, loaded, pipe_count)` for every stop of the loaded organ.
@@ -3133,23 +3210,22 @@ impl Console {
     }
 
     /// Per-windchest-group multi-output stereo pair routing: `(group_index, label, output_pair)`.
+    /// Empty without an organ: its windchests are not known yet.
     pub fn audio_routing(&self) -> Vec<(usize, String, u8)> {
         let c = lock(&self.control);
-        if let Some(org) = c.organ.as_ref() {
-            if !org.def.windchests.is_empty() {
-                return org
-                    .def
-                    .windchests
-                    .iter()
-                    .map(|(&num, _wc)| {
-                        let g = (num as usize).min(15);
-                        (g, format!("Windchest {num}"), c.group_bus[g])
-                    })
-                    .collect();
-            }
+        let Some(org) = c.organ.as_ref() else {
+            return Vec::new();
+        };
+        if org.def.windchests.is_empty() {
+            return vec![(0, "All stops".to_owned(), c.group_bus[0])];
         }
-        (0..4)
-            .map(|g| (g, format!("Windchest {}", g + 1), c.group_bus[g]))
+        org.def
+            .windchests
+            .keys()
+            .map(|&num| {
+                let g = (num as usize).min(15);
+                (g, format!("Windchest {num}"), c.group_bus[g])
+            })
             .collect()
     }
 
@@ -3841,6 +3917,80 @@ NumberOfStops=1\nStop001=001\n\
             !console.switches()[0].1,
             "general_cancel must clear free console switches"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn another_sound_device_keeps_polyphony_wind_and_routing() {
+        let (old, _r) = Console::headless(48_000);
+        old.set_max_voices(300);
+        old.set_wind_depth(0.5);
+        old.set_audio_route(2, 1);
+        let (new, _r) = Console::headless(44_100);
+        new.sound_like(&old);
+        assert_eq!(new.max_voices(), old.max_voices());
+        assert_eq!(new.wind_depth().to_bits(), old.wind_depth().to_bits());
+        assert_eq!(lock(&new.control).group_bus, lock(&old.control).group_bus);
+    }
+
+    /// The lamps of a real console follow every way a stop can move, not only a click on it.
+    #[test]
+    fn lamps_follow_combinations_cancel_swell_and_the_next_organ() {
+        let dir = std::env::temp_dir().join(format!("organcraft-lamps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let organ = |stops: usize| {
+            let mut t = format!(
+                "[Organ]\nChurchName=Lamps\nNumberOfManuals=1\nNumberOfEnclosures=1\n\
+[Enclosure001]\nName=Swell\n[Manual001]\nName=Great\nNumberOfStops={stops}\n"
+            );
+            for i in 1..=stops {
+                t += &format!("Stop{i:03}={i:03}\n");
+            }
+            for i in 1..=stops {
+                t += &format!("[Stop{i:03}]\nName=Stop {i}\n");
+            }
+            let path = dir.join(format!("{stops}.organ"));
+            std::fs::write(&path, t).unwrap();
+            path
+        };
+        let (console, _r) = Console::headless(48_000);
+        console.load(&organ(3)).unwrap();
+        // What the hardware console shows: the last value it was sent per control.
+        let seen = Arc::new(Mutex::new(HashMap::<(u8, u8), u8>::new()));
+        let into = Arc::clone(&seen);
+        lock_out(&console.midi_out).open(
+            "test",
+            0,
+            Box::new(move |b| {
+                if let [status, number, value] = *b {
+                    into.lock().unwrap().insert((status, number), value);
+                }
+                true
+            }),
+        );
+        console.follow_with_lamps();
+        let wait = |what: &str, control: (u8, u8), value: u8| {
+            let started = Instant::now();
+            while seen.lock().unwrap().get(&control) != Some(&value) {
+                assert!(started.elapsed().as_secs() < 10, "{what}: {seen:?}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        wait("the state on connecting", (0x90, 2), 0);
+        console.set_all_stops(true);
+        wait("all stops", (0x90, 2), 127);
+        console.general_cancel();
+        wait("general cancel", (0x90, 2), 0);
+        console.apply_registration(&crate::combinations::Registration {
+            stops: vec!["Stop003".to_owned()],
+            ..Default::default()
+        });
+        wait("a combination", (0x90, 2), 127);
+        console.set_enclosure(0, 0.0);
+        wait("the swell", (0xB0, 11), 0);
+        console.load(&organ(1)).unwrap();
+        wait("a stop the next organ does not have", (0x90, 2), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

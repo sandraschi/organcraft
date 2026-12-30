@@ -2,3 +2,8 @@
 # task runner in xtask/, so a fresh clone needs nothing installed beyond Rust.
 [alias]
 xtask = "run --package xtask --quiet --"
+
+# The C runtime is built in. Without this the programs need VCRUNTIME140.dll,
+# which a fresh Windows does not have, and do not start.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

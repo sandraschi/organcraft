@@ -5,9 +5,10 @@
 //! helpers are pure functions tested without physical hardware.
 
 use crate::CoreError;
-use std::collections::VecDeque;
+use std::collections::BTreeMap;
 
-const HISTORY_CAP: usize = 64;
+/// Where the messages go: the open port (or a test's list). False when a message was not taken.
+type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 
 /// Enumerate available OS MIDI output port names.
 pub fn list_outputs() -> Vec<String> {
@@ -84,15 +85,18 @@ pub fn encode_general_cancel(channel: u8) -> [u8; 2] {
     [0xC0 | (channel & 0x0F), 0]
 }
 
-/// Active MIDI output connection and recent sent-message log.
+/// Active MIDI output connection and what the console's lamps show.
 #[derive(Default)]
 pub struct MidiOutFeedback {
     port_name: Option<String>,
     /// 0-based MIDI channel (`0..16`).
     channel: u8,
-    conn: Option<midir::MidiOutputConnection>,
+    conn: Option<Sink>,
     sent_count: u64,
-    recent: VecDeque<Vec<u8>>,
+    /// Last value sent per control (status byte and number), so only changes are sent.
+    shown: BTreeMap<[u8; 2], u8>,
+    /// Counts connects and disconnects: a thread that feeds an earlier connection stops.
+    session: u64,
 }
 
 impl MidiOutFeedback {
@@ -145,33 +149,65 @@ impl MidiOutFeedback {
                 "no MIDI output port matching '{needle}'"
             )));
         };
-        let conn = out.connect(&port, "organcraft-feedback").map_err(|e| {
+        let mut conn = out.connect(&port, "organcraft-feedback").map_err(|e| {
             CoreError::Audio(format!("could not connect to '{resolved_name}': {e}"))
         })?;
-        self.conn = Some(conn);
-        self.port_name = Some(resolved_name.clone());
-        self.channel = channel & 0x0F;
+        self.open(
+            &resolved_name,
+            channel,
+            Box::new(move |bytes| conn.send(bytes).is_ok()),
+        );
         Ok(resolved_name)
+    }
+
+    /// Send to `sink` from now on, starting with nothing shown.
+    pub(crate) fn open(&mut self, name: &str, channel: u8, sink: Sink) {
+        self.disconnect();
+        self.conn = Some(sink);
+        self.port_name = Some(name.to_owned());
+        self.channel = channel & 0x0F;
+    }
+
+    /// Changes with every connect and disconnect.
+    pub(crate) const fn session(&self) -> u64 {
+        self.session
+    }
+
+    /// Bring the lamps to `state`: sends what differs from what they show, and turns off lamps
+    /// that `state` no longer has (another organ was loaded).
+    pub(crate) fn show(&mut self, state: &[[u8; 3]]) {
+        let new: BTreeMap<[u8; 2], u8> = state.iter().map(|m| ([m[0], m[1]], m[2])).collect();
+        let gone: Vec<[u8; 2]> = self
+            .shown
+            .iter()
+            .filter(|(k, v)| **v > 0 && !new.contains_key(*k))
+            .map(|(k, _)| *k)
+            .collect();
+        for k in gone {
+            if self.send(&[k[0], k[1], 0]) {
+                self.shown.insert(k, 0);
+            }
+        }
+        for (k, v) in new {
+            if self.shown.get(&k) != Some(&v) && self.send(&[k[0], k[1], v]) {
+                self.shown.insert(k, v);
+            }
+        }
     }
 
     /// Disconnect any active MIDI output port.
     pub fn disconnect(&mut self) {
         self.conn = None;
         self.port_name = None;
+        self.shown.clear();
+        self.session += 1;
     }
 
-    /// Send raw MIDI bytes to the connected output port (no-op if disconnected).
-    pub fn send(&mut self, bytes: &[u8]) {
-        let Some(conn) = self.conn.as_mut() else {
-            return;
-        };
-        if conn.send(bytes).is_ok() {
-            self.sent_count = self.sent_count.saturating_add(1);
-            if self.recent.len() >= HISTORY_CAP {
-                self.recent.pop_front();
-            }
-            self.recent.push_back(bytes.to_vec());
-        }
+    /// Send raw MIDI bytes to the connected output port. False when disconnected or refused.
+    pub fn send(&mut self, bytes: &[u8]) -> bool {
+        let sent = self.conn.as_mut().is_some_and(|sink| sink(bytes));
+        self.sent_count += u64::from(sent);
+        sent
     }
 
     /// Set feedback channel (`0..16`) without reconnecting.

@@ -55,7 +55,7 @@ fn audio(e: impl std::fmt::Display) -> CoreError {
 
 /// Every audio input the system offers, with the format it would record in.
 pub fn inputs() -> Result<Vec<InputDevice>, CoreError> {
-    let host = cpal::default_host();
+    let host = crate::engine::sound_host();
     let default = host.default_input_device().and_then(|d| d.name().ok());
     let mut out = Vec::new();
     for dev in host.input_devices().map_err(audio)? {
@@ -139,7 +139,7 @@ pub struct Recorder {
 impl Recorder {
     /// Start recording to `path` from the named input, or the default input.
     pub fn start(path: &Path, device: Option<&str>) -> Result<Self, CoreError> {
-        let host = cpal::default_host();
+        let host = crate::engine::sound_host();
         let dev = match device {
             None => host
                 .default_input_device()

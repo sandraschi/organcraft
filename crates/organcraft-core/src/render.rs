@@ -27,7 +27,8 @@ pub enum Instrument {
     /// A copy of what the session plays: organ, registration, tuning, room.
     Playing(Box<Console>, Box<Renderer>),
     /// An organ file, read when the job runs.
-    File(PathBuf),
+    /// The second path is the folder with the saved voicing per organ.
+    File(PathBuf, PathBuf),
     /// No organ: the built-in tonewheel voice.
     Tonewheel,
 }
@@ -87,9 +88,12 @@ impl RenderJob {
         }
         let (console, mut renderer) = match self.instrument {
             Instrument::Playing(c, r) => (*c, *r),
-            Instrument::File(path) => {
+            Instrument::File(path, voicing_dir) => {
                 let (c, r) = Console::headless(RATE_WITHOUT_ENGINE);
-                c.install(engine::load_organ(&path, RATE_WITHOUT_ENGINE)?);
+                let report = c.install(engine::load_organ(&path, RATE_WITHOUT_ENGINE)?);
+                let id = engine::organ_id(&path, &report.church_name);
+                let file = engine::per_organ_file(&voicing_dir, &id);
+                c.apply_voicing(&engine::read_voicing(&file)?);
                 (c, r)
             }
             Instrument::Tonewheel => {
@@ -270,6 +274,9 @@ impl Console {
             for (i, (_, position)) in self.enclosures().into_iter().enumerate() {
                 twin.set_enclosure(i, position);
             }
+            twin.apply_voicing(&self.voicing());
+            twin.set_wind_depth(self.wind_depth());
+            twin.set_max_voices(self.max_voices());
             renderer.render_interleaved(&mut [], 2);
         }
         let tw = self.tonewheel_state();
@@ -311,6 +318,33 @@ mod tests {
         assert!(twin.tonewheel_state().enabled);
         assert_eq!(twin.reverb(), console.reverb());
         assert!(twin.organ_copy().is_none());
+    }
+
+    /// What the player set for the sound is in the file too, not only in the loudspeakers.
+    #[test]
+    fn a_twin_keeps_voicing_wind_and_polyphony() {
+        let dir = std::env::temp_dir().join(format!("organcraft-twin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("twin.organ");
+        std::fs::write(
+            &path,
+            "[Organ]\nChurchName=Twin\nNumberOfManuals=1\n[Manual001]\nName=Great\n\
+NumberOfStops=2\nStop001=001\nStop002=002\n[Stop001]\nName=Principal 8\n\
+[Stop002]\nName=Octave 4\n",
+        )
+        .unwrap();
+        let (console, _r) = Console::headless(44_100);
+        console.load(&path).unwrap();
+        console.set_stop_voicing(1, Some(-6.0), Some(12.0), Some(0.5), Some(3.0));
+        console.set_wind_depth(0.5);
+        console.set_max_voices(256);
+        let (twin, _r2) = console.twin().unwrap();
+        assert_eq!(twin.voicing_list(), console.voicing_list());
+        assert!(!twin.voicing_list()[1].3.is_neutral());
+        assert_eq!(twin.wind_depth(), console.wind_depth());
+        assert_eq!(twin.max_voices(), console.max_voices());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `midi.play` without an organ: the player's thread presses the built-in voice's keys.

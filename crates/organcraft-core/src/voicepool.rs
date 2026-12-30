@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
-use organcraft_dsp::sampler::{PipeSample, Sampler, StopVoicing};
+use organcraft_dsp::sampler::{PipeSample, Sampler, StopVoicing, GROUPS};
 
 /// Voices sounding in the last block from which the workers are woken.
 pub(crate) const PARALLEL_FROM: usize = 128;
@@ -224,6 +224,30 @@ impl VoicePool {
         self.each(|s| s.set_group_bus(group, pair));
     }
 
+    /// Tell every part what the others draw from the wind supply (nothing to do with one part
+    /// or steady wind).
+    fn share_wind(&self) {
+        let parts = &self.job.parts;
+        if parts.len() < 2 || lock(&parts[0].state).sampler.wind_depth() <= 0.0 {
+            return;
+        }
+        let mut own = [[0.0f32; GROUPS]; MAX_PARTS];
+        let mut all = [0.0f32; GROUPS];
+        for (o, p) in own.iter_mut().zip(parts) {
+            *o = lock(&p.state).sampler.wind_load();
+            for (a, x) in all.iter_mut().zip(o.iter()) {
+                *a += x;
+            }
+        }
+        for (o, p) in own.iter().zip(parts) {
+            let mut elsewhere = all;
+            for (e, x) in elsewhere.iter_mut().zip(o) {
+                *e -= x;
+            }
+            lock(&p.state).sampler.set_wind_elsewhere(elsewhere);
+        }
+    }
+
     /// Mix all parts into multiple stereo output pairs (`buses[0]` = Ch 1-2, `buses[1]` = Ch 3-4,
     /// ...). Zero allocations on the audio thread.
     pub(crate) fn mix_multi(
@@ -231,6 +255,7 @@ impl VoicePool {
         buses: &mut [&mut [f32]],
         mut retire: impl FnMut(Arc<PipeSample>),
     ) -> usize {
+        self.share_wind();
         let mut voices = 0;
         for (k, p) in self.job.parts.iter().enumerate() {
             let mut st = lock(&p.state);
@@ -249,6 +274,7 @@ impl VoicePool {
         out: &mut [f32],
         mut retire: impl FnMut(Arc<PipeSample>),
     ) -> usize {
+        self.share_wind();
         let frames = out.len() / 2;
         let job = &self.job;
         job.frames.store(frames, Ordering::Release);
@@ -354,6 +380,37 @@ mod tests {
         assert!(peak > 0.1, "silent");
         for (k, (a, b)) in one.iter().zip(&four).enumerate() {
             assert!((a - b).abs() <= peak * 1e-5, "sample {k}: {a} vs {b}");
+        }
+    }
+
+    /// All pipes of a windchest draw from one wind supply, whichever part plays them: the chord
+    /// sags as much on a computer with many cores as on one with few.
+    #[test]
+    fn the_wind_sags_the_same_with_one_part_and_with_four() {
+        let render = |parts: usize, multi: bool| {
+            let mut pool = VoicePool::with_parts(parts, 512, 48_000.0, 256);
+            pool.set_wind_depth(1.0);
+            for k in 0..14u64 {
+                let _ = pool.note_on(k, sine(80.0 + k as f32, 2_000, (k % 12) as u8));
+            }
+            let mut out = Vec::new();
+            for _ in 0..150 {
+                let mut block = vec![0.0f32; 256];
+                if multi {
+                    pool.mix_multi(&mut [&mut block], |_| {});
+                } else {
+                    pool.mix(&mut block, |_| {});
+                }
+                out.extend_from_slice(&block);
+            }
+            out
+        };
+        let one = render(1, false);
+        let peak = one.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        for other in [render(4, false), render(4, true)] {
+            for (k, (a, b)) in one.iter().zip(&other).enumerate() {
+                assert!((a - b).abs() <= peak * 1e-4, "sample {k}: {a} vs {b}");
+            }
         }
     }
 

@@ -315,7 +315,7 @@ const CATALOG: &[CommandSpec] = &[
         ("to", "string", true, "plan, ignore, or a manual name of the organ."),
     ] },
     CommandSpec { id: "audio.devices", label: "List all available system audio output devices.", needs_organ: false, params: &[] },
-    CommandSpec { id: "audio.configure", label: "Switch audio output device and/or fixed buffer size in frames (64 to 4096).", needs_organ: false, params: &[
+    CommandSpec { id: "audio.configure", label: "Switch audio output device and/or fixed buffer size in frames (64 to 4096). A loaded organ is unloaded: the window loads it again by itself, elsewhere use organ.load.", needs_organ: false, params: &[
         ("device", "string", false, "Output device name from audio.devices (omit for default)."),
         ("buffer_frames", "integer", false, "Fixed buffer size in frames (64 to 4096; omit for host default)."),
     ] },
@@ -897,77 +897,38 @@ impl Session {
         self
     }
 
-    fn voicing_path(&self, organ_id: &str) -> PathBuf {
-        let slug: String = organ_id
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        let file = format!("{}.json", if slug.is_empty() { "organ" } else { &slug });
-        match &self.voicing_dir {
-            Some(dir) => dir.join(file),
-            None => std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join("organcraft")
-                .join("voicing")
-                .join(file),
-        }
+    fn voicing_folder(&self) -> PathBuf {
+        self.voicing_dir
+            .clone()
+            .unwrap_or_else(|| crate::engine::data_folder("voicing"))
     }
 
-    fn load_voicing(&mut self, organ_id: &str) {
+    /// Apply the voicing saved for this organ. A damaged file is reported, not used.
+    fn load_voicing(&mut self, organ_id: &str) -> Option<String> {
         self.voicing_organ_id = Some(organ_id.to_owned());
-        let path = self.voicing_path(organ_id);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return;
-        };
-        let Ok(saved) = serde_json::from_str::<
-            std::collections::BTreeMap<String, crate::engine::StopVoicingParams>,
-        >(&text) else {
-            return;
-        };
-        let Some(e) = &self.engine else {
-            return;
-        };
-        for (i, group, _, _) in e.voicing_list() {
-            if let Some(v) = saved.get(&group) {
-                e.set_stop_voicing(
-                    i,
-                    Some(v.gain_db),
-                    Some(v.tuning_cents),
-                    Some(v.pan),
-                    Some(v.brightness_db),
-                );
+        let path = crate::engine::per_organ_file(&self.voicing_folder(), organ_id);
+        match crate::engine::read_voicing(&path) {
+            Ok(saved) => {
+                if let Some(e) = &self.engine {
+                    e.apply_voicing(&saved);
+                }
+                None
             }
+            Err(e) => Some(e.to_string()),
         }
     }
 
-    fn save_voicing(&self) {
+    fn save_voicing(&self) -> Result<(), CoreError> {
         let (Some(organ_id), Some(e)) = (&self.voicing_organ_id, &self.engine) else {
-            return;
+            return Ok(());
         };
-        let map: std::collections::BTreeMap<String, crate::engine::StopVoicingParams> = e
-            .voicing_list()
-            .into_iter()
-            .filter(|(_, _, _, v)| !v.is_neutral())
-            .map(|(_, group, _, v)| (group, v))
-            .collect();
-        let path = self.voicing_path(organ_id);
-        if map.is_empty() {
-            let _ = std::fs::remove_file(&path);
-            return;
-        }
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(&map) {
-            let _ = std::fs::write(&path, json);
-        }
+        let path = crate::engine::per_organ_file(&self.voicing_folder(), organ_id);
+        crate::engine::write_voicing(&path, &e.voicing()).map_err(|err| {
+            CoreError::Audio(format!(
+                "the voicing sounds now but could not be saved to {}: {err}",
+                path.display()
+            ))
+        })
     }
 
     fn combos_path(&self, organ_id: &str) -> PathBuf {
@@ -1385,7 +1346,7 @@ impl Session {
             if !crate::source::exists(&organ) {
                 return Err(bad(format!("no such file: {}", organ.display())));
             }
-            Instrument::File(organ)
+            Instrument::File(organ, self.voicing_folder())
         } else {
             match &self.engine {
                 Some(e) if e.status().organ.is_some() || e.tonewheel_state().enabled => {
@@ -1424,15 +1385,11 @@ impl Session {
             .ok_or_else(|| CoreError::Audio("no audio engine is running".into()))?;
         let mut report = e.install(organ);
         let odf = e.odf_bank();
-        let organ_id = if report.church_name.is_empty() {
-            path.display().to_string()
-        } else {
-            report.church_name.clone()
-        };
+        let organ_id = crate::engine::organ_id(&path, &report.church_name);
         report
             .problems
             .extend(self.load_combinations(&organ_id, odf));
-        self.load_voicing(&organ_id);
+        report.problems.extend(self.load_voicing(&organ_id));
         self.last_load = Some((path, report.clone()));
         Ok(report)
     }
@@ -1533,15 +1490,11 @@ impl Session {
                 let e = self.start_engine()?;
                 let mut report = e.load(&path)?;
                 let odf = e.odf_bank();
-                let organ_id = if report.church_name.is_empty() {
-                    path.display().to_string()
-                } else {
-                    report.church_name.clone()
-                };
+                let organ_id = crate::engine::organ_id(&path, &report.church_name);
                 report
                     .problems
                     .extend(self.load_combinations(&organ_id, odf));
-                self.load_voicing(&organ_id);
+                report.problems.extend(self.load_voicing(&organ_id));
                 let e = self.organ()?;
                 let out = json!({ "loaded": &report, "console": console(e), "status": e.status() });
                 self.last_load = Some((path, report));
@@ -1930,13 +1883,31 @@ impl Session {
                 let status = e.status();
                 let latency_ms = buffer_frames
                     .map(|f| f64::from(f) * 1000.0 / f64::from(status.sample_rate.max(1)));
+                let mut midi_problem = None;
+                if let Some(old) = &self.engine {
+                    e.sound_like(old);
+                    let (port, channel, _) = old.midi_output_status();
+                    if port.is_some() {
+                        // A port opens only once: the old engine has to let go of it first.
+                        old.set_midi_output(None, channel)?;
+                        midi_problem = e.set_midi_output(port.as_deref(), channel).err();
+                    }
+                }
                 self.engine = Some(e);
+                let unloaded = self.last_load.take().map(|(path, _)| path);
+                if let Some(err) = midi_problem {
+                    return Err(CoreError::Audio(format!(
+                        "the sound output changed, but the MIDI output is off now: {err}"
+                    )));
+                }
                 Ok(json!({
                     "device": status.audio_device,
                     "sample_rate": status.sample_rate,
                     "channels": status.channels,
                     "buffer_frames": buffer_frames,
                     "buffer_latency_ms": latency_ms,
+                    // The window loads it again by itself; elsewhere use organ.load.
+                    "organ_unloaded": unloaded,
                 }))
             }
             "midi.map_list" => match &self.engine {
@@ -2351,7 +2322,7 @@ impl Session {
                 let updated = e
                     .set_stop_voicing(i, gain_db, tuning_cents, pan, brightness_db)
                     .ok_or_else(|| bad("stop index out of range"))?;
-                self.save_voicing();
+                self.save_voicing()?;
                 Ok(json!({
                     "index": i,
                     "gain_db": updated.gain_db,
@@ -2367,7 +2338,7 @@ impl Session {
                     Some(_) => Some(p_index(p, "index", e.stops().len(), "stop")?),
                 };
                 e.reset_stop_voicing(idx);
-                self.save_voicing();
+                self.save_voicing()?;
                 Ok(json!({ "reset": idx.map_or_else(|| json!("all"), |i| json!(i)) }))
             }
             "ranks.list" => {
