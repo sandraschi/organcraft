@@ -4,6 +4,7 @@
 //! Uses `midir::MidiOutput` to enumerate and connect to an OS MIDI output port. All encoding
 //! helpers are pure functions tested without physical hardware.
 
+use crate::midi_ready::{midi_answers, NO_ANSWER};
 use crate::CoreError;
 use std::collections::BTreeMap;
 
@@ -12,6 +13,9 @@ type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 
 /// Enumerate available OS MIDI output port names.
 pub fn list_outputs() -> Vec<String> {
+    if !midi_answers() {
+        return Vec::new();
+    }
     let Ok(out) = midir::MidiOutput::new("organcraft-out-scan") else {
         return Vec::new();
     };
@@ -122,6 +126,9 @@ impl MidiOutFeedback {
 
     /// Connect to an OS MIDI output port by exact or substring name on `channel` (`0..16`).
     pub fn connect(&mut self, port_name: &str, channel: u8) -> Result<String, CoreError> {
+        if !midi_answers() {
+            return Err(CoreError::Unsupported(NO_ANSWER.to_owned()));
+        }
         let out = midir::MidiOutput::new("organcraft-out")
             .map_err(|e| CoreError::Audio(format!("could not open MIDI output: {e}")))?;
         let ports = out.ports();

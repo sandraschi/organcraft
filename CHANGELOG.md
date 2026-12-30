@@ -7,6 +7,7 @@
 - Security: zbus 5.19.2 and zvariant 5.15.2 in the Linux packages (RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 - Windows: the programs and the plug-in start on a PC without the Visual C++ runtime. Before, a fresh Windows refused them because `VCRUNTIME140.dll` was missing. No black console window opens beside the app any more.
 - Fixed a crash on Windows when programs without a window asked for the sound device from several short threads (`sound_host` keeps the sound system open).
+- The window opens even when the MIDI service of Windows does not answer. Before, OrganCraft waited for it without end and no window appeared. MIDI starts working when the service does.
 - Another sound device or buffer size keeps the organ: the window loads it again (its stops are off then). Before, the organ was gone while the window still showed it. Polyphony, wind, routing and the MIDI output are kept too; `audio.configure` answers with `organ_unloaded`.
 - Settings > Audio asks for the sound devices once, on a worker. It used to ask in every frame, about half a second each time.
 - Wind: many pipes sag the wind by the same amount on every computer. Before, it depended on how many processor cores mixed the voices.

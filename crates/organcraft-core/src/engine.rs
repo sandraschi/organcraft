@@ -11,6 +11,7 @@
 //! over a second lock-free ring so the audio callback never deallocates.
 
 use crate::midi_input::{self, InputRoutes, MidiEvent, MidiLog, Route, RouteResolved};
+use crate::midi_ready::{midi_answers, NO_ANSWER};
 use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
@@ -2043,13 +2044,18 @@ impl Engine {
     /// with its error; none is skipped.
     pub fn open_midi(&mut self) {
         self.midi.clear();
-        let probe = match midir::MidiInput::new("organcraft-probe") {
+        let probe = if midi_answers() {
+            midir::MidiInput::new("organcraft-probe").map_err(|e| e.to_string())
+        } else {
+            Err(NO_ANSWER.to_owned())
+        };
+        let probe = match probe {
             Ok(p) => p,
             Err(e) => {
                 self.console.set_midi_ports(Vec::new());
                 self.midi.push(MidiPort {
                     name: "(MIDI system)".into(),
-                    error: Some(e.to_string()),
+                    error: Some(e),
                     messages: Arc::default(),
                     _conn: None,
                 });
@@ -2113,6 +2119,9 @@ impl Engine {
     /// differ. True when it rescanned. midir has no plug notification, so call this every
     /// few seconds, never from the audio callback.
     pub fn poll_midi_ports(&mut self) -> bool {
+        if !midi_answers() {
+            return false;
+        }
         let Ok(probe) = midir::MidiInput::new("organcraft-probe") else {
             return false;
         };

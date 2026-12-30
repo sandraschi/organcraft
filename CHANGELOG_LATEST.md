@@ -10,7 +10,7 @@ Changes since v0.7.0:
 - **Wind supply** that sags and swings when many pipes speak, and a polyphony cap (Settings > Audio).
 - **MIDI output:** lamps and motor drawknobs of a MIDI console can follow the stops. Not yet tried on a real console.
 - **Several loudspeaker pairs**, one per windchest. Not yet tried on a device with more than two channels.
-- **Fixed:** choosing another sound device or buffer size no longer loses the organ; Settings > Audio no longer stutters; a crash on Windows when the command line or an agent used the sound device.
+- **Fixed:** no window appeared when the MIDI service of Windows did not answer; choosing another sound device or buffer size no longer loses the organ; Settings > Audio no longer stutters; a crash on Windows when the command line or an agent used the sound device.
 
 Polyphony, wind, loudspeaker routing and the MIDI output are not kept after closing OrganCraft.
 
