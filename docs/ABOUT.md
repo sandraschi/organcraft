@@ -42,7 +42,7 @@ apps (see storytold/artcraft): native Rust programs with the same shell, CLI and
 
 ## Status
 
-Beta, version 0.6.0 (2026-12-26). It plays real sets well on Windows; parts of the GrandOrgue
+Beta, version 0.8.0 (2026-12-30). It plays real sets well on Windows; parts of the GrandOrgue
 format and of the recording side are not done, and nobody has recorded a real organ with it yet. The [feature list](FEATURES.md) says exactly what works, in part or not yet.
 
 ## The documentation

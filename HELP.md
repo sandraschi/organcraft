@@ -39,6 +39,10 @@ Settings > Library.
   seen from the bench, long wooden naturals and short raised sharps at the far end, centred
   under the manuals. Keys light up when they sound, whether played by MIDI, by mouse, through a
   coupler or by an agent.
+- **Photo console.** When the sample set brings pictures of its console, the Console page has a
+  Photo console button: click the drawknobs in the picture, drag the swell pedal up or down.
+  Drawn console goes back. It reads the older kind of picture entry; sets with the newer
+  `[PanelNNN]` entries (Pitea, for example) show the drawn console only.
 - **Voices.** Each pipe plays its recorded attack, loops its steady tone while the key is held
   and plays its recorded release when the key comes up.
 - **Library.** Every organ found in the organ folders, with its stop count, a search box and a
@@ -106,6 +110,21 @@ Settings > Library.
 - **Organ (F10).** The loaded organ as its sample set describes it: photographs (click a
   thumbnail), builder, year, place, recording and licence, the stop list by division with pitch
   and family (drawn stops in gold), and the history from the set's own info page.
+- **Voicing.** On the Organ page every stop has its own loudness, tuning, position between left
+  and right, and brightness. They act at once, also in Save as WAV, and are saved per organ. The
+  CLAP plug-in does not use them yet.
+- **Selective rank loading.** On the Organ page, leave out stops you do not need and press Reload
+  organ now: they use no memory. The other stops and your combinations stay as they are. The
+  CLAP plug-in leaves the same stops out.
+- **Wind and voices.** Settings > Audio: Wind supply lets the wind sag and swing when many pipes
+  speak (Steady is off); Polyphony cap limits how many pipes sound at once. Both, and the
+  routing below, last until you close OrganCraft.
+- **Several loudspeakers.** With a sound device that has more than two channels, Settings > Audio
+  sends each windchest to its own pair (up to four pairs). With two channels all of them play
+  together. Not yet tried on such a device.
+- **Lamps on a MIDI console.** MIDI page, MIDI output: OrganCraft reports every stop, coupler,
+  tremulant, switch and swell box to the output you choose, whatever moved it: a click, a
+  piston, General Cancel, a MIDI controller or another organ. Choose it again after a restart.
 - **Sample Set (F11).** For making your own sample set: the ledger as a board, a column per
   stage (Planned, Recorded, Needs retake, Edited, Reviewed, In the ODF) and a card per block (a
   rank over a range of notes). Drag a card to move it; a move that skips a stage is refused and
@@ -306,8 +325,9 @@ OrganCraft is in beta. Built and working is listed under Functions; every featur
 status is in docs/FEATURES.md. Not built yet:
 
 - Per-element `StoreInGeneral`/`StoreInDivisional` ODF flags (ODF combinations, divisional
-  pistons, generals above 10, recorded wave tremulants, and photographic ODF console panels
-  are implemented).
+  pistons, generals above 10 and recorded wave tremulants are implemented).
+- Photo console for sets with `[PanelNNN]` entries.
+- Keeping polyphony, wind, loudspeaker routing and the MIDI output after a restart.
 - Theatre organ extras (second touch, traps), the
   orchestrion.
 - Capture: several microphones aligned at once, the plunger hat on a serial port, a robot arm

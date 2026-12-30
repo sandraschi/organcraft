@@ -4,7 +4,7 @@ What OrganCraft does today, what it does in part, and what is planned. Status wo
 they say: **Implemented** works and is tested; **Partial** works with the limits named;
 **Planned** does not exist yet. Nothing here is a stub dressed up as a feature.
 
-Measured on 2026-12-30: `cargo xtask ci` passes (all 7 steps), 130 commands.
+Measured on 2026-12-30: `cargo xtask ci` passes (all 7 steps), 319 tests, 130 commands.
 
 Measured on 2026-12-13: `cargo xtask ci` passes all 7 steps, 203 tests, the MCP stdio server lists one tool per command (104 at the audit, 111 with the `ui.*`, `coupler.set_all` and `tremulant.set_all` commands added the same night).
 
@@ -61,7 +61,11 @@ level the engine reports.
 | Partitioned FFT stereo convolution reverb for real church `.wav` impulse responses (512-frame blocks, up to 5.46 s IR, zero-alloc audio thread, `organ.ir_load` / `organ.ir_clear`) | organcraft-dsp, -core, -app | Implemented |
 | Couplers (keys also play the destination manual, with key shift and `UnisonOff`) | organcraft-core | Implemented |
 | Tremulant | organcraft-odf, -dsp, -core | Implemented (recorded `TremulantType=Wave` samples with `IsTremulant` attack/release selection and live crossfade under held keys, plus synthesised level-and-pitch LFO for `TremulantType=Synth`) |
-| Windchest pressure model (first order) | organcraft-dsp | Partial |
+| Windchest pressure model: damped bellows and regulator per windchest group, sag by load, slight pitch droop (`engine.wind`, Settings > Audio) | organcraft-dsp, -core, -app | Partial (tested, not tuned by ear; the setting is not kept after closing) |
+| Per-stop voicing: loudness, tuning, position, brightness (`voicing.*`, Organ page), saved per organ, also in WAV files | organcraft-dsp, -core, -app | Implemented (the CLAP plug-in does not use it) |
+| Polyphony cap (`engine.polyphony`, 16 to 2048 voices) | organcraft-dsp, -core, -app | Implemented (not kept after closing) |
+| Loading only some stops (`ranks.list`, `ranks.set`, Organ page), saved per organ; the CLAP plug-in follows | organcraft-core, -app, -clap | Implemented |
+| Several loudspeaker pairs, one per windchest group (`audio.routing`, `audio.route_set`, up to 8 channels) | organcraft-dsp, -core, -app | Partial (tested in software, not on a device with more than two channels; not kept after closing) |
 | Tonewheel generator with 9 drawbars, authentic 12-gear-ratio mechanical pitches (91 wheels, octave foldback), single-trigger 2nd/3rd harmonic percussion, key-click, scanner vibrato and chorus (`V1`-`V3`, `C1`-`C3`), warm tube overdrive, and 4-preset Tonewheel demo programme (`ballad`, `full`, `jazz`, `gospel`) (`tonewheel.*` + the Console's tonewheel bar + Demo page); on at start while no organ is loaded, so the first key press sounds; with no organ the Console shows the tonewheel bar and a clickable 49-key keyboard (`tonewheel.key`) | organcraft-dsp, -core, -app, -clap | Implemented |
 | Rotary speaker (Leslie style) for the tonewheel voice: 800 Hz crossover to a treble horn and a bass drum, each with its own Doppler delay line (horn +/-0.55 ms, about the 17 cm radius of a real horn: about +/-4 cents at slow, +/-40 cents at fast) and amplitude modulation 90 degrees from the Doppler, left and right microphones on opposite sides; slow 0.8/0.7 Hz and fast 6.8/5.8 Hz with mechanical inertia (horn about 0.65 s, drum about 2 s). No stop (brake) position, a gentle 6 dB/oct crossover, no cabinet reflections or microphone distance, and the drum gets its own Doppler (a real one is a rotating baffle over a fixed woofer) | organcraft-dsp | Implemented |
 | Starter organs: two free sets by Lars Palo (CC BY-SA 2.5) installed with one click from Setup or an empty Library (`organs.starters`, `organs.install_starter`): one `.orgue` download from the maker's server into `GrandOrgue\packages`, progress and cancel, then loaded | organcraft-core, -app | Implemented (download tested 2026-12-13: 643 MB, loads and plays) |
@@ -81,7 +85,7 @@ level the engine reports.
 | Hardware guide: keyboards, waterfall manuals, 30 and 32 note pedalboards, DIY build ([docs/HARDWARE.md](HARDWARE.md)) | docs | Written |
 | MIDI learn and per-box expression CC (`midi.learn`, `midi.map_list`, `midi.map_clear`, persisted to `midi_map.json`) | organcraft-core | Implemented |
 | MIDI hot-plug rescan (`midi.rescan`) | organcraft-core | Implemented |
-| MIDI output console feedback (`midi.outputs`, `midi.output_set`, MIDI page Output picker; emits state changes for stops, couplers, tremulants, switches, enclosures, and General Cancel) | organcraft-core, -app | Implemented; not yet tried with physical hardware |
+| MIDI output console feedback (`midi.outputs`, `midi.output_set`, MIDI page): the state of stops, couplers, tremulants, switches and swell boxes, whatever changed them | organcraft-core, -app | Partial (tested in software, not on a real console; the port is not kept after closing) |
 | Combinations (generals, divisionals, stepper, General Cancel, 16-stage progressive Crescendo pedal, per-organ JSON persistence) and registration Undo/Redo (`combo.*`, console thumb-piston rail + Crescendo slider) | organcraft-core, -app | Implemented |
 
 ## 4. Console and window
@@ -99,7 +103,7 @@ level the engine reports.
 | Settings page (Ctrl+,): Appearance, Audio, MIDI, Library folders, Agents and MCP (open the control port, copy client commands), Reset | organcraft-app | Implemented |
 | App actions through the command catalog | organcraft-app | Implemented (volume slider excepted) |
 | Edit > Undo and Redo of stop changes (Ctrl+Z, Ctrl+Y) | organcraft-app | Implemented |
-| Photographic console from a sample set's own images (`[ImageNNN]`, `ImageOn`/`ImageOff`, enclosure `BitmapNNN`, optional `"Photo console"` view) | organcraft-odf, -core, -app | Implemented |
+| Photographic console from a sample set's own images (`[ImageNNN]`, `ImageOn`/`ImageOff`, enclosure `BitmapNNN`, optional `"Photo console"` view) | organcraft-odf, -core, -app | Partial (looked at with Burea Gravkapell; the newer `[PanelNNN]` format is not read) |
 
 ## 5. Music: library, player, demos
 

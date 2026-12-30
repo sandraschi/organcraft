@@ -2,7 +2,7 @@
 
 Pure-Rust virtual pipe organ workbench: GrandOrgue sample-set host (`.organ`, `.orgue`), built-in
 9-drawbar tonewheel organ, CLAP 1.2.2 DAW plug-in, CLI, and sandboxed MCP server on one shared
-119-command bus. Dual-licensed MIT OR Apache-2.0.
+130-command bus. Dual-licensed MIT OR Apache-2.0.
 
 ## Key documentation
 
@@ -14,7 +14,7 @@ Pure-Rust virtual pipe organ workbench: GrandOrgue sample-set host (`.organ`, `.
 - INSTALL.md - Platform install steps (Windows, Linux, macOS, CLAP, starter organs)
 - docs/PRD.md - Product requirements (disclaimer, human overview, engineering spec)
 - docs/TIERED_PLAN.md - Roadmap by tier with dated ticks
-- docs/TOOLS.md - CLI and MCP command reference (119 commands)
+- docs/TOOLS.md - CLI and MCP command reference (130 commands)
 - docs/CLI_AND_MCP.md - Two planes (headless vs `--connect`), agent folder limits
 - docs/CLAP_AND_VST3.md - CLAP 1.2.2 DAW plug-in, 17 parameters, control port
 - docs/ARCHITECTURE.md - Crates, threads, data on disk
@@ -30,7 +30,7 @@ Pure-Rust virtual pipe organ workbench: GrandOrgue sample-set host (`.organ`, `.
 - crates/organcraft-dsp/src/sampler.rs - Real-time polyphonic pipe sampler
 - crates/organcraft-dsp/src/lib.rs - Tonewheel engine, scanner vibrato/chorus, dual-rotor cabinet
 - crates/organcraft-core/src/engine.rs - Audio/MIDI engine, sample loader, voice reconciliation
-- crates/organcraft-core/src/bus.rs - 119-command catalog and session executor
+- crates/organcraft-core/src/bus.rs - 130-command catalog and session executor
 - crates/organcraft-mcp/src/main.rs - CLI (`run`) and sandboxed MCP stdio server (`mcp`)
 - crates/organcraft-clap/src/lib.rs - CLAP 1.2.2 plug-in entry, parameters, editor
 - crates/organcraft-app/src/main.rs - Native egui desktop application

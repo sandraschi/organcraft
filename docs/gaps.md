@@ -9,6 +9,9 @@ status of each feature: [FEATURES.md](FEATURES.md). Updated 2026-12-13.
 | Gap | Note |
 |---|---|
 | macOS untested | Built since 0.4.0 (tar.gz and unsigned dmg); nobody has started it on a Mac yet. |
+| Audio settings are not kept | Polyphony cap, wind, loudspeaker routing and the MIDI output port are back at their defaults after a restart. Voicing, left-out stops, combinations and MIDI input routes are kept. |
+| Photo console, newer format | `[PanelNNN]` sections (Pitea and other newer sets) are not read; those sets show the drawn console. |
+| Voicing in the plug-in | `OrganCraft.clap` does not use the voicing saved for an organ. |
 | craft-libs and craft-i18n | Own settings, keymap and strings today; the largest open Tier 3 item. |
 
 ## Tier 4 - the plug-in

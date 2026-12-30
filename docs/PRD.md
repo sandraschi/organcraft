@@ -63,7 +63,7 @@ shared command bus.
 | `organcraft-dsp` | Polyphonic pipe sampler (Catmull-Rom interpolation, loops, multi-release, swell LPF, synth tremulant), partitioned FFT IR convolver, church reverb, tonewheel + scanner vibrato/chorus + dual-rotor cabinet | Implemented |
 | `organcraft-capture` | Sample-set capture planning, take slicing, ledger management, `.orgue` packaging | Implemented (real-organ campaign pending hardware) |
 | `organcraft-ai` | Pipe pitch, loop-point, and release analysis | Implemented |
-| `organcraft-core` | Real-time audio engine (cpal), multi-core tutti voice pool, MIDI input/monitor/routing, MIDI file player/arranger, offline WAV renderer, 119-command bus, skills, chat/voice | Implemented |
+| `organcraft-core` | Real-time audio engine (cpal), multi-core tutti voice pool, MIDI input/monitor/routing, MIDI file player/arranger, offline WAV renderer, 130-command bus, skills, chat/voice | Implemented |
 | `organcraft-mcp` | CLI (`organcraft-mcp run`) and sandboxed MCP stdio server (`--automation-read-root` / `--automation-write-root`) | Implemented |
 | `organcraft-clap` | CLAP 1.2.2 DAW instrument plug-in (17 automatable parameters, Windows egui editor, background sample-set loader, opt-in control port) | Implemented (Windows tested; macOS/Linux editor planned) |
 | `organcraft-app` | Native egui desktop application (Console, Library, Music, Demo, Score, Organ, MIDI, Sample Set, Settings, Help, Welcome, Talk with Bach) | Implemented (Windows tested; Linux/macOS desktop untested) |

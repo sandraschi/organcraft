@@ -14,6 +14,9 @@ $rows = $m.packages | Where-Object { $used[$_.id] -and ($members -notcontains $_
         $lic = if ($_.license) { $_.license } elseif ($_.license_file) { "see " + $_.license_file } else { "not stated" }
         "| $($_.name) | $($_.version) | $lic |"
     }
+# Vendored from another project, but a member of this workspace, so cargo does not count it as foreign.
+$vendored = '| craft-kanban (in this repo, `crates/craft-kanban`, vendored from craft-biz-ui) | 0.3.0 | MIT OR Apache-2.0 |'
+$rows = @(@($rows) + $vendored | Sort-Object)
 $header = @(
     '# Third-party notices',
     '',
