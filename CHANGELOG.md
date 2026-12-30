@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-30
+
+- Security: zbus 5.19.2 and zvariant 5.15.2 in the Linux packages (RUSTSEC-2026-0740, RUSTSEC-2026-0741).
+- Windows: the programs and the plug-in start on a PC without the Visual C++ runtime. Before, a fresh Windows refused them because `VCRUNTIME140.dll` was missing. No black console window opens beside the app any more.
+- Fixed a crash on Windows when programs without a window asked for the sound device from several short threads (`sound_host` keeps the sound system open).
+- Another sound device or buffer size keeps the organ: the window loads it again (its stops are off then). Before, the organ was gone while the window still showed it. Polyphony, wind, routing and the MIDI output are kept too; `audio.configure` answers with `organ_unloaded`.
+- Settings > Audio asks for the sound devices once, on a worker. It used to ask in every frame, about half a second each time.
+- Wind: many pipes sag the wind by the same amount on every computer. Before, it depended on how many processor cores mixed the voices.
+- Save as WAV and `play.render` use the voicing, wind and polyphony of the organ.
+- MIDI output: the lamps follow everything that changes a stop (pistons, General Cancel, MIDI, another organ), not only clicks.
+- Voicing that cannot be saved or read is reported. Up to 1024 stops can be voiced (before: 256, the rest was ignored).
+- Photo console: controls have names and states for screen readers, keyboard focus is visible, and pictures too large for the graphics card are scaled down.
+- Leaving out stops works for organs without a church name.
 - 2026-12-30 Detailed 2nd-order windchest pressure model and multi-output audio routing (Tier 5 complete). Added a zero-allocation 2nd-order damped bellows + regulator pressure model per windchest group in `organcraft-dsp` (`Sampler::set_wind_depth`, `engine.wind` 0.0-1.0, Settings > Audio Steady/Classic/Baroque presets) with load-dependent sag, damped bounce, and subtle pitch droop (bit-identical bypass at 0%). Added per-windchest-group multi-output stereo pair routing (`Sampler::process_multi_retiring`, `Renderer::render_interleaved` up to 8 channels / 4 stereo pairs, `audio.routing`, `audio.route_set`, Settings > Audio routing controls, clean stereo folddown on 2-channel devices; 130 commands total). Unit-tested; not yet tried on multi-channel hardware or tuned by ear.
 - 2026-12-28 Per-stop brightness EQ and selective rank loading (Tier 5). Extended `StopVoicing` with a zero-allocation high-shelf brightness filter (`brightness_db` -12..+12 dB above 1.5 kHz, bypassed with bit-identical output at 0 dB), exposed in `voicing.set`, `voicing.list`, and the Organ page Voicing grid. Added selective stop/rank loading (`ranks.list`, `ranks.set`, `load_organ_excluding`, persisted under `%LOCALAPPDATA%\organcraft\rank_load\<organ>.json`, and Organ page "Selective rank loading (RAM)" section with "Reload organ now") so excluded stops skip WAV decoding and consume zero RAM while keeping stop indices and combinations intact (127 commands total).
 - 2026-12-28 Photographic ODF console panels (Tier 5). `organcraft-odf` now parses `[Organ]` panel dimensions and drawstop grid (`DispScreenSizeHoriz`/`Vert`, `DispDrawstopCols`/`Rows`, `NumberOfImages`), `[ImageNNN]` background layers, and per-control `PositionX`/`PositionY`, `DispDrawstopCol`/`Row`, `ImageOn`/`ImageOff`, and enclosure `Bitmap001..NNN` across stops, couplers, tremulants, switches, and enclosures. `organcraft-app` adds an optional `"Photo console"` / `"Drawn console"` toggle on the Console page whenever the loaded ODF declares console images or bitmaps, rendering the set's bitmaps with interactive stop/switch toggles and vertical enclosure dragging above the piston rail and keyboards.
