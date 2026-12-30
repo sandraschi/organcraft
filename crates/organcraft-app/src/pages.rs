@@ -7,6 +7,7 @@ use crate::shell::{self, ERROR};
 use crate::skins::{Skin, SKINS};
 use crate::{library, OrganCraftApp, Settings, StatusBar};
 use eframe::egui::{self, RichText, Sense, Vec2};
+use organcraft_core::engine::{AudioDeviceInfo, Engine};
 use std::path::PathBuf;
 
 fn heading(ui: &mut egui::Ui, skin: &Skin, text: &str) {
@@ -220,9 +221,31 @@ pub(crate) fn midi(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         .show(ui, |ui| midi_body(ui, app, skin));
 }
 
+/// The sound outputs, asked for once on a worker: Windows takes about half a second to answer.
+#[derive(Default)]
+pub(crate) struct SoundOutputs {
+    task: Option<crate::tasks::Task<Vec<AudioDeviceInfo>>>,
+    list: Option<Vec<AudioDeviceInfo>>,
+}
+
+impl SoundOutputs {
+    fn poll(&mut self, ctx: &egui::Context) {
+        if self.list.is_some() {
+            return;
+        }
+        let task = self
+            .task
+            .get_or_insert_with(|| crate::tasks::Task::spawn(ctx, || Ok(Engine::audio_devices())));
+        if let Some(answer) = task.poll() {
+            self.list = Some(answer.unwrap_or_default());
+            self.task = None;
+        }
+    }
+}
+
 fn midi_body(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     heading(ui, skin, "MIDI");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         note(
             ui,
             skin,
@@ -703,7 +726,11 @@ fn audio(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Output device").color(skin.muted));
-        for dev in organcraft_core::engine::Engine::audio_devices() {
+        app.outputs.poll(ui.ctx());
+        if app.outputs.list.is_none() {
+            ui.label(RichText::new("Looking for sound devices...").color(skin.muted));
+        }
+        for dev in app.outputs.list.clone().unwrap_or_default() {
             let label = if dev.is_default {
                 format!("{} (default)", dev.name)
             } else {
@@ -715,6 +742,9 @@ fn audio(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
                     &serde_json::json!({ "device": dev.name }),
                 );
             }
+        }
+        if app.outputs.list.is_some() && ui.button("Look again").clicked() {
+            app.outputs = SoundOutputs::default();
         }
     });
     ui.horizontal(|ui| {

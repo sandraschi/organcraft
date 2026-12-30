@@ -451,17 +451,7 @@ fn rank_load_section(ui: &mut egui::Ui, skin: &Skin, app: &mut OrganCraftApp) {
     let organ_id = app
         .report
         .as_ref()
-        .map(|r| {
-            if r.church_name.is_empty() {
-                r.path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("organ")
-                    .to_owned()
-            } else {
-                r.church_name.clone()
-            }
-        })
+        .map(|r| organcraft_core::engine::organ_id(&r.path, &r.church_name))
         .unwrap_or_else(|| "organ".to_owned());
     let excluded = organcraft_core::engine::load_rank_exclusions(&organ_id);
     let pending = ranks

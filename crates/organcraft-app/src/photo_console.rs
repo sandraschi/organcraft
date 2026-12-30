@@ -53,12 +53,19 @@ impl PhotoConsoleState {
         let Ok(mut src) = OrganSource::open(organ_path) else {
             return;
         };
+        let limit = ctx.input(|i| i.max_texture_side) as u32;
         for rel in paths {
             let handle = src
                 .read(&rel)
                 .ok()
                 .and_then(|bytes| image::load_from_memory(&bytes).ok())
                 .map(|img| {
+                    // A picture larger than the graphics card takes would end the program.
+                    let img = if img.width().max(img.height()) > limit {
+                        img.thumbnail(limit, limit)
+                    } else {
+                        img
+                    };
                     let rgba = img.to_rgba8();
                     let size = [rgba.width() as usize, rgba.height() as usize];
                     let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
@@ -171,10 +178,13 @@ fn draw_control(
             let rect = control_rect(canvas_rect, pw, ph, scale, panel, ctrl, w, h);
             let id = ui.make_persistent_id(("photo-enc", ctrl.index));
             let resp = ui.interact(rect, id, Sense::click_and_drag());
+            resp.widget_info(|| {
+                egui::WidgetInfo::slider(true, f64::from(val * 100.0), ctrl.label.as_str())
+            });
             let p = ui.painter();
             if let Some(tex) = tex {
                 p.image(tex.id(), rect, uv, Color32::WHITE);
-                if resp.hovered() {
+                if resp.hovered() || resp.has_focus() {
                     p.rect_stroke(
                         rect,
                         2.0,
@@ -240,10 +250,13 @@ fn draw_control(
             let rect = control_rect(canvas_rect, pw, ph, scale, panel, ctrl, w, h);
             let id = ui.make_persistent_id(("photo-ctrl", ctrl.kind as u8, ctrl.index));
             let resp = ui.interact(rect, id, Sense::click());
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, ctrl.label.as_str())
+            });
             let p = ui.painter();
             if let Some(tex) = tex {
                 p.image(tex.id(), rect, uv, Color32::WHITE);
-                if resp.hovered() {
+                if resp.hovered() || resp.has_focus() {
                     p.rect_stroke(
                         rect,
                         2.0,
@@ -258,8 +271,12 @@ fn draw_control(
                     rect,
                     6.0,
                     Stroke::new(
-                        if on || resp.hovered() { 1.8 } else { 1.0 },
-                        if on || resp.hovered() {
+                        if on || resp.hovered() || resp.has_focus() {
+                            1.8
+                        } else {
+                            1.0
+                        },
+                        if on || resp.hovered() || resp.has_focus() {
                             skin.accent
                         } else {
                             skin.knob_ring

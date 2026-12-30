@@ -7,6 +7,8 @@
 //! that arrive on that port, so an agent's actions show on the console. Organs load on a worker
 //! thread so the window stays responsive and shows progress.
 #![forbid(unsafe_code)]
+// No console window beside the app when it is started from the Start menu.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -244,6 +246,8 @@ pub(crate) struct OrganCraftApp {
     pub voice: voice_panel::VoicePanel,
     pub photo_console: photo_console::PhotoConsoleState,
     pub show_photo_console: bool,
+    /// Sound outputs for Settings > Audio.
+    pub outputs: pages::SoundOutputs,
 }
 
 impl OrganCraftApp {
@@ -306,6 +310,7 @@ impl OrganCraftApp {
             voice: voice_panel::VoicePanel::default(),
             photo_console: photo_console::PhotoConsoleState::default(),
             show_photo_console: false,
+            outputs: pages::SoundOutputs::default(),
         }
     }
 
@@ -441,6 +446,16 @@ impl OrganCraftApp {
     }
 
     fn poll_load(&mut self, ctx: &egui::Context) {
+        // Another sound device or buffer size is a new engine without an organ: load it again.
+        if self.loading.is_none() && self.session.last_load().is_none() {
+            if let Some(e) = self.session.engine() {
+                if let Some(path) = self.loaded_path.take() {
+                    e.set_master_gain(self.settings.master);
+                    self.report = None;
+                    self.begin_load(&path);
+                }
+            }
+        }
         let Some(loading) = &self.loading else { return };
         match loading.rx.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Empty) => {
