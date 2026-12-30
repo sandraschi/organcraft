@@ -46,8 +46,8 @@ with `HELP.md` (Planned Extensions) and [gaps.md](gaps.md). Updated 2026-12-28.
 - [x] 2026-12-28 Live per-stop voicing (`voicing.list`, `voicing.set`, `voicing.reset`, Organ page Voicing UI, saved per organ in `voicing/<organ>.json`: gain, tuning, pan, and high-shelf brightness EQ) and configurable polyphony cap (`engine.polyphony` + Settings > Audio, 16..=2048 voices, zero-alloc).
 - [x] 2026-12-28 Selective rank / stop loading (`ranks.list`, `ranks.set`, Organ page Selective rank loading UI, persisted in `rank_load/<organ>.json`) to skip WAV decoding of excluded stops and save RAM.
 - [x] 2026-12-28 MIDI output console feedback (`midi.outputs`, `midi.output_set`, MIDI page Output picker, stop/coupler/tremulant/switch/enclosure/GC feedback).
-- [ ] Multi-output audio routing.
-- [ ] Detailed windchest pressure model (beyond first-order sag).
+- [x] 2026-12-30 Multi-output audio routing (`audio.routing`, `audio.route_set`, Settings > Audio per-windchest stereo pair routing up to 8 channels / 4 pairs, clean folddown on stereo devices).
+- [x] 2026-12-30 Detailed 2nd-order windchest bellows + regulator pressure model per windchest group (`engine.wind`, Settings > Audio Steady / Classic / Baroque presets, zero-alloc, bit-identical bypass at 0%).
 
 ## Tier 6 - Other instruments and surfaces
 
