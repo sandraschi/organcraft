@@ -211,6 +211,9 @@ pub struct PipeSample {
 
 /// Number of windchest groups the sampler can modulate separately.
 pub const GROUPS: usize = 16;
+
+/// Maximum number of stereo output channel pairs for multi-output routing (up to 8 channels).
+pub const MAX_OUTPUT_PAIRS: usize = 4;
 /// Maximum number of stops with live per-stop voicing overrides (fixed-size, zero allocation).
 pub const MAX_VOICING_STOPS: usize = 256;
 
@@ -329,6 +332,13 @@ pub struct Sampler {
     group_gain: [f32; GROUPS],
     group_lpf_alpha: [f32; GROUPS],
     group_pitch: [f64; GROUPS],
+    /// 2nd-order damped bellows windchest pressure (`1.0` = nominal) and velocity per group.
+    wind_pressure: [f32; GROUPS],
+    wind_vel: [f32; GROUPS],
+    /// Wind supply flexibility (`0.0` = steady modern blower / off, `1.0` = lively Baroque bellows).
+    wind_depth: f32,
+    /// Stereo output pair (`0..MAX_OUTPUT_PAIRS`) assigned to each windchest group.
+    group_bus: [u8; GROUPS],
     global_pitch_mult: f64,
     pitch_class_mult: [f64; 12],
     stop_voicing: [StopVoicing; MAX_VOICING_STOPS],
@@ -358,6 +368,10 @@ impl Sampler {
             group_gain: [1.0; GROUPS],
             group_lpf_alpha: [1.0; GROUPS],
             group_pitch: [1.0; GROUPS],
+            wind_pressure: [1.0; GROUPS],
+            wind_vel: [0.0; GROUPS],
+            wind_depth: 0.0,
+            group_bus: [0; GROUPS],
             global_pitch_mult: 1.0,
             pitch_class_mult: [1.0; 12],
             stop_voicing: [StopVoicing::default(); MAX_VOICING_STOPS],
@@ -382,6 +396,22 @@ impl Sampler {
     /// Cap the number of active voices before voice-stealing kicks in (`1..=capacity`).
     pub fn set_max_voices(&mut self, max_voices: usize) {
         self.max_voices = max_voices.clamp(1, self.voices.len());
+    }
+
+    /// Set the 2nd-order windchest bellows depth (`0.0` = steady / bypass, `1.0` = Baroque wind).
+    pub fn set_wind_depth(&mut self, depth: f32) {
+        self.wind_depth = depth.clamp(0.0, 1.0);
+        if self.wind_depth <= 0.0 {
+            self.wind_pressure = [1.0; GROUPS];
+            self.wind_vel = [0.0; GROUPS];
+        }
+    }
+
+    /// Assign a windchest group (`0..GROUPS`) to a stereo output pair (`0..MAX_OUTPUT_PAIRS`).
+    pub fn set_group_bus(&mut self, group: usize, pair: u8) {
+        if group < GROUPS {
+            self.group_bus[group] = pair.min((MAX_OUTPUT_PAIRS - 1) as u8);
+        }
     }
 
     /// Enclosure (swell) opening of a windchest group, `0.0` (closed) to `1.0` (open).
@@ -504,11 +534,38 @@ impl Sampler {
     pub fn process_retiring<F: FnMut(Arc<PipeSample>)>(
         &mut self,
         out: &mut [f32],
+        on_retire: F,
+    ) -> usize {
+        let mut buses = [out];
+        self.process_multi_retiring(&mut buses, on_retire)
+    }
+
+    /// Mix all voices into one or more stereo output pairs (`buses[0]` = Ch 1-2, `buses[1]` =
+    /// Ch 3-4, ...) according to `group_bus`. Any group routed beyond `buses.len()` folds down to
+    /// `buses[0]`. Zero allocations on the audio thread.
+    pub fn process_multi_retiring<F: FnMut(Arc<PipeSample>)>(
+        &mut self,
+        buses: &mut [&mut [f32]],
         mut on_retire: F,
     ) -> usize {
-        let frames = (out.len() / 2).max(1) as f32;
+        if buses.is_empty() {
+            return 0;
+        }
+        let pair_count = buses.len();
+        let frames = (buses[0].len() / 2).max(1) as f32;
         let block_s = frames / self.sample_rate;
         let (encl_coef, trem_coef) = (1.0 - (-block_s / 0.03).exp(), 1.0 - (-block_s / 0.25).exp());
+        let mut wind_demand = [0.0f32; GROUPS];
+        if self.wind_depth > 0.0 {
+            for v in &self.voices {
+                if let Some(s) = v.sample.as_deref() {
+                    if !v.released {
+                        let grp = usize::from(s.group).min(GROUPS - 1);
+                        wind_demand[grp] += 1.0;
+                    }
+                }
+            }
+        }
         let start = self.group_gain;
         for g in 0..GROUPS {
             self.encl_now[g] += (self.encl_target[g] - self.encl_now[g]) * encl_coef;
@@ -516,8 +573,23 @@ impl Sampler {
                 (self.trem_depth_target[g] - self.trem_depth_now[g]) * trem_coef;
             self.trem_phase[g] = (self.trem_phase[g] + TAU * block_s / self.trem_period_s[g]) % TAU;
             let e = self.encl_now[g];
-            self.group_gain[g] =
+            let mut gain =
                 e * (1.0 - self.trem_depth_now[g] * (0.5 - 0.5 * self.trem_phase[g].cos()));
+            let mut pitch = 1.0
+                + f64::from(self.trem_depth_now[g]) * 0.012 * f64::from(self.trem_phase[g].sin());
+            if self.wind_depth > 0.0 {
+                // 2nd-order damped bellows + regulator spring-mass model (~1.8 Hz natural bounce).
+                let target = (1.0 - wind_demand[g] * 0.010 * self.wind_depth).max(0.75);
+                let dt = block_s.min(0.02);
+                let accel = 140.0 * (target - self.wind_pressure[g]) - 14.0 * self.wind_vel[g];
+                self.wind_vel[g] += accel * dt;
+                self.wind_pressure[g] =
+                    (self.wind_pressure[g] + self.wind_vel[g] * dt).clamp(0.75, 1.08);
+                let p = self.wind_pressure[g];
+                gain *= p;
+                pitch *= 1.0 + f64::from(p - 1.0) * 0.06;
+            }
+            self.group_gain[g] = gain;
             // Wooden-shutter low-pass: fully transparent when open (e >= 0.999), darkens to ~700 Hz closed.
             self.group_lpf_alpha[g] = if e >= 0.999 {
                 1.0
@@ -526,8 +598,7 @@ impl Sampler {
                 (1.0 - (-TAU * fc / self.sample_rate).exp()).clamp(0.01, 1.0)
             };
             // Subtle wind-tremulant pitch shimmer, 90 degrees out of phase with amplitude dip.
-            self.group_pitch[g] = 1.0
-                + f64::from(self.trem_depth_now[g]) * 0.012 * f64::from(self.trem_phase[g].sin());
+            self.group_pitch[g] = pitch;
         }
         let end = self.group_gain;
         let mut active = 0;
@@ -539,6 +610,12 @@ impl Sampler {
             let mut finished = false;
             if let Some(s) = v.sample.as_deref() {
                 let grp = usize::from(s.group).min(GROUPS - 1);
+                let bus_idx = usize::from(self.group_bus[grp]);
+                let out: &mut [f32] = if bus_idx < pair_count {
+                    buses[bus_idx]
+                } else {
+                    buses[0]
+                };
                 let pc = usize::from(s.pitch_class) % 12;
                 let sv = self
                     .stop_voicing
@@ -1133,6 +1210,47 @@ mod tests {
         assert!(
             rms_dark < rms_flat * 0.7,
             "expected -6 dB brightness to attenuate 6 kHz: dark={rms_dark}, flat={rms_flat}"
+        );
+    }
+
+    #[test]
+    fn windchest_pressure_sags_under_load_and_multi_bus_routes_groups() {
+        let mut s = Sampler::new(32, 48_000.0);
+        s.set_wind_depth(1.0);
+        s.set_group_bus(0, 0);
+        s.set_group_bus(1, 1);
+
+        let p0 = pipe(true, false);
+        let mut p1_val = (*pipe(true, false)).clone();
+        p1_val.group = 1;
+        let p1 = Arc::new(p1_val);
+
+        // Load group 0 with 12 pipes (heavy chord) and group 1 with 1 pipe.
+        for id in 0..12u64 {
+            s.note_on(id, p0.clone());
+        }
+        s.note_on(100, p1);
+
+        let mut bus0 = vec![0.0f32; 512 * 2];
+        let mut bus1 = vec![0.0f32; 512 * 2];
+        for _ in 0..15 {
+            bus0.fill(0.0);
+            bus1.fill(0.0);
+            let mut buses: [&mut [f32]; 2] = [&mut bus0, &mut bus1];
+            s.process_multi_retiring(&mut buses, |_| {});
+        }
+        let peak0 = bus0.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
+        let peak1 = bus1.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
+        assert!(peak0 > 0.1, "expected group 0 audio on bus 0, got {peak0}");
+        assert!(peak1 > 0.05, "expected group 1 audio on bus 1, got {peak1}");
+        assert!(
+            s.wind_pressure[0] < 0.92,
+            "expected group 0 wind pressure sag under 12 pipes, got {}",
+            s.wind_pressure[0]
+        );
+        assert!(
+            s.wind_pressure[0] < s.wind_pressure[1],
+            "heavy group 0 should sag more than light group 1"
         );
     }
 }

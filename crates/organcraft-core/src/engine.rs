@@ -15,7 +15,9 @@ use crate::CoreError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use organcraft_dsp::convolver::{PreparedIr, StereoConvolver};
 use organcraft_dsp::reverb::ChurchReverb;
-use organcraft_dsp::sampler::{soft_limit, PipeSample, ReleaseSample, SampleBuf, StopVoicing};
+use organcraft_dsp::sampler::{
+    soft_limit, PipeSample, ReleaseSample, SampleBuf, StopVoicing, MAX_OUTPUT_PAIRS,
+};
 pub use organcraft_dsp::Vibrato;
 use organcraft_dsp::{DualRotorCabinet, TonewheelEngine, DRAWBARS};
 use organcraft_odf::{odf, riff, temperament};
@@ -90,6 +92,11 @@ enum Msg {
     },
     ResetVoicing,
     MaxVoices(usize),
+    WindDepth(f32),
+    GroupBus {
+        group: usize,
+        pair: u8,
+    },
 }
 
 /// Persisted per-stop voicing overrides (`gain_db`, `tuning_cents`, `pan`, `brightness_db`).
@@ -831,6 +838,10 @@ struct Control {
     stop_voicing: Vec<StopVoicingParams>,
     /// Active polyphony cap (`16..=VOICES`).
     max_voices: usize,
+    /// 2nd-order windchest bellows depth (`0.0` = steady / off, `1.0` = Baroque wind).
+    wind_depth: f32,
+    /// Stereo output pair (`0..MAX_OUTPUT_PAIRS`) per windchest group (`0..16`).
+    group_bus: [u8; 16],
     switches_on: Vec<bool>,
     /// Enclosure positions, 0.0 closed to 1.0 open.
     enclosure_values: Vec<f32>,
@@ -886,6 +897,8 @@ impl Control {
             wave_trem_on: [false; 16],
             stop_voicing: Vec::new(),
             max_voices: VOICES,
+            wind_depth: 0.0,
+            group_bus: [0; 16],
             switches_on: Vec::new(),
             enclosure_values: Vec::new(),
             temperament: temperament::Temperament::Equal,
@@ -3105,6 +3118,51 @@ impl Console {
         capped
     }
 
+    /// Current 2nd-order windchest bellows depth (`0.0` = steady / off, `1.0` = Baroque wind).
+    pub fn wind_depth(&self) -> f32 {
+        lock(&self.control).wind_depth
+    }
+
+    /// Set 2nd-order windchest bellows depth (`0.0..=1.0`, clamped). Zero allocation.
+    pub fn set_wind_depth(&self, depth: f32) -> f32 {
+        let clamped = depth.clamp(0.0, 1.0);
+        let mut c = lock(&self.control);
+        c.wind_depth = clamped;
+        c.push(Msg::WindDepth(clamped));
+        clamped
+    }
+
+    /// Per-windchest-group multi-output stereo pair routing: `(group_index, label, output_pair)`.
+    pub fn audio_routing(&self) -> Vec<(usize, String, u8)> {
+        let c = lock(&self.control);
+        if let Some(org) = c.organ.as_ref() {
+            if !org.def.windchests.is_empty() {
+                return org
+                    .def
+                    .windchests
+                    .iter()
+                    .map(|(&num, _wc)| {
+                        let g = (num as usize).min(15);
+                        (g, format!("Windchest {num}"), c.group_bus[g])
+                    })
+                    .collect();
+            }
+        }
+        (0..4)
+            .map(|g| (g, format!("Windchest {}", g + 1), c.group_bus[g]))
+            .collect()
+    }
+
+    /// Assign a windchest group (`0..16`) to a stereo output channel pair (`0..MAX_OUTPUT_PAIRS`).
+    pub fn set_audio_route(&self, group: usize, pair: u8) -> u8 {
+        let g = group.min(15);
+        let p = pair.min((MAX_OUTPUT_PAIRS - 1) as u8);
+        let mut c = lock(&self.control);
+        c.group_bus[g] = p;
+        c.push(Msg::GroupBus { group: g, pair: p });
+        p
+    }
+
     /// Photographic console panel metadata from the loaded organ's ODF, if any.
     pub fn odf_panel(&self) -> Option<odf::ConsolePanel> {
         lock(&self.control)
@@ -3145,6 +3203,10 @@ pub struct Renderer {
     tw_tremolo: (bool, f32, f32),
     tw_phase: f32,
     scratch: Vec<f32>,
+    /// Per-stereo-pair scratch buffers for multi-output routing (allocated once at startup).
+    bus_scratch: Vec<Vec<f32>>,
+    /// Mirror of windchest group -> stereo output pair (`0..MAX_OUTPUT_PAIRS`).
+    group_bus: [u8; 16],
     sample_rate: f32,
 }
 
@@ -3178,6 +3240,10 @@ impl Renderer {
             tw_tremolo: (false, 5.5, 0.0),
             tw_phase: 0.0,
             scratch: vec![0.0; 2 * RENDER_CHUNK],
+            bus_scratch: (0..MAX_OUTPUT_PAIRS)
+                .map(|_| vec![0.0; 2 * RENDER_CHUNK])
+                .collect(),
+            group_bus: [0; 16],
             sample_rate: sr,
         }
     }
@@ -3254,6 +3320,13 @@ impl Renderer {
                 }
                 Msg::ResetVoicing => self.voices.reset_voicing(),
                 Msg::MaxVoices(cap) => self.voices.set_max_voices(cap),
+                Msg::WindDepth(d) => self.voices.set_wind_depth(d),
+                Msg::GroupBus { group, pair } => {
+                    let g = group.min(15);
+                    let p = pair.min((MAX_OUTPUT_PAIRS - 1) as u8);
+                    self.group_bus[g] = p;
+                    self.voices.set_group_bus(g, p);
+                }
             }
         }
     }
@@ -3295,24 +3368,91 @@ impl Renderer {
         voices
     }
 
-    /// Fill an interleaved buffer with `channels` channels (the first two get left and right).
+    /// Fill an interleaved buffer with `channels` channels. On stereo devices (or when every
+    /// windchest group is routed to pair 0), the first two channels get left and right; on
+    /// multi-channel devices with per-windchest routing, each stereo pair (`0..MAX_OUTPUT_PAIRS`)
+    /// receives its assigned windchest groups.
     pub fn render_interleaved(&mut self, data: &mut [f32], channels: usize) {
         self.drain();
         let ch = channels.max(1);
         let master = f32::from_bits(self.shared.master_bits.load(Ordering::Relaxed));
         let mut peak = f32::from_bits(self.shared.peak_bits.load(Ordering::Relaxed));
         let mut voices = 0;
+        let avail_pairs = (ch / 2).clamp(1, MAX_OUTPUT_PAIRS);
+        let multi = avail_pairs > 1
+            && self
+                .group_bus
+                .iter()
+                .any(|&p| p > 0 && usize::from(p) < avail_pairs);
         for block in data.chunks_mut(ch * RENDER_CHUNK) {
             let frames = block.len() / ch;
-            voices = self.mix(frames, master, &mut peak);
-            for (out, m) in block
-                .chunks_exact_mut(ch)
-                .zip(self.scratch[..frames * 2].as_chunks::<2>().0)
-            {
-                out.fill(0.0);
-                out[0] = m[0];
-                if ch > 1 {
-                    out[1] = m[1];
+            if !multi {
+                voices = self.mix(frames, master, &mut peak);
+                for (out, m) in block
+                    .chunks_exact_mut(ch)
+                    .zip(self.scratch[..frames * 2].as_chunks::<2>().0)
+                {
+                    out.fill(0.0);
+                    out[0] = m[0];
+                    if ch > 1 {
+                        out[1] = m[1];
+                    }
+                }
+            } else {
+                for pair_buf in self.bus_scratch.iter_mut().take(avail_pairs) {
+                    pair_buf[..frames * 2].fill(0.0);
+                }
+                let trash = &mut self.trash_tx;
+                {
+                    let mut slices: [&mut [f32]; MAX_OUTPUT_PAIRS] =
+                        [&mut [], &mut [], &mut [], &mut []];
+                    for (slot, buf) in slices.iter_mut().zip(self.bus_scratch.iter_mut()) {
+                        *slot = &mut buf[..frames * 2];
+                    }
+                    voices = self
+                        .voices
+                        .mix_multi(&mut slices[..avail_pairs], |retired| {
+                            let _ = trash.push(retired);
+                        });
+                }
+                // Tonewheel and room reverb/convolver live on the primary stereo pair (Ch 1-2).
+                let primary = &mut self.bus_scratch[0][..frames * 2];
+                if self.tw_enabled {
+                    let (trem_on, rate, depth) = self.tw_tremolo;
+                    let step = rate / self.sample_rate;
+                    for frame in primary.as_chunks_mut::<2>().0 {
+                        let mut g = self.tw_expression;
+                        if trem_on {
+                            self.tw_phase = (self.tw_phase + step).fract();
+                            g *= 1.0
+                                - depth
+                                    * 0.5
+                                    * (1.0 - (std::f32::consts::TAU * self.tw_phase).cos());
+                        }
+                        let mono = self.tonewheel.process_sample() * g;
+                        let (tl, tr) = self.cabinet.process_sample(mono, self.sample_rate);
+                        frame[0] += tl * TONEWHEEL_LEVEL;
+                        frame[1] += tr * TONEWHEEL_LEVEL;
+                    }
+                }
+                if self.convolver.is_active() {
+                    self.convolver.process(primary);
+                } else {
+                    self.reverb.process(primary);
+                }
+                for pair_buf in self.bus_scratch.iter_mut().take(avail_pairs) {
+                    for m in pair_buf[..frames * 2].as_chunks_mut::<2>().0 {
+                        m[0] = soft_limit(m[0] * master);
+                        m[1] = soft_limit(m[1] * master);
+                        peak = peak.max(m[0].abs()).max(m[1].abs());
+                    }
+                }
+                for (fi, out) in block.chunks_exact_mut(ch).enumerate() {
+                    out.fill(0.0);
+                    for p in 0..avail_pairs {
+                        out[p * 2] = self.bus_scratch[p][fi * 2];
+                        out[p * 2 + 1] = self.bus_scratch[p][fi * 2 + 1];
+                    }
                 }
             }
         }
@@ -3848,6 +3988,75 @@ Pipe001=p2.wav\n";
         assert!(partial.report.sample_megabytes < full.report.sample_megabytes);
         assert!(partial.stops[0].loaded);
         assert!(!partial.stops[1].loaded);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multi_output_routing_separates_windchest_groups_into_channel_pairs() {
+        let dir =
+            std::env::temp_dir().join(format!("organcraft-multi-out-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let make_wav = |freq: f32| {
+            let pcm: Vec<i16> = (0..2400)
+                .map(|i| {
+                    ((std::f32::consts::TAU * freq * i as f32 / 48_000.0).sin() * 16_000.0) as i16
+                })
+                .collect();
+            let mut out = Vec::new();
+            let data_bytes = (pcm.len() * 2) as u32;
+            out.extend_from_slice(b"RIFF");
+            out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+            out.extend_from_slice(b"WAVEfmt ");
+            out.extend_from_slice(&16u32.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&48_000u32.to_le_bytes());
+            out.extend_from_slice(&(48_000u32 * 2).to_le_bytes());
+            out.extend_from_slice(&2u16.to_le_bytes());
+            out.extend_from_slice(&16u16.to_le_bytes());
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&data_bytes.to_le_bytes());
+            for s in pcm {
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+            out
+        };
+        std::fs::write(dir.join("p1.wav"), make_wav(440.0)).unwrap();
+        let odf = "[Organ]\nChurchName=MultiOut\nNumberOfManuals=1\nNumberOfWindchestGroups=2\n\
+[WindchestGroup001]\nName=Great\n\
+[WindchestGroup002]\nName=Swell\n\
+[Manual001]\nName=Great\nFirstAccessibleKeyLogicalKeyNumber=1\nFirstAccessibleKeyMIDINoteNumber=60\n\
+NumberOfAccessibleKeys=1\nNumberOfLogicalKeys=1\nNumberOfStops=1\nStop001=001\n\
+[Stop001]\nName=Principal 8'\nWindchestGroup=002\nFirstAccessiblePipeLogicalKeyNumber=1\n\
+FirstAccessiblePipeLogicalPipeNumber=1\nNumberOfAccessiblePipes=1\nNumberOfLogicalPipes=1\n\
+Pipe001=p1.wav\n";
+        let odf_path = dir.join("test.organ");
+        std::fs::write(&odf_path, odf).unwrap();
+
+        let organ = load_organ(&odf_path, 48_000).unwrap();
+        let (console, mut renderer) = Console::headless(48_000);
+        console.install(organ);
+        console.set_reverb(0.0, 0.5, 0.5);
+        // WindchestGroup002 has group index 2 -> route to stereo pair 1 (Ch 3-4).
+        console.set_audio_route(2, 1);
+        console.set_stop(0, true);
+        console.key(0, 60, true);
+
+        let mut buf4 = vec![0.0f32; 512 * 4];
+        renderer.render_interleaved(&mut buf4, 4);
+        let mut p01 = 0.0f32;
+        let mut p23 = 0.0f32;
+        for f in buf4.as_chunks::<4>().0 {
+            p01 = p01.max(f[0].abs()).max(f[1].abs());
+            p23 = p23.max(f[2].abs()).max(f[3].abs());
+        }
+        assert!(
+            p01 < 1e-4,
+            "expected silent Ch 1-2 when routed to Ch 3-4, got {p01}"
+        );
+        assert!(p23 > 0.05, "expected audio on Ch 3-4, got {p23}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

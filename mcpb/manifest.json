@@ -554,6 +554,18 @@
     {
       "name": "ranks_set",
       "description": "Include or exclude a stop from RAM loading on the next organ load (saves memory on large sample sets)."
+    },
+    {
+      "name": "engine_wind",
+      "description": "Get or set the 2nd-order windchest bellows pressure model depth (0.0 steady / off to 1.0 Baroque wind)."
+    },
+    {
+      "name": "audio_routing",
+      "description": "List per-windchest multi-output stereo channel pair assignments and the active output device channel count."
+    },
+    {
+      "name": "audio_route_set",
+      "description": "Assign a windchest group to a stereo output pair (0 = Ch 1-2, 1 = Ch 3-4, 2 = Ch 5-6, 3 = Ch 7-8) on multi-channel audio devices."
     }
   ]
 }

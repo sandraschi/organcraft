@@ -129,6 +129,7 @@ const READ_ONLY: &[&str] = &[
     "voicing.list",
     "ranks.list",
     "audio.devices",
+    "audio.routing",
     "midi.map_list",
     "midi.monitor",
     "midi.inputs",
@@ -362,6 +363,14 @@ const CATALOG: &[CommandSpec] = &[
     ] },
     CommandSpec { id: "engine.polyphony", label: "Get or set the polyphony cap (16 to 2048 active voices before voice stealing).", needs_organ: false, params: &[
         ("max_voices", "integer", false, "Maximum active voices (16 to 2048). Omit to read current cap."),
+    ] },
+    CommandSpec { id: "engine.wind", label: "Get or set the 2nd-order windchest bellows pressure model depth (0.0 steady / off to 1.0 Baroque wind).", needs_organ: false, params: &[
+        ("depth", "number", false, "Wind supply flexibility (0.0 to 1.0). Omit to read current depth."),
+    ] },
+    CommandSpec { id: "audio.routing", label: "List per-windchest multi-output stereo channel pair assignments and the active output device channel count.", needs_organ: false, params: &[] },
+    CommandSpec { id: "audio.route_set", label: "Assign a windchest group to a stereo output pair (0 = Ch 1-2, 1 = Ch 3-4, 2 = Ch 5-6, 3 = Ch 7-8) on multi-channel audio devices.", needs_organ: false, params: &[
+        ("group", "integer", true, "0-based windchest group index (0 to 15)."),
+        ("pair", "integer", true, "0-based stereo output pair (0 = Ch 1-2, 1 = Ch 3-4, 2 = Ch 5-6, 3 = Ch 7-8)."),
     ] },
     CommandSpec { id: "voicing.list", label: "List every stop of the loaded organ with its live per-stop voicing overrides (gain_db, tuning_cents, pan, brightness_db).", needs_organ: true, params: &[] },
     CommandSpec { id: "voicing.set", label: "Set live per-stop voicing overrides (gain_db -24..12, tuning_cents -100..100, pan -1..1, brightness_db -12..12) for one stop.", needs_organ: true, params: &[
@@ -2201,6 +2210,72 @@ impl Session {
                 Ok(json!({
                     "max_voices": max_voices,
                     "voices": voices,
+                }))
+            }
+            "engine.wind" => {
+                if let Some(v) = p.get("depth") {
+                    let d = v
+                        .as_f64()
+                        .ok_or_else(|| bad("'depth' must be a number (0.0 to 1.0)"))?;
+                    if !(0.0..=1.0).contains(&d) {
+                        return Err(bad("'depth' must be between 0.0 and 1.0"));
+                    }
+                    let e = self.start_engine()?;
+                    e.set_wind_depth(d as f32);
+                }
+                let depth = self.engine.as_ref().map_or(0.0, |e| e.wind_depth());
+                Ok(json!({ "depth": depth }))
+            }
+            "audio.routing" => {
+                let (channels, routes) = self.engine.as_ref().map_or_else(
+                    || {
+                        (
+                            2u16,
+                            (0..4)
+                                .map(|g| (g, format!("Windchest {}", g + 1), 0u8))
+                                .collect(),
+                        )
+                    },
+                    |e| (e.status().channels, e.audio_routing()),
+                );
+                let items: Vec<Value> = routes
+                    .into_iter()
+                    .map(|(group, name, pair)| {
+                        json!({
+                            "group": group,
+                            "name": name,
+                            "pair": pair,
+                            "channels": format!("{}-{}", pair * 2 + 1, pair * 2 + 2),
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "device_channels": channels,
+                    "output_pairs": (usize::from(channels) / 2).clamp(1, 4),
+                    "routes": items,
+                }))
+            }
+            "audio.route_set" => {
+                let group = p
+                    .get("group")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| bad("'group' must be an integer (0 to 15)"))?;
+                if group > 15 {
+                    return Err(bad("'group' must be between 0 and 15"));
+                }
+                let pair = p
+                    .get("pair")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| bad("'pair' must be an integer (0 to 3)"))?;
+                if pair > 3 {
+                    return Err(bad("'pair' must be between 0 and 3"));
+                }
+                let e = self.start_engine()?;
+                let applied = e.set_audio_route(group as usize, pair as u8);
+                Ok(json!({
+                    "group": group,
+                    "pair": applied,
+                    "channels": format!("{}-{}", applied * 2 + 1, applied * 2 + 2),
                 }))
             }
             "voicing.list" => {

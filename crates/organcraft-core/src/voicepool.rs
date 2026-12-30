@@ -216,6 +216,32 @@ impl VoicePool {
         self.each(|s| s.set_max_voices(per));
     }
 
+    pub(crate) fn set_wind_depth(&mut self, depth: f32) {
+        self.each(|s| s.set_wind_depth(depth));
+    }
+
+    pub(crate) fn set_group_bus(&mut self, group: usize, pair: u8) {
+        self.each(|s| s.set_group_bus(group, pair));
+    }
+
+    /// Mix all parts into multiple stereo output pairs (`buses[0]` = Ch 1-2, `buses[1]` = Ch 3-4,
+    /// ...). Zero allocations on the audio thread.
+    pub(crate) fn mix_multi(
+        &mut self,
+        buses: &mut [&mut [f32]],
+        mut retire: impl FnMut(Arc<PipeSample>),
+    ) -> usize {
+        let mut voices = 0;
+        for (k, p) in self.job.parts.iter().enumerate() {
+            let mut st = lock(&p.state);
+            let active = st.sampler.process_multi_retiring(buses, &mut retire);
+            self.load[k] = active;
+            voices += active;
+        }
+        self.last_voices = voices;
+        voices
+    }
+
     /// Mix every voice into `out` (interleaved stereo, added to what is there, at most
     /// `max_frames` frames) and hand finished samples to `retire`. Returns the voices sounding.
     pub(crate) fn mix(

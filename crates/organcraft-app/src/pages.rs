@@ -658,6 +658,49 @@ fn audio(ui: &mut egui::Ui, app: &mut OrganCraftApp, skin: &Skin) {
         }
     });
     ui.add_space(4.0);
+    let wind_depth = app.session.engine().map_or(0.0, |e| e.wind_depth());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Wind supply").color(skin.muted));
+        for (label, d) in [
+            ("Steady (0%)", 0.0f32),
+            ("Classic (50%)", 0.5),
+            ("Baroque (100%)", 1.0),
+        ] {
+            if ui
+                .selectable_label((wind_depth - d).abs() < 0.05, label)
+                .clicked()
+            {
+                app.exec("engine.wind", &serde_json::json!({ "depth": f64::from(d) }));
+            }
+        }
+    });
+    if let Some(routes) = app.session.engine().map(|e| e.audio_routing()) {
+        if !routes.is_empty() {
+            ui.add_space(4.0);
+            let ch_note = app.status.as_ref().map_or(2, |s| s.channels);
+            ui.label(
+                RichText::new(format!(
+                    "Multi-output routing (device: {ch_note} ch; pairs above device channels fold down to 1-2)"
+                ))
+                .color(skin.muted)
+                .size(12.5),
+            );
+            for (group, name, pair) in routes {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&name).color(skin.text));
+                    for (p, lbl) in [(0u8, "Ch 1-2"), (1, "Ch 3-4"), (2, "Ch 5-6"), (3, "Ch 7-8")] {
+                        if ui.selectable_label(pair == p, lbl).clicked() {
+                            app.exec(
+                                "audio.route_set",
+                                &serde_json::json!({ "group": group, "pair": p }),
+                            );
+                        }
+                    }
+                });
+            }
+        }
+    }
+    ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Output device").color(skin.muted));
         for dev in organcraft_core::engine::Engine::audio_devices() {
