@@ -15,10 +15,6 @@ ignore = [
     # requires it for calendar dates and craft-libs depends on it. Revisit when the standard
     # names a successor.
     { id = "RUSTSEC-2026-0543", reason = "chrono is mandated by craft-contrib app-agents rule 12" },
-    # zbus <6.0 (RUSTSEC-2026-0724) is pulled in transitively on Linux by eframe 0.37 ->
-    # accesskit_unix 0.24.1, which pins zbus ^5.19. OrganCraft is a desktop app, not a D-Bus
-    # system service; revisit when accesskit_unix upgrades to zbus 6.
-    { id = "RUSTSEC-2026-0724", reason = "transitive Linux-only accesskit_unix 0.24.1 pins zbus ^5.19; not a D-Bus service" },
 ]
 
 [licenses]
