@@ -4,6 +4,8 @@
 **Audited:** 2026-12-03 against `mcp-central-docs/integrations/storytold-artcraft/README.md` and `BETA_CANDIDATES.md` (filter of 2026-11-21), with celcraft's and giscraft's checklists as the pattern.
 **Limit of this audit:** the Storytold standards themselves (`craft-contrib/standards/*.md`) are not vendored in this fleet. Items marked "not checked against the source text" were judged from the fleet's summary of them.
 
+**Status 2026-12-30:** 0.8.0 is published with Windows, Linux and macOS packages. It starts on a clean Windows without the Visual C++ runtime, and its window opens on Ubuntu 24.04. Still open: email and Submit (Sandra), craft-libs, craft-i18n and `craft-common-actions`, the window on macOS.
+
 **Status 2026-12-26** (version 0.6.0, committed locally, not pushed and not released):
 - **Closed:**
   - agent folders (rule 18 of `AGENTS.md`), with a startup test modelled on RFC-0090;

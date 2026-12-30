@@ -1,6 +1,6 @@
 # Build Log - OrganCraft
 
-## 2026-12-30 - v0.8.0 (Windows x64, built locally, not published)
+## 2026-12-30 - v0.8.0 (Windows x64, published 2026-12-30)
 
 - **Commit**: `dcc1520`, built in a clean clone with `scripts/release.ps1 -SkipGates` after the full gate (`xtask ci`, 7 of 7 steps, 320 passed, 0 failed, 2 ignored).
 - **Audit**: phase 1 of `TAURI_PRODUCTION_PITFALLS.md` is about a web view with a separate backend and ports, which this app does not have. The installer is per user.
